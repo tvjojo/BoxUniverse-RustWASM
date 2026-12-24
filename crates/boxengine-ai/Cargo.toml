@@ -1,0 +1,16 @@
+[package]
+name = "boxengine-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Game AI for BoxEngine (behavior trees, perception, EQS, tactics, squads; ported from BoxUniverse)"
+
+[dependencies]
+boxengine-random = { path = "../boxengine-random" }
+glam = { workspace = true }
+serde = { workspace = true }
+thiserror = "1"
+tracing = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

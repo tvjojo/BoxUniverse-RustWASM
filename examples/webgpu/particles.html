@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P4 · Rust/wgpu · 100k Compute Particles</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #030407; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #fallback { position: fixed; inset: 0; display: none; place-items: center;
+    color: #d8a05f; font: 15px/1.6 ui-monospace, monospace; text-align: center; }
+  #controls { position: fixed; right: 12px; top: 12px; }
+  button { background: rgba(28,40,64,.9); color: #cfe0ff; border: 1px solid #456;
+    border-radius: 6px; padding: 6px 10px; font: 12px ui-monospace, monospace; cursor: pointer; }
+  button:hover { background: rgba(40,58,88,.95); }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="fallback">WebGPU is not available in this browser.<br />Enable WebGPU / use Edge or Chrome with a GPU adapter.</div>
+<div id="controls"><button id="reset">重置粒子</button></div>
+<script type="module">
+import init, { WebGpuParticles } from '../../webgpu-pkg/boxengine_wgpu_spike.js';
+
+const canvas = document.getElementById('stage');
+const hud = document.getElementById('hud');
+const fallback = document.getElementById('fallback');
+const resetButton = document.getElementById('reset');
+
+// Exposed for automated verification (js/e2e/rust-demos.spec.ts).
+const state = {
+  status: 'init',
+  adapter: '',
+  format: '',
+  error: '',
+  fps: 0,
+  frames: 0,
+  width: 0,
+  height: 0,
+  count: 0,
+  workgroups: 0,
+  pause(value) {
+    paused = Boolean(value);
+    return paused;
+  },
+  renderAt(ms, dt) {
+    if (renderer) renderer.render(ms, dt);
+    return state.frames;
+  },
+  renderSteps(ms, dt, steps) {
+    const count = Math.max(1, Math.floor(steps));
+    for (let i = 0; i < count; i += 1) {
+      if (renderer) renderer.render(ms, dt);
+    }
+    return state.frames;
+  },
+  reset() {
+    if (renderer) renderer.reset();
+  },
+  report() {
+    return {
+      status: state.status,
+      adapter: state.adapter,
+      format: state.format,
+      error: state.error,
+      fps: state.fps,
+      frames: state.frames,
+      width: state.width,
+      height: state.height,
+      count: state.count,
+      workgroups: state.workgroups,
+    };
+  },
+};
+window.__webgpuParticles = state;
+
+let renderer = null;
+let paused = false;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+  const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width === width && canvas.height === height) return;
+  canvas.width = width;
+  canvas.height = height;
+  state.width = width;
+  state.height = height;
+  if (renderer) renderer.resize(width, height);
+}
+
+function fail(message) {
+  state.status = 'unavailable';
+  state.error = message;
+  fallback.style.display = 'grid';
+  hud.textContent = `status      unavailable\nreason      ${message}\n` +
+    `note        P4-6 needs navigator.gpu + a WebGPU adapter`;
+}
+
+async function main() {
+  if (!navigator.gpu) {
+    fail('navigator.gpu is undefined');
+    return;
+  }
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) {
+      fail('requestAdapter() returned null');
+      return;
+    }
+    await init();
+    resize();
+    renderer = await WebGpuParticles.create(canvas, canvas.width, canvas.height);
+    state.status = 'running';
+    state.adapter = renderer.adapterName;
+    state.format = renderer.format;
+    state.count = renderer.count;
+    state.workgroups = renderer.workgroups;
+  } catch (error) {
+    fail(String(error && error.message ? error.message : error));
+    return;
+  }
+
+  let frames = 0;
+  let last = performance.now();
+  let lastFps = performance.now();
+  function frame(now) {
+    resize();
+    const dt = Math.max(1, Math.min(50, now - last));
+    last = now;
+    if (!paused) renderer.render(now, dt);
+    state.frames += 1;
+    frames += 1;
+    if (now - lastFps >= 500) {
+      state.fps = (frames * 1000) / (now - lastFps);
+      frames = 0;
+      lastFps = now;
+    }
+    hud.textContent =
+      `demo        wgpu compute particles (P4-6)\n` +
+      `renderer    Rust/wgpu -> WebGPU\n` +
+      `adapter     ${state.adapter}\n` +
+      `format      ${state.format}\n` +
+      `surface     ${state.width}x${state.height}\n` +
+      `particles   ${state.count.toLocaleString()} (compute ping-pong)\n` +
+      `dispatch    ${state.workgroups} x workgroup(64)\n` +
+      `buffer      ${(state.count * 32 / 1048576).toFixed(1)} MB x2 storage\n` +
+      `frames      ${state.frames}\n` +
+      `fps         ${state.fps.toFixed(1)}`;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+resetButton.addEventListener('click', () => {
+  if (renderer) renderer.reset();
+});
+
+main();
+</script>
+</body>
+</html>

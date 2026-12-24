@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-A6 · Rust WebGL2 · Draco compression</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+
+// Repository-owned fixture: a 24×12 sphere compressed with Google's Draco
+// bitstream (`KHR_draco_mesh_compression`). Everything below the loader is the
+// normal glTF pipeline — the Rust decoder rebuilds POSITION/NORMAL/TEXCOORD_0
+// and the index buffer before upload.
+const GLTF = '/examples/rust/assets/DracoSphere.glb';
+const response = await fetch(GLTF);
+const bytes = await response.arrayBuffer();
+const created = engine.load_gltf(new Uint8Array(bytes));
+
+engine.set_camera(0, 0.25, 2.1, 0, 0, 0);
+engine.set_camera_fov(42);
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.6, 0.45, 0);
+engine.set_color('sun', 1, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.95);
+
+engine.create_light('fill', 'point');
+engine.set_position('fill', 2.2, 1.6, 2.6);
+engine.set_color('fill', 0.55, 0.72, 1, 1);
+engine.set_light_intensity('fill', 6);
+engine.set_light_range('fill', 20);
+
+const decoded = engine.draco_count();
+const meshes = engine.mesh_count();
+const compressed = bytes.byteLength;
+
+let frames = 0;
+let last = performance.now();
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 500) {
+    const fps = (frames * 1000) / (now - last);
+    hud.textContent =
+      `Draco (KHR_draco_mesh_compression)\ncreated=${created} meshes=${meshes} ` +
+      `draco=${decoded} file=${(compressed / 1024).toFixed(1)} KB ${fps.toFixed(0)} fps` +
+      `\nRust decoder · no JS Draco module`;
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Handles for the Playwright acceptance test (P2-A6).
+window.__boxengine = engine;
+window.__draco = { created, draco: decoded, meshes, compressed, url: GLTF };
+</script>
+</body>
+</html>

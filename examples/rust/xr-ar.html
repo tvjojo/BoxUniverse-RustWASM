@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P4-9 · Rust WebGL2 · WebXR AR hit-test</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #103050; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; }
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+    background: rgba(8, 12, 22, .78); color: #cfe0ff; font: 13px/1.4 system-ui, sans-serif;
+    border: 1px solid rgba(120, 160, 230, .25); pointer-events: auto; }
+  #bar button { appearance: none; border: 1px solid rgba(130, 175, 255, .45); border-radius: 7px;
+    background: linear-gradient(180deg, rgba(64,110,220,.9), rgba(38,70,160,.9)); color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; padding: 9px 14px; cursor: pointer; }
+  #bar button:disabled { opacity: .38; cursor: not-allowed; }
+  #bar button.secondary { background: rgba(30, 40, 62, .95); }
+  #hint { color: #8fa6cc; max-width: 520px; }
+  #hint.warn { color: #ffcf8a; }
+  #badge { position: fixed; right: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="ui">
+  <div id="hud">initialising…</div>
+  <div id="badge">Rust/WASM → WebGL2 · AR hit-test in Rust</div>
+  <div id="bar">
+    <button id="enter">进入 AR</button>
+    <button id="exit" class="secondary" disabled>退出 AR</button>
+    <button id="diag" class="secondary">诊断</button>
+    <span id="hint">正在检测 WebXR AR…</span>
+  </div>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const enterBtn = document.getElementById('enter');
+const exitBtn = document.getElementById('exit');
+const diagBtn = document.getElementById('diag');
+const hint = document.getElementById('hint');
+const canvas = document.getElementById('stage');
+const params = new URLSearchParams(location.search);
+
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_clear_color(0.04, 0.08, 0.12, 1);
+engine.set_ambient_color(0.2, 0.22, 0.26);
+engine.set_camera(0, 1.6, 0, 0, 0.3, -3.0);
+engine.set_camera_fov(60);
+
+// --- Compact diorama -------------------------------------------------------
+// Base offsets relative to the placement anchor. The desktop preview parks it
+// 3 m ahead; inside AR a hit-test + select moves the whole thing to the
+// detected surface.
+const ANCHOR = [0, 0, -3.0];
+const nodes = [];
+
+function addNode(name, mesh, x, y, z, sx, sy, sz, color, ry = 0) {
+  engine.create_mesh(name, mesh);
+  engine.set_position(name, ANCHOR[0] + x, ANCHOR[1] + y, ANCHOR[2] + z);
+  engine.set_rotation(name, 0, ry, 0);
+  engine.set_scale(name, sx, sy, sz);
+  engine.set_color(name, color[0], color[1], color[2], 1);
+  nodes.push({ name, x, y, z, ry });
+}
+
+addNode('floor', 'cylinder', 0, 0.01, 0, 1.15, 0.02, 1.15, [0.16, 0.2, 0.26]);
+addNode('pedestal', 'cylinder', 0, 0.12, 0, 0.36, 0.24, 0.36, [0.42, 0.48, 0.58]);
+addNode('core', 'box', 0, 0.34, 0, 0.13, 0.13, 0.13, [0.72, 0.86, 1.0]);
+
+const palette = [
+  [0.95, 0.35, 0.32],
+  [0.35, 0.8, 0.95],
+  [0.55, 0.9, 0.45],
+  [0.95, 0.78, 0.3],
+  [0.7, 0.5, 0.95],
+  [0.95, 0.5, 0.75],
+  [0.4, 0.85, 0.7],
+  [0.85, 0.65, 0.45],
+];
+const shapes = ['box', 'sphere', 'cone', 'torus', 'capsule', 'cylinder', 'sphere', 'box'];
+for (let i = 0; i < 8; i += 1) {
+  const angle = (i / 8) * Math.PI * 2;
+  addNode(
+    `prop_${i}`,
+    shapes[i],
+    Math.sin(angle) * 0.68,
+    0.24,
+    Math.cos(angle) * 0.68,
+    0.14,
+    0.14,
+    0.14,
+    palette[i],
+    angle,
+  );
+}
+
+engine.set_material_emissive('core', 0.12, 0.28, 0.55);
+
+engine.create_light('sun', 'directional');
+engine.set_position('sun', 2, 5, 3);
+engine.set_rotation('sun', -0.9, 0.4, 0);
+engine.set_color('sun', 1.0, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 1.15);
+
+engine.create_light('cyan', 'point');
+engine.set_position('cyan', -1.6, 1.2, -2.2);
+engine.set_color('cyan', 0.25, 0.8, 1.0, 1);
+engine.set_light_intensity('cyan', 6.0);
+engine.set_light_range('cyan', 9);
+
+engine.create_light('warm', 'point');
+engine.set_position('warm', 1.6, 1.2, -2.2);
+engine.set_color('warm', 1.0, 0.55, 0.32, 1);
+engine.set_light_intensity('warm', 6.0);
+engine.set_light_range('warm', 9);
+
+engine.create_light('sky', 'hemisphere');
+engine.set_color('sky', 0.32, 0.4, 0.55, 1);
+engine.set_light_ground('sky', 0.2, 0.16, 0.13);
+engine.set_light_intensity('sky', 0.7);
+
+const BASE_EMISSIVE = [0.12, 0.28, 0.55];
+const PLACE_EMISSIVE = [1.0, 0.62, 0.2];
+
+function yawFromMatrix(m) {
+  // Column 2 is the pose's +Z (back); forward is -Z.
+  return Math.atan2(m[8], m[10]);
+}
+
+function placeScene(origin, yaw) {
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  for (const node of nodes) {
+    const x = origin[0] + node.x * cos + node.z * sin;
+    const z = origin[2] - node.x * sin + node.z * cos;
+    engine.set_position(node.name, x, origin[1] + node.y, z);
+    engine.set_rotation(node.name, 0, node.ry + yaw, 0);
+  }
+}
+
+// --- WebXR session ---------------------------------------------------------
+// The browser owns the session, reference spaces, viewer pose and hit-test
+// source. Rust receives flat arrays and draws the reticle and scene itself.
+const state = {
+  status: 'detecting',
+  supported: false,
+  error: '',
+  session: null,
+  layer: null,
+  referenceSpace: null,
+  viewerSpace: null,
+  hitSource: null,
+  hitMatrix: null,
+  reticle: false,
+  placed: false,
+  placements: 0,
+  placedAt: [ANCHOR[0], ANCHOR[1], ANCHOR[2]],
+  selecting: false,
+  referenceSpaceType: '',
+  viewports: [],
+  inputSources: [],
+  layerFramebuffer: 'none',
+  xrFrames: 0,
+  lastStats: [0, 0, 0],
+  ended: false,
+};
+
+let fps = 0;
+let frames = 0;
+let last = performance.now();
+let selectTimer = 0;
+
+function updateUi() {
+  const active = !!state.session;
+  enterBtn.disabled = active || !state.supported || state.status === 'entering';
+  exitBtn.disabled = !active;
+
+  if (state.status === 'unsupported') {
+    hint.textContent = state.error ||
+      '此浏览器/设备不支持 immersive-ar，已回退到桌面预览。';
+    hint.classList.add('warn');
+  } else if (state.status === 'error') {
+    hint.textContent = `进入 AR 失败：${state.error}`;
+    hint.classList.add('warn');
+  } else if (active) {
+    hint.textContent = state.placed
+      ? '已放置 · 移动设备扫描其他平面，再次点击可重新放置'
+      : (state.reticle
+        ? '检测到平面 · 点击屏幕放置场景'
+        : '缓慢移动设备，寻找可放置的平面…');
+    hint.classList.remove('warn');
+  } else if (state.status === 'ended') {
+    hint.textContent = '已退出 AR，可再次进入。';
+    hint.classList.remove('warn');
+  } else if (state.status === 'idle') {
+    hint.textContent = '设备已就绪，点击“进入 AR”开始沉浸式会话。';
+    hint.classList.remove('warn');
+  }
+
+  const [eyes, draws, instances] = state.lastStats;
+  hud.textContent =
+    `status      ${state.status}\n` +
+    `supported   ${state.supported}\n` +
+    `session     ${active ? 'active' : 'none'}\n` +
+    `xr frames   ${state.xrFrames}\n` +
+    `eyes        ${eyes}\n` +
+    `draw calls  ${draws}\n` +
+    `instances   ${instances}\n` +
+    `reticle     ${state.reticle ? 'hit' : 'none'}\n` +
+    `placed      ${state.placed ? state.placements : 0}\n` +
+    `fps         ${fps.toFixed(1)}\n` +
+    `path        Rust/WASM -> WebGL2 (AR layer in Rust)`;
+}
+
+async function detectSupport() {
+  if (!navigator.xr || typeof navigator.xr.isSessionSupported !== 'function') {
+    state.status = 'unsupported';
+    state.supported = false;
+    state.error = 'navigator.xr 不可用，已回退到桌面预览。';
+    updateUi();
+    return;
+  }
+  try {
+    state.supported = await navigator.xr.isSessionSupported('immersive-ar');
+    state.status = state.supported ? 'idle' : 'unsupported';
+    state.error = state.supported ? '' : 'navigator.xr 未报告 immersive-ar 支持。';
+  } catch (error) {
+    state.status = 'unsupported';
+    state.supported = false;
+    state.error = `WebXR 检测失败：${error?.message || error}`;
+  }
+  updateUi();
+}
+
+function setSelecting(next) {
+  state.selecting = next;
+  engine.set_material_emissive(
+    'core',
+    next ? PLACE_EMISSIVE[0] : BASE_EMISSIVE[0],
+    next ? PLACE_EMISSIVE[1] : BASE_EMISSIVE[1],
+    next ? PLACE_EMISSIVE[2] : BASE_EMISSIVE[2],
+  );
+}
+
+function placeAtReticle() {
+  const matrix = state.hitMatrix;
+  if (!matrix) return false;
+  const origin = [matrix[12], matrix[13], matrix[14]];
+  const yaw = yawFromMatrix(matrix);
+  placeScene(origin, yaw);
+  state.placed = true;
+  state.placements += 1;
+  state.placedAt = origin;
+  setSelecting(true);
+  clearTimeout(selectTimer);
+  selectTimer = setTimeout(() => setSelecting(false), 220);
+  updateUi();
+  return true;
+}
+
+async function enterAR() {
+  if (state.session || !state.supported) return;
+  state.status = 'entering';
+  state.error = '';
+  updateUi();
+
+  let session = null;
+  try {
+    await engine.xrMakeCompatible();
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay', 'local-floor'],
+      domOverlay: { root: document.getElementById('ui') },
+    });
+    const layer = engine.xrCreateLayer(session, true);
+    await session.updateRenderState({ baseLayer: layer });
+
+    const referenceSpace = await session.requestReferenceSpace('local');
+    const viewerSpace = await session.requestReferenceSpace('viewer');
+    let hitSource = null;
+    try {
+      hitSource = await session.requestHitTestSource({ space: viewerSpace });
+    } catch {
+      // Some runtimes accept the session but not hit-test; keep rendering.
+      hitSource = null;
+    }
+
+    state.session = session;
+    state.layer = layer;
+    state.referenceSpace = referenceSpace;
+    state.viewerSpace = viewerSpace;
+    state.hitSource = hitSource;
+    state.referenceSpaceType = 'local';
+    state.viewports = [];
+    state.inputSources = [];
+    state.layerFramebuffer = 'none';
+    state.hitMatrix = null;
+    state.reticle = false;
+    state.placed = false;
+    state.placements = 0;
+    state.placedAt = [ANCHOR[0], ANCHOR[1], ANCHOR[2]];
+    state.xrFrames = 0;
+    state.lastStats = [0, 0, 0];
+    state.ended = false;
+    state.status = 'active';
+
+    session.addEventListener('end', onSessionEnd);
+    session.addEventListener('select', placeAtReticle);
+    session.requestAnimationFrame(onXrFrame);
+    updateUi();
+  } catch (error) {
+    state.error = error?.message || String(error);
+    state.status = 'error';
+    state.session = null;
+    state.layer = null;
+    state.referenceSpace = null;
+    state.viewerSpace = null;
+    state.hitSource = null;
+    try { await session?.end(); } catch { /* already gone */ }
+    updateUi();
+  }
+}
+
+function onSessionEnd() {
+  try { state.hitSource?.cancel?.(); } catch { /* already gone */ }
+  state.session = null;
+  state.layer = null;
+  state.referenceSpace = null;
+  state.viewerSpace = null;
+  state.hitSource = null;
+  state.referenceSpaceType = '';
+  state.viewports = [];
+  state.inputSources = [];
+  state.layerFramebuffer = 'none';
+  state.hitMatrix = null;
+  state.reticle = false;
+  state.selecting = false;
+  clearTimeout(selectTimer);
+  setSelecting(false);
+  state.ended = true;
+  state.status = 'ended';
+  engine.xrEnd();
+  updateUi();
+}
+
+async function exitAR() {
+  const session = state.session;
+  if (!session) return;
+  try {
+    await session.end();
+  } catch (error) {
+    state.error = error?.message || String(error);
+    state.status = 'error';
+    onSessionEnd();
+  }
+}
+
+function onXrFrame(time, frame) {
+  const session = state.session;
+  if (!session || !state.layer || !state.referenceSpace) return;
+  session.requestAnimationFrame(onXrFrame);
+
+  const pose = frame.getViewerPose(state.referenceSpace);
+  if (!pose || pose.views.length === 0) return;
+
+  const eyeCount = pose.views.length;
+  const views = new Float32Array(eyeCount * 16);
+  const projections = new Float32Array(eyeCount * 16);
+  const viewports = new Int32Array(eyeCount * 4);
+  for (let i = 0; i < eyeCount; i += 1) {
+    const view = pose.views[i];
+    views.set(view.transform.inverse.matrix, i * 16);
+    projections.set(view.projectionMatrix, i * 16);
+    const viewport = state.layer.getViewport(view);
+    viewports.set([viewport.x, viewport.y, viewport.width, viewport.height], i * 4);
+    state.viewports[i] = {
+      x: viewport.x,
+      y: viewport.y,
+      width: viewport.width,
+      height: viewport.height,
+    };
+  }
+
+  // Hit-test: `getHitTestResults` is synchronous per frame; the pose is passed
+  // to Rust as a flat matrix (empty when nothing was hit).
+  let reticle = new Float32Array(0);
+  state.hitMatrix = null;
+  if (state.hitSource) {
+    const results = frame.getHitTestResults(state.hitSource);
+    if (results.length > 0) {
+      const hitPose = results[0].getPose(state.referenceSpace);
+      if (hitPose) {
+        state.hitMatrix = hitPose.transform.matrix;
+        reticle = hitPose.transform.matrix;
+      }
+    }
+  }
+  state.reticle = !!state.hitMatrix;
+  state.inputSources = Array.from(session.inputSources).map((source) => ({
+    handedness: source.handedness || 'none',
+    hasGrip: !!source.gripSpace,
+    hasGamepad: !!source.gamepad,
+    buttons: source.gamepad?.buttons?.length || 0,
+  }));
+  try {
+    state.layerFramebuffer = state.layer.framebuffer ? 'set' : 'default';
+  } catch {
+    state.layerFramebuffer = 'unknown';
+  }
+
+  const width = Number(state.layer.framebufferWidth) || canvas.width || 1;
+  const height = Number(state.layer.framebufferHeight) || canvas.height || 1;
+  const stats = engine.xrRenderAr(
+    state.layer,
+    width,
+    height,
+    views,
+    projections,
+    viewports,
+    new Float32Array(0),
+    reticle,
+    time,
+  );
+
+  state.lastStats = Array.from(stats);
+  state.xrFrames += 1;
+  frames += 1;
+  if (time - last >= 500) {
+    fps = (frames * 1000) / (time - last);
+    frames = 0;
+    last = time;
+  }
+  updateUi();
+}
+
+// --- Desktop loop (falls back gracefully without AR support) ----------------
+function frame(now) {
+  if (!state.session) {
+    engine.render(now);
+
+    const spin = now * 0.0003;
+    for (let i = 0; i < 8; i += 1) {
+      engine.set_rotation(`prop_${i}`, 0, (i / 8) * Math.PI * 2 + spin, 0);
+    }
+    engine.set_rotation('core', spin * 0.8, spin * 1.6, 0);
+
+    frames += 1;
+    if (now - last >= 500) {
+      fps = (frames * 1000) / (now - last);
+      frames = 0;
+      last = now;
+    }
+    updateUi();
+  }
+  requestAnimationFrame(frame);
+}
+
+enterBtn.addEventListener('click', enterAR);
+exitBtn.addEventListener('click', exitAR);
+diagBtn.addEventListener('click', () => {
+  const text = diagnosticsText();
+  console.log(text);
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => { hint.textContent = '诊断已复制到剪贴板'; hint.classList.remove('warn'); },
+      () => { hint.textContent = '诊断已输出到控制台（剪贴板不可用）'; hint.classList.add('warn'); },
+    );
+  } else {
+    hint.textContent = '诊断已输出到控制台';
+  }
+});
+
+function diagnostics() {
+  const [eyes, draws, instances] = state.lastStats;
+  return {
+    mode: 'immersive-ar',
+    status: state.status,
+    supported: state.supported,
+    session: !!state.session,
+    referenceSpace: state.referenceSpaceType,
+    viewerSpace: !!state.viewerSpace,
+    hitTestSource: !!state.hitSource,
+    layerFramebuffer: state.layerFramebuffer,
+    framebuffer: state.layer
+      ? [
+          Number(state.layer.framebufferWidth) || canvas.width,
+          Number(state.layer.framebufferHeight) || canvas.height,
+        ]
+      : [canvas.width, canvas.height],
+    eyes,
+    viewports: state.viewports.slice(),
+    draws,
+    instances,
+    reticle: state.reticle,
+    placed: state.placed,
+    placements: state.placements,
+    placedAt: state.placedAt.slice(),
+    inputSources: state.inputSources.slice(),
+    selecting: state.selecting,
+    frames: state.xrFrames,
+    error: state.error,
+  };
+}
+
+function diagnosticsText() {
+  const d = diagnostics();
+  const views = d.viewports
+    .map((v, index) => `#${index} ${v.x},${v.y} ${v.width}x${v.height}`)
+    .join(' | ') || '-';
+  return [
+    `mode        ${d.mode}`,
+    `status      ${d.status}`,
+    `session     ${d.session ? 'active' : 'none'}`,
+    `ref space   ${d.referenceSpace || '-'}   viewer ${d.viewerSpace ? 'y' : 'n'}`,
+    `hit test    ${d.hitTestSource ? 'source' : 'none'}   reticle ${d.reticle ? 'hit' : 'none'}`,
+    `framebuffer ${d.framebuffer.join('x')} (${d.layerFramebuffer})`,
+    `eyes        ${d.eyes}`,
+    `viewports   ${views}`,
+    `draws       ${d.draws} / instances ${d.instances}`,
+    `placed      ${d.placed ? `${d.placements} @ ${d.placedAt.map((v) => v.toFixed(2)).join(',')}` : 'no'}`,
+    `sources     ${d.inputSources.length}`,
+    `frames      ${d.frames}`,
+    `error       ${d.error || '-'}`,
+  ].join('\n');
+}
+
+// Debug/verification surface (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+window.__xrArDemo = {
+  engine,
+  state,
+  enter: enterAR,
+  exit: exitAR,
+  place: placeAtReticle,
+  diagnostics,
+  diagnosticsText,
+  report() {
+    const [eyes, draws, instances] = state.lastStats;
+    return {
+      status: state.status,
+      supported: state.supported,
+      error: state.error,
+      session: !!state.session,
+      frames: state.xrFrames,
+      eyes,
+      draws,
+      instances,
+      reticle: state.reticle,
+      placed: state.placed,
+      placements: state.placements,
+      placedAt: state.placedAt.slice(),
+      selecting: state.selecting,
+      hitMatrix: state.hitMatrix ? Array.from(state.hitMatrix) : null,
+      canvasWidth: canvas.width,
+      canvasHeight: canvas.height,
+    };
+  },
+};
+
+await detectSupport();
+updateUi();
+requestAnimationFrame(frame);
+
+if (params.has('ar') && state.supported) {
+  await enterAR();
+}
+</script>
+</body>
+</html>

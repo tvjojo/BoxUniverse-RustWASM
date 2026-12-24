@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-B2 · Rust WebGL2 · runtime property binding</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.55 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #events { position: fixed; right: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #ffd479; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; max-width: 240px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="events">events: –</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const eventBox = document.getElementById('events');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+
+engine.set_camera(0, 1.6, 5.4, 0, 1.1, 0);
+engine.set_camera_fov(45);
+
+// --- Scene ---------------------------------------------------------------
+engine.create_mesh('ground', 'plane');
+engine.set_scale('ground', 9, 9, 1);
+engine.set_rotation_degrees('ground', -90, 0, 0);
+engine.set_color('ground', 0.10, 0.12, 0.16, 1);
+engine.set_material('ground', 'lambert');
+
+engine.create_mesh('cube', 'cube');
+engine.set_position('cube', 0, 1.1, 0);
+engine.set_material('cube', 'standard');
+engine.set_color('cube', 0.95, 0.55, 0.2, 1);
+engine.set_material_roughness('cube', 0.2);
+engine.set_material_metallic('cube', 0.1);
+
+engine.create_mesh('blinker', 'sphere');
+engine.set_position('blinker', 1.35, 0.45, 0.5);
+engine.set_scale('blinker', 0.4, 0.4, 0.4);
+engine.set_color('blinker', 0.2, 0.9, 0.5, 1);
+engine.set_material('blinker', 'lambert');
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.7, 0.5, 0);
+engine.set_color('sun', 1, 0.96, 0.9, 1);
+engine.set_light_intensity('sun', 0.7);
+
+engine.create_light('lamp', 'point');
+engine.set_position('lamp', 1.9, 2.8, 1.8);
+engine.set_color('lamp', 1, 0.9, 0.7, 1);
+engine.set_light_intensity('lamp', 8);
+engine.set_light_range('lamp', 20);
+
+// --- Runtime clip (P2-B2) ------------------------------------------------
+// Every channel below is created from JS: no glTF file is involved.
+const pulse = engine.create_animation_clip('Pulse', 2.0);
+const clock = new Float32Array([0, 1, 2]);
+
+const accepted = [
+  // Whole transforms use the existing TRS paths.
+  engine.add_property_track(pulse, 'cube', 'position.y', clock,
+    new Float32Array([1.1, 1.55, 1.1]), 'linear'),
+  engine.add_property_track(pulse, 'cube', 'scale', clock,
+    new Float32Array([1, 1, 1, 1.22, 1.22, 1.22, 1, 1, 1]), 'linear'),
+  // Component channels are independent blend buckets.
+  engine.add_property_track(pulse, 'cube', 'color.r', clock,
+    new Float32Array([0.95, 0.2, 0.95]), 'linear'),
+  // Independent self-lit colour: the shader adds it on top of albedo.
+  engine.add_property_track(pulse, 'cube', 'emissive', clock,
+    new Float32Array([0.85, 0.2, 0.05, 0.05, 0.25, 0.7, 0.85, 0.2, 0.05]), 'linear'),
+  engine.add_property_track(pulse, 'cube', 'roughness', clock,
+    new Float32Array([0.15, 0.85, 0.15]), 'linear'),
+  // Light channels.
+  engine.add_property_track(pulse, 'lamp', 'intensity', clock,
+    new Float32Array([8, 1.5, 8]), 'linear'),
+  engine.add_property_track(pulse, 'lamp', 'color.g', clock,
+    new Float32Array([0.9, 0.3, 0.9]), 'linear'),
+  engine.add_property_track(pulse, 'lamp', 'range', clock,
+    new Float32Array([20, 6, 20]), 'linear'),
+  // Boolean-ish channel: blink the sphere off for the second half.
+  engine.add_property_track(pulse, 'blinker', 'visible',
+    new Float32Array([0, 0.5, 0.51, 1]),
+    new Float32Array([1, 1, 0, 0]), 'step'),
+];
+
+// Malformed bindings must be rejected instead of silently doing nothing.
+const rejected = [
+  engine.add_property_track(pulse, 'cube', 'bogus', clock,
+    new Float32Array([0, 1, 2]), 'linear'),
+  engine.add_property_track(pulse, 'lamp', 'metallic', clock,
+    new Float32Array([0, 1, 2]), 'linear'),
+  engine.add_property_track(pulse, 'cube', 'color.r', clock,
+    new Float32Array([0, 1, 2, 3]), 'linear'),
+  engine.add_property_track(pulse, 'cube', 'nope.r', clock,
+    new Float32Array([0, 1, 2]), 'linear'),
+];
+
+engine.add_animation_event(pulse, 0.4, 'pulse-begin');
+engine.add_animation_event(pulse, 1.0, 'pulse-peak');
+engine.add_animation_event(pulse, 1.6, 'pulse-fade');
+engine.play_animation(pulse);
+
+// --- HUD + test handles --------------------------------------------------
+const seen = [];
+function drainEvents() {
+  for (const event of JSON.parse(engine.drain_animation_events())) {
+    seen.push(event);
+    if (seen.length > 40) seen.shift();
+  }
+}
+
+function snapshot() {
+  const emissive = engine.material_emissive('cube') ?? [0, 0, 0];
+  return {
+    time: engine.animation_time(pulse),
+    weight: engine.animation_weight(pulse),
+    actions: engine.animation_action_count(pulse),
+    positionY: engine.get_position('cube')?.[1] ?? 0,
+    scaleY: engine.get_scale('cube')?.[1] ?? 0,
+    colorR: engine.get_color('cube')?.[0] ?? 0,
+    emissive: Array.from(emissive),
+    roughness: engine.material_roughness('cube') ?? 0,
+    intensity: engine.light_intensity('lamp') ?? 0,
+    lampG: engine.get_color('lamp')?.[1] ?? 0,
+    range: engine.light_range('lamp') ?? 0,
+    visible: engine.is_visible('blinker'),
+    events: seen.length,
+  };
+}
+
+function format() {
+  const state = snapshot();
+  const last = seen.at(-1);
+  return [
+    `P2-B2 · runtime property binding`,
+    `clip="${engine.animation_name(pulse)}" t=${state.time.toFixed(2)}s ` +
+      `weight=${state.weight.toFixed(2)} actions=${state.actions}`,
+    `color.r=${state.colorR.toFixed(2)} roughness=${state.roughness.toFixed(2)}`,
+    `emissive=[${state.emissive.map((v) => v.toFixed(2)).join(', ')}]`,
+    `lamp intensity=${state.intensity.toFixed(1)} g=${state.lampG.toFixed(2)}`,
+    `cube y=${state.positionY.toFixed(2)} scale=${state.scaleY.toFixed(2)} ` +
+      `blinker=${state.visible ? 'on' : 'off'}`,
+    `channels=${engine.animation_property_count()} ` +
+      `accepted=${accepted.filter(Boolean).length}/${accepted.length} ` +
+      `rejected=${rejected.filter((ok) => !ok).length}/${rejected.length}`,
+    last ? `last event "${last.name}" @ ${last.time.toFixed(2)}s` : 'events: –',
+  ].join('\n');
+}
+
+let frames = 0;
+let last = performance.now();
+function frame(now) {
+  drainEvents();
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 300) {
+    hud.textContent = format();
+    eventBox.textContent = seen.length
+      ? seen.slice(-5).map((event) => `${event.name} @ ${event.time.toFixed(2)}s`).join('\n')
+      : 'events: –';
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Handles for the Playwright acceptance test (P2-B2).
+window.__boxengine = engine;
+window.__animationProps = {
+  pulse,
+  accepted,
+  rejected,
+  events: seen,
+  snapshot,
+  sampleAt: (time) => {
+    // Pause first so the real-time RAF delta cannot move the action between
+    // the seek and the render that applies it.
+    engine.pause_animation(pulse, true);
+    engine.set_animation_time(pulse, time);
+    engine.render(performance.now());
+    return snapshot();
+  },
+  play: () => engine.play_animation(pulse),
+  pause: (paused) => engine.pause_animation(pulse, paused),
+};
+</script>
+</body>
+</html>

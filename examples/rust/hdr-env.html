@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3-11 · HDR 文件 → 环境贴图</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #panel { position: fixed; right: 12px; top: 12px; padding: 10px 12px; border-radius: 8px;
+    background: rgba(8,10,18,.78); border: 1px solid rgba(120,150,200,.25);
+    color: #c7d6ef; font: 12px/1.6 ui-monospace, monospace; display: grid;
+    gap: 6px; min-width: 206px; }
+  #panel label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  #panel button { background: #172033; color: #c7d6ef; border: 1px solid #2c3b5a;
+    border-radius: 4px; padding: 3px 7px; font: inherit; cursor: pointer; }
+  #panel button.on { background: #2c6fbf; border-color: #4a8fe0; color: #fff; }
+  #panel input[type=range] { width: 110px; }
+  #files { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  #error { color: #f87171; max-width: 210px; word-break: break-word; }
+  #hint { position: fixed; left: 12px; bottom: 12px; color: #64748b;
+    font: 11px/1.4 ui-monospace, monospace; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="panel">
+  <div style="color:#8fb0dd">HDR SOURCE</div>
+  <div id="files">
+    <button data-file="studio.hdr" class="on">studio.hdr</button>
+    <button data-file="studio.exr">studio.exr</button>
+    <button data-file="sunset.hdr">sunset.hdr</button>
+    <button data-file="sunset.exr">sunset.exr</button>
+  </div>
+  <label>IBL <button id="toggle-ibl" class="on">on</button></label>
+  <label>sky <button id="toggle-sky" class="on">on</button></label>
+  <label>intensity <input id="intensity" type="range" min="0" max="3" step="0.05" value="1" /></label>
+  <div id="intensity-value" style="color:#8fb0dd;text-align:right">1.00×</div>
+  <label>release <button id="clear">clear</button></label>
+  <div id="error"></div>
+</div>
+<div id="hint">Radiance RGBE (.hdr) and OpenEXR ZIP (.exr) are decoded in Rust/WASM</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const errorBox = document.getElementById('error');
+const params = new URLSearchParams(location.search);
+const staticView = params.has('static');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 3.0, 11.5, 0, 2.1, 0);
+engine.set_camera_fov(42);
+// The loaded HDR file is the only light source: keep analytic ambient tiny.
+engine.set_ambient_color(0.015, 0.018, 0.024);
+engine.set_clear_color(0.02, 0.03, 0.05, 1);
+engine.set_tone_mapping('none');
+engine.set_output_color_space('linear');
+
+// Ground: rough dielectric, so diffuse irradiance is obvious.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.05, 0);
+engine.set_scale('ground', 34, 1, 34);
+engine.set_color('ground', 0.10, 0.12, 0.16, 1);
+engine.set_material('ground', 'standard');
+engine.set_material_roughness('ground', 0.82);
+engine.set_material_metallic('ground', 0.0);
+
+// 6 roughness columns × 3 metalness rows, mirror → rough.
+const ROUGHNESS = [0.04, 0.16, 0.30, 0.46, 0.68, 0.92];
+const ROWS = [
+  { metallic: 0.0, color: [0.90, 0.92, 0.95] },
+  { metallic: 0.6, color: [0.95, 0.60, 0.35] },
+  { metallic: 1.0, color: [1.00, 0.80, 0.42] },
+];
+
+ROWS.forEach((row, rowIndex) => {
+  ROUGHNESS.forEach((roughness, colIndex) => {
+    const name = `hdr_${rowIndex}_${colIndex}`;
+    engine.create_mesh(name, 'sphere');
+    engine.set_position(
+      name,
+      (colIndex - (ROUGHNESS.length - 1) / 2) * 1.55,
+      1.15 + rowIndex * 1.45,
+      0,
+    );
+    engine.set_scale(name, 0.72, 0.72, 0.72);
+    engine.set_color(name, row.color[0], row.color[1], row.color[2], 1);
+    engine.set_material(name, 'standard');
+    engine.set_material_roughness(name, roughness);
+    engine.set_material_metallic(name, row.metallic);
+  });
+});
+
+// --- State + UI ----------------------------------------------------------
+let currentFile = '';
+let currentBytes = 0;
+let currentFormat = '';
+let lastError = '';
+let orbit = !staticView;
+const orbitStart = performance.now();
+
+function showError(message) {
+  lastError = message;
+  errorBox.textContent = message;
+}
+
+function markFile(name) {
+  for (const button of document.querySelectorAll('[data-file]')) {
+    button.classList.toggle('on', button.dataset.file === name);
+  }
+}
+
+function applyBytes(bytes, filename) {
+  const ok = engine.load_environment_image(bytes, filename);
+  if (ok) {
+    currentFile = filename;
+    currentBytes = bytes.length;
+    currentFormat = filename.toLowerCase().endsWith('.exr') ? 'exr' : 'rgbe';
+    showError('');
+    markFile(filename);
+  } else {
+    showError(engine.environment_error());
+  }
+  return ok;
+}
+
+async function loadFile(filename) {
+  try {
+    const response = await fetch(`/examples/rust/assets/${filename}`);
+    if (!response.ok) {
+      showError(`HTTP ${response.status} for ${filename}`);
+      return false;
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return applyBytes(bytes, filename);
+  } catch (error) {
+    showError(`${filename}: ${error.message}`);
+    return false;
+  }
+}
+
+function setIblEnabled(enabled) {
+  const value = engine.set_environment_enabled(Boolean(enabled));
+  document.getElementById('toggle-ibl').classList.toggle('on', value);
+  document.getElementById('toggle-ibl').textContent = value ? 'on' : 'off';
+  return value;
+}
+
+function setBackground(enabled) {
+  const value = engine.set_environment_background(Boolean(enabled));
+  document.getElementById('toggle-sky').classList.toggle('on', value);
+  document.getElementById('toggle-sky').textContent = value ? 'on' : 'off';
+  return value;
+}
+
+function setIntensity(value) {
+  const result = engine.set_environment_intensity(Number(value));
+  document.getElementById('intensity').value = String(result);
+  document.getElementById('intensity-value').textContent = `${result.toFixed(2)}×`;
+  return result;
+}
+
+document.querySelectorAll('[data-file]').forEach((button) => {
+  button.addEventListener('click', () => loadFile(button.dataset.file));
+});
+document.getElementById('toggle-ibl').addEventListener('click', (event) => {
+  setIblEnabled(!event.currentTarget.classList.contains('on'));
+});
+document.getElementById('toggle-sky').addEventListener('click', () => {
+  setBackground(!engine.environment_background());
+});
+document.getElementById('intensity').addEventListener('input', (event) => {
+  setIntensity(event.target.value);
+});
+document.getElementById('clear').addEventListener('click', () => {
+  engine.clear_environment();
+  currentFile = '';
+  currentBytes = 0;
+  currentFormat = '';
+  markFile('');
+  showError('');
+});
+
+// --- Test hooks (js/e2e/rust-demos.spec.ts) ------------------------------
+window.__boxengine = engine;
+window.__hdrEnv = {
+  engine,
+  file: () => currentFile,
+  format: () => currentFormat,
+  loadFile,
+  loadBytes: applyBytes,
+  setIblEnabled,
+  setBackground,
+  setIntensity,
+  clearEnvironment() {
+    engine.clear_environment();
+    currentFile = '';
+    currentBytes = 0;
+    currentFormat = '';
+    markFile('');
+    return engine.environment_active();
+  },
+  report() {
+    const info = Array.from(engine.environment_info());
+    const resources = Array.from(engine.renderer_info());
+    return {
+      file: currentFile,
+      format: currentFormat,
+      bytes: currentBytes,
+      error: engine.environment_error(),
+      lastError,
+      supported: engine.environment_supported(),
+      active: engine.environment_active(),
+      enabled: engine.environment_enabled(),
+      background: engine.environment_background(),
+      intensity: engine.environment_intensity(),
+      info,
+      hdr: info[3] === 1,
+      levelCount: info[4],
+      baseSize: info[5],
+      irradianceSize: info[6],
+      brdfSize: info[7],
+      sourceWidth: info[8],
+      sourceHeight: info[9],
+      programs: resources[0],
+      textures: resources[1],
+      vaos: resources[3],
+      draws: Array.from(engine.scene_stats())[0],
+      fps: engine.fps(),
+    };
+  },
+};
+
+const initialFile = params.get('file') || 'studio.hdr';
+setIntensity(1);
+setBackground(true);
+loadFile(initialFile);
+
+function frame(now) {
+  if (orbit) {
+    const angle = (now - orbitStart) * 0.00012;
+    const radius = 11.5;
+    engine.set_camera(
+      Math.sin(angle) * radius,
+      3.0 + Math.sin(angle * 1.7) * 0.5,
+      Math.cos(angle) * radius,
+      0, 2.1, 0,
+    );
+  }
+  engine.render(now);
+
+  const report = window.__hdrEnv.report();
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `file        ${report.file || '(none)'}   ${report.format || '-'}   ${report.bytes} B\n` +
+    `decoded     ${report.sourceWidth}×${report.sourceHeight}` +
+      `   hdr ${report.hdr ? 'yes' : 'no (RGBA8 fallback)'}\n` +
+    `IBL         ${report.enabled ? 'on' : 'off'}   sky ${report.background ? 'on' : 'off'}` +
+      `   ×${report.intensity.toFixed(2)}\n` +
+    `cubemap     ${report.levelCount} levels @ ${report.baseSize}px` +
+      `   irr ${report.irradianceSize}²   brdf ${report.brdfSize}²\n` +
+    `gpu         ${report.programs} programs   ${report.textures} textures   ${report.vaos} VAOs\n` +
+    `draw calls  ${report.draws}   fps ${report.fps.toFixed(1)}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

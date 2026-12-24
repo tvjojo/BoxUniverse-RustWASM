@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P4-10 · Rust WebGL2 · 能力检测与回退</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #070b12; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; color: #d8e4f8; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; opacity: .5; }
+  #panel { position: fixed; left: 18px; top: 18px; width: min(620px, calc(100vw - 36px));
+    max-height: calc(100vh - 36px); overflow: auto; padding: 14px 16px; border-radius: 12px;
+    background: rgba(8, 13, 23, .9); border: 1px solid rgba(120, 160, 230, .25);
+    box-shadow: 0 18px 46px rgba(0,0,0,.45); }
+  h1 { margin: 0 0 4px; font-size: 17px; letter-spacing: .2px; }
+  .sub { margin: 0 0 12px; color: #8fa6cc; font-size: 12px; line-height: 1.5; }
+  #presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  #presets button { appearance: none; border: 1px solid rgba(130, 175, 255, .4); border-radius: 7px;
+    background: rgba(30, 42, 66, .95); color: #cfe0ff; font: 600 12px/1 system-ui, sans-serif;
+    padding: 8px 11px; cursor: pointer; }
+  #presets button.active { background: linear-gradient(180deg, rgba(64,110,220,.95), rgba(38,70,160,.95));
+    border-color: rgba(160, 200, 255, .8); color: #fff; }
+  #autoRow { display: flex; align-items: center; gap: 10px; margin: -4px 0 12px;
+    color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace; }
+  #autoRow button { appearance: none; border: 1px solid rgba(130, 175, 255, .4); border-radius: 7px;
+    background: rgba(30, 42, 66, .95); color: #cfe0ff; font: 600 12px/1 system-ui, sans-serif;
+    padding: 7px 10px; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid rgba(120, 160, 230, .13);
+    vertical-align: top; }
+  th { color: #8fa6cc; font-weight: 600; }
+  td.detail { color: #93a6c4; font-family: ui-monospace, monospace; font-size: 11px; }
+  .badge { display: inline-block; min-width: 42px; text-align: center; padding: 2px 6px;
+    border-radius: 999px; font: 600 10px/1.5 ui-monospace, monospace; }
+  .badge.on { background: rgba(52, 190, 120, .18); color: #7fe0a8; border: 1px solid rgba(80, 210, 140, .35); }
+  .badge.fallback { background: rgba(230, 175, 60, .16); color: #ffcf8a; border: 1px solid rgba(240, 190, 90, .35); }
+  .badge.off { background: rgba(150, 160, 180, .14); color: #a9b6cc; border: 1px solid rgba(150, 170, 200, .25); }
+  #facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 12px;
+    margin: 12px 0 4px; font: 11px/1.5 ui-monospace, monospace; color: #9fb4d8; }
+  #facts b { color: #d8e4f8; font-weight: 600; }
+  .note { margin-top: 10px; color: #7f93b2; font-size: 11px; line-height: 1.6; }
+  #fsBadges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  #fsBadges .badge { font-size: 10px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="panel">
+  <h1>能力检测与回退计划 · P4-10</h1>
+  <p class="sub">Rust 读取 WebGL2 限制与扩展，推导实际质量档；JS 只负责 WebGPU / WebXR 的浏览器能力探测。</p>
+  <div id="fsBadges"></div>
+  <div id="presets">
+    <button data-preset="real">本机检测</button>
+    <button data-preset="low">低端设备</button>
+    <button data-preset="mid">中端设备</button>
+    <button data-preset="high">高端设备</button>
+  </div>
+  <div id="autoRow">
+    <span id="autoHint">自动档位…</span>
+    <button id="autoApply">应用自动档位</button>
+  </div>
+  <table>
+    <thead><tr><th>能力</th><th>状态</th><th>回退说明</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="facts"></div>
+  <p class="note">低端预设：2048 纹理 / 0 MSAA / 无浮点颜色 / 无 GPU timer；由此关闭粒子和 HDR 环境，阴影降到 512²。
+    中端：4096 / 4× MSAA / 浮点颜色；高端：16k / 8× MSAA / timer / 16× 各向异性。</p>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const canvas = document.getElementById('stage');
+const rowsBody = document.getElementById('rows');
+const facts = document.getElementById('facts');
+const badges = document.getElementById('fsBadges');
+const autoHint = document.getElementById('autoHint');
+const autoApply = document.getElementById('autoApply');
+const presetButtons = Array.from(document.querySelectorAll('#presets button'));
+const params = new URLSearchParams(location.search);
+const mobileHint =
+  (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) ||
+  /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_clear_color(0.028, 0.04, 0.07, 1);
+engine.set_ambient_color(0.2, 0.22, 0.28);
+engine.set_camera(0, 1.6, 3.4, 0, 0.7, 0);
+engine.set_camera_fov(48);
+
+engine.create_mesh('floor', 'plane');
+engine.set_position('floor', 0, 0, 0);
+engine.set_scale('floor', 8, 1, 8);
+engine.set_color('floor', 0.2, 0.23, 0.3, 1);
+
+engine.create_mesh('cube', 'box');
+engine.set_position('cube', 0, 0.8, 0);
+engine.set_scale('cube', 1, 1, 1);
+engine.set_color('cube', 0.55, 0.72, 1.0, 1);
+
+engine.create_light('sun', 'directional');
+engine.set_position('sun', 3, 6, 4);
+engine.set_rotation('sun', -0.9, 0.5, 0);
+engine.set_color('sun', 1.0, 0.96, 0.9, 1);
+engine.set_light_intensity('sun', 1.2);
+
+// Tiny mipmapped probe texture: proves the anisotropy decision reaches the
+// actual sampling path, not just the report.
+const probePixels = new Uint8Array(2 * 2 * 4).fill(255);
+engine.upload_texture('probe', 2, 2, probePixels, 'repeat', 'repeat', 'mipmap');
+
+const PRESETS = {
+  low: {
+    max_texture_size: 2048,
+    max_samples: 0,
+    supports_depth_texture: true,
+    supports_float_color: false,
+    supports_gpu_timer: false,
+    max_anisotropy: 0,
+  },
+  mid: {
+    max_texture_size: 4096,
+    max_samples: 4,
+    supports_depth_texture: true,
+    supports_float_color: true,
+    supports_gpu_timer: false,
+    max_anisotropy: 4,
+  },
+  high: {
+    max_texture_size: 16384,
+    max_samples: 8,
+    supports_depth_texture: true,
+    supports_float_color: true,
+    supports_gpu_timer: true,
+    max_anisotropy: 16,
+  },
+};
+
+const LABELS = {
+  depthTexture: '深度纹理',
+  floatColor: '浮点颜色目标',
+  msaa: 'MSAA',
+  shadows: '方向光阴影',
+  particles: 'GPU 粒子',
+  ibl: 'IBL / HDR 环境',
+  gpuTimer: 'GPU frame timer',
+  anisotropy: '各向异性过滤',
+};
+const STATUS = { on: '启用', fallback: '降级', off: '关闭' };
+
+const browser = {
+  webgl2: true,
+  webgpu: typeof navigator !== 'undefined' && !!navigator.gpu,
+  xrVr: false,
+  xrAr: false,
+};
+
+async function detectBrowser() {
+  if (!navigator.xr || typeof navigator.xr.isSessionSupported !== 'function') return;
+  try {
+    browser.xrVr = await navigator.xr.isSessionSupported('immersive-vr');
+    browser.xrAr = await navigator.xr.isSessionSupported('immersive-ar');
+  } catch {
+    browser.xrVr = false;
+    browser.xrAr = false;
+  }
+}
+
+let preset = params.get('preset') || 'real';
+let snapshot = null;
+
+function parseReport(payload) {
+  return JSON.parse(payload);
+}
+
+function buildReport(name) {
+  const source = name === 'real' ? 'real' : name;
+  const payload = name === 'real'
+    ? engine.capabilityReport()
+    : (() => {
+      const p = PRESETS[name] || PRESETS.mid;
+      return engine.capabilityPlan(
+        p.max_texture_size,
+        p.max_samples,
+        p.supports_depth_texture,
+        p.supports_float_color,
+        p.supports_gpu_timer,
+        p.max_anisotropy,
+      );
+    })();
+  const report = parseReport(payload);
+  return {
+    preset: source,
+    webgl2: browser.webgl2,
+    webgpu: browser.webgpu,
+    xrVr: browser.xrVr,
+    xrAr: browser.xrAr,
+    device: report.device,
+    plan: report.plan,
+    rows: report.rows,
+    rowCount: report.rows.length,
+    textureAnisotropy: engine.texture_anisotropy('probe'),
+    hdrTarget: engine.hdr_enabled(),
+    bloomHdr: engine.bloom_hdr_enabled(),
+    autoTier: engine.auto_quality_preset(mobileHint),
+    quality: engine.quality_preset(),
+    mobileHint,
+  };
+}
+
+function statusBadge(status) {
+  const span = document.createElement('span');
+  span.className = `badge ${status}`;
+  span.textContent = STATUS[status] || status;
+  return span;
+}
+
+function render() {
+  snapshot = buildReport(preset);
+  rowsBody.replaceChildren();
+  for (const row of snapshot.rows) {
+    const tr = document.createElement('tr');
+    const name = document.createElement('td');
+    name.textContent = LABELS[row.feature] || row.feature;
+    const status = document.createElement('td');
+    status.append(statusBadge(row.status));
+    const detail = document.createElement('td');
+    detail.className = 'detail';
+    detail.textContent = row.detail;
+    tr.append(name, status, detail);
+    rowsBody.append(tr);
+  }
+
+  const device = snapshot.device;
+  facts.replaceChildren();
+  for (const [label, value] of [
+    ['max texture', `${device.maxTextureSize}²`],
+    ['max samples', `${device.maxSamples}×`],
+    ['shadow map', `${snapshot.plan.shadowMapSize}²`],
+    ['color target', snapshot.plan.colorTarget],
+    ['scene target', snapshot.hdrTarget ? 'RGBA16F' : 'RGBA8'],
+    ['bloom buffer', snapshot.bloomHdr ? 'RGBA16F' : 'RGBA8'],
+    ['msaa', `${snapshot.plan.msaaSamples}×`],
+    ['anisotropy', `${snapshot.plan.anisotropy}×`],
+    ['depth texture', device.supportsDepthTexture ? 'yes' : 'no'],
+    ['float color', device.supportsFloatColor ? 'yes' : 'no'],
+    ['gpu timer', device.supportsGpuTimer ? 'yes' : 'no'],
+    ['texture aniso', `${snapshot.textureAnisotropy}×`],
+  ]) {
+    const cell = document.createElement('div');
+    const key = document.createElement('span');
+    key.textContent = `${label}: `;
+    const val = document.createElement('b');
+    val.textContent = value;
+    cell.append(key, val);
+    facts.append(cell);
+  }
+
+  badges.replaceChildren();
+  for (const [label, on] of [
+    ['WebGL2', browser.webgl2],
+    ['WebGPU preview', browser.webgpu],
+    ['WebXR VR', browser.xrVr],
+    ['WebXR AR', browser.xrAr],
+  ]) {
+    const span = document.createElement('span');
+    span.className = `badge ${on ? 'on' : 'off'}`;
+    span.textContent = `${label}: ${on ? 'yes' : 'no'}`;
+    badges.append(span);
+  }
+
+  for (const button of presetButtons) {
+    button.classList.toggle('active', button.dataset.preset === preset);
+  }
+
+  autoHint.textContent =
+    `自动档位推荐：${snapshot.autoTier}（当前 ${snapshot.quality}${snapshot.mobileHint ? '，移动提示' : ''}）`;
+}
+
+function setPreset(name) {
+  preset = name === 'real' || name in PRESETS ? name : 'real';
+  render();
+  return snapshot;
+}
+
+for (const button of presetButtons) {
+  button.addEventListener('click', () => setPreset(button.dataset.preset));
+}
+
+autoApply.addEventListener('click', () => {
+  engine.apply_auto_quality(mobileHint);
+  render();
+});
+
+let frames = 0;
+let last = performance.now();
+let fps = 0;
+
+function frame(now) {
+  engine.render(now);
+  const spin = now * 0.0005;
+  engine.set_rotation('cube', spin * 0.6, spin, 0);
+
+  frames += 1;
+  if (now - last >= 500) {
+    fps = (frames * 1000) / (now - last);
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+
+await detectBrowser();
+render();
+requestAnimationFrame(frame);
+
+window.__capabilities = {
+  report() {
+    return snapshot;
+  },
+  setPreset,
+  refresh() {
+    browser.webgl2 = true;
+    browser.webgpu = typeof navigator !== 'undefined' && !!navigator.gpu;
+    return setPreset(preset);
+  },
+  get fps() {
+    return fps;
+  },
+  engine,
+};
+</script>
+</body>
+</html>

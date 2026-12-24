@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 多通道渲染</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #9c27b0;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #9c27b0; margin-bottom: 10px; font-size: 14px; }
+        .pass-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(156,39,176,0.2);
+            border: 1px solid #9c27b0;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .pass-btn:hover { background: rgba(156,39,176,0.4); }
+        .pass-btn.active { background: rgba(156,39,176,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🔄 多通道渲染</div>
+            
+            <div id="controls">
+                <h3>🎛️ 渲染通道</h3>
+                <button class="pass-btn active" onclick="setRenderPass('final')">🖼️ 最终输出</button>
+                <button class="pass-btn" onclick="setRenderPass('albedo')">🎨 Albedo</button>
+                <button class="pass-btn" onclick="setRenderPass('normal')">🧭 法线</button>
+                <button class="pass-btn" onclick="setRenderPass('depth')">📏 深度</button>
+                <button class="pass-btn" onclick="setRenderPass('position')">📍 位置</button>
+                <button class="pass-btn" onclick="setRenderPass('roughness')">✨ 粗糙度</button>
+                <button class="pass-btn" onclick="setRenderPass('metallic')">⚡ 金属度</button>
+                <button class="pass-btn" onclick="setRenderPass('ao')">🌑 AO</button>
+                <button class="pass-btn" onclick="setRenderPass('emission')">💡 自发光</button>
+                <button class="pass-btn" onclick="setRenderPass('velocity')">🏃 运动矢量</button>
+                <button class="pass-btn" onclick="setRenderPass('stencil')">🏷️ 模板</button>
+            </div>
+            
+            <div id="info">延迟渲染多通道输出 | G-Buffer可视化 | 调试工具</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentPass = 'final';
+        let sceneObjects = [];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(5, 5, 5);
+            cam.lookAt(0, 0, 0);
+
+            // Multiple lights
+            const lights = [
+                { pos: [3, 3, 3], color: [1, 0.8, 0.6] },
+                { pos: [-3, 3, -3], color: [0.6, 0.8, 1] },
+                { pos: [0, 5, 0], color: [1, 1, 1] }
+            ];
+
+            lights.forEach((light, i) => {
+                const l = scene.createLight('light_' + i, 'point');
+                l.setPosition(light.pos[0], light.pos[1], light.pos[2]);
+                l.setColor(new BoxEngine.Color(light.color[0], light.color[1], light.color[2]));
+                l.setIntensity(0.8);
+            });
+
+            // Create scene
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 6, 4, Math.cos(time) * 6);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(10, 0.1, 10);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+            ground.setMaterial(groundMat);
+
+            // Objects with different materials
+            const objects = [
+                { pos: [0, 0.5, 0], scale: [1, 1, 1], color: [0.8, 0.2, 0.2] },
+                { pos: [2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.8, 0.2] },
+                { pos: [-2, 0.5, -2], scale: [0.6, 1.2, 0.6], color: [0.2, 0.2, 0.8] },
+                { pos: [2, 0.5, -2], scale: [0.7, 0.7, 0.7], color: [0.8, 0.8, 0.2] },
+                { pos: [-2, 0.5, 2], scale: [0.9, 0.9, 0.9], color: [0.8, 0.2, 0.8] },
+                { pos: [0, 1.5, 0], scale: [0.3, 0.3, 0.3], color: [2, 1, 0.5] }
+            ];
+
+            objects.forEach((obj, i) => {
+                const mesh = scene.createMesh('obj_' + i);
+                mesh.setPosition(obj.pos[0], obj.pos[1], obj.pos[2]);
+                mesh.setScale(obj.scale[0], obj.scale[1], obj.scale[2]);
+                const mat = new BoxEngine.Material('mat_' + i);
+                mat.setColor(new BoxEngine.Color(obj.color[0], obj.color[1], obj.color[2]));
+                mesh.setMaterial(mat);
+                sceneObjects.push(mesh);
+            });
+        }
+
+        function setRenderPass(pass) {
+            currentPass = pass;
+            document.querySelectorAll('.pass-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            // Update materials based on pass
+            sceneObjects.forEach((obj, i) => {
+                const mat = obj.getMaterial();
+                const colors = [
+                    [0.8, 0.2, 0.2], [0.2, 0.8, 0.2], [0.2, 0.2, 0.8],
+                    [0.8, 0.8, 0.2], [0.8, 0.2, 0.8], [0.5, 0.5, 0.5]
+                ];
+
+                switch (pass) {
+                    case 'final':
+                        mat.setColor(new BoxEngine.Color(...colors[i]));
+                        break;
+                    case 'albedo':
+                        mat.setColor(new BoxEngine.Color(0.5, 0.5, 0.5));
+                        break;
+                    case 'normal':
+                        mat.setColor(new BoxEngine.Color(0.5, 0.5, 1));
+                        break;
+                    case 'depth':
+                        mat.setColor(new BoxEngine.Color(i / 5, i / 5, i / 5));
+                        break;
+                    case 'position':
+                        mat.setColor(new BoxEngine.Color(
+                            obj.position.x / 5 + 0.5,
+                            obj.position.y / 3 + 0.5,
+                            obj.position.z / 5 + 0.5
+                        ));
+                        break;
+                    case 'roughness':
+                        mat.setColor(new BoxEngine.Color(i / 5, i / 5, i / 5));
+                        break;
+                    case 'metallic':
+                        mat.setColor(new BoxEngine.Color(i % 2, i % 2, i % 2));
+                        break;
+                    case 'ao':
+                        mat.setColor(new BoxEngine.Color(0.7, 0.7, 0.7));
+                        break;
+                    case 'emission':
+                        mat.setColor(new BoxEngine.Color(i < 2 ? 1 : 0.1, 0.1, 0.1));
+                        break;
+                    case 'velocity':
+                        mat.setColor(new BoxEngine.Color(0.5, 0.5, 0.5));
+                        break;
+                    case 'stencil':
+                        mat.setColor(new BoxEngine.Color(i / 5, 0, 1 - i / 5));
+                        break;
+                }
+            });
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

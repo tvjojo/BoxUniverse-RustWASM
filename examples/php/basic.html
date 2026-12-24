@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="generator" content="boxengine-php/1.0" />
+<title>PHP SDK · Basic scene</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  #basic-stage { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #error { position: fixed; inset: 0; display: none; place-items: center; text-align: center;
+    background: rgba(5,6,10,.92); color: #ff8f8f; font: 14px/1.7 ui-monospace, monospace;
+    padding: 24px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="basic-stage" width="800" height="600" style="width: 100%; height: 100%; display: block;"></canvas>
+
+<div id="hud">initialising…</div>
+<div id="error"></div>
+
+<script type="module">
+import init, { BoxEngineWasm } from "../../pkg/boxengine_wasm.js";
+
+const sceneData = {"version":"1.0","meta":{"generator":"boxengine-php/1.0"},"scene":{"background":"#101622","nodes":[{"id":"ground","type":"Mesh","transform":{"position":[0,-0.25,0]},"geometry":{"kind":"box","params":[20,0.5,14]},"material":{"kind":"standard","color":"#263248","opacity":1,"roughness":0.9,"metalness":0,"emissive":"#000000"}},{"id":"pedestal","type":"Mesh","transform":{"position":[0,0.3,0]},"geometry":{"kind":"box","params":[2.4,0.6,2.4]},"material":{"kind":"standard","color":"#3c4a63","opacity":1,"roughness":0.65,"metalness":0,"emissive":"#000000"}},{"id":"crate","type":"Mesh","transform":{"position":[-3.4,0.8,0.6],"rotation":[0,0.55,0]},"geometry":{"kind":"box","params":[1.1,1.1,1.1]},"material":{"kind":"standard","color":"#ff8a3d","opacity":1,"roughness":0.4,"metalness":0.1,"emissive":"#000000"},"castShadow":true},{"id":"ball","type":"Mesh","transform":{"position":[0,1.7,0]},"geometry":{"kind":"sphere","params":[0.8]},"material":{"kind":"standard","color":"#3aa0ff","opacity":1,"roughness":0.22,"metalness":0.15,"emissive":"#000000"},"castShadow":true},{"id":"column","type":"Mesh","transform":{"position":[3.2,0.9,-0.4]},"geometry":{"kind":"cylinder","params":[0.45,1.8]},"material":{"kind":"standard","color":"#d2b4ff","opacity":1,"roughness":0.45,"metalness":0,"emissive":"#000000"},"castShadow":true},{"id":"carpet","type":"Mesh","transform":{"position":[0,0.02,4.2]},"geometry":{"kind":"plane","params":[6,4]},"material":{"kind":"basic","color":"#1b2433","opacity":1,"roughness":0.8,"metalness":0,"emissive":"#000000"}}],"lights":[{"id":"sun","type":"directional","color":"#fff4e0","intensity":2.4,"position":[5,9,6],"castShadow":true},{"id":"fill","type":"point","color":"#7fb7ff","intensity":1.2,"position":[-5,4,-3],"range":20}],"cameras":[{"id":"main","type":"perspective","fov":48,"near":0.1,"far":200,"position":[8,5.5,12],"target":[0,1,0]}]}};
+const canvasId = "basic-stage";
+const engineOptions = {"backend":"auto","antialias":true,"alpha":false,"pixel_ratio":1,"debug":false,"max_fps":60};
+
+function fail(message) {
+  const overlay = document.getElementById('error');
+  overlay.style.display = 'grid';
+  overlay.textContent = message;
+  document.getElementById('hud').textContent = 'error';
+  console.error('[boxscene]', message);
+  window.__boxscene = { ok: false, errors: [{ code: 'bootstrap', path: '$', message }] };
+}
+
+window.boxengineReady = (async () => {
+  await init();
+  const engine = new BoxEngineWasm(canvasId);
+  engine.initialize();
+  engine.set_demo('scene');
+
+  const report = JSON.parse(engine.boxscene_validate(JSON.stringify(sceneData)));
+  if (!report.ok) {
+    const summary = report.errors.map((e) => e.path + ': ' + e.message).join('\n');
+    fail('.boxscene failed validation:\n' + summary);
+    throw new Error('invalid .boxscene');
+  }
+  engine.boxscene_load(JSON.stringify(sceneData));
+
+  window.__boxengine = engine;
+  window.__boxscene = {
+    ok: true,
+    source: 'php',
+    errors: report.errors,
+    warnings: report.warnings,
+    loadedWarnings: engine.boxscene_warnings(),
+    objectCount: engine.object_count(),
+    lightCount: sceneData.scene && sceneData.scene.lights ? sceneData.scene.lights.length : 0,
+    cameraPosition: Array.from(engine.camera_position()),
+    shadows: engine.shadows_enabled(),
+  };
+
+  const resize = () => {
+    const canvas = document.getElementById(canvasId);
+    if (canvas) engine.resize(canvas.clientWidth, canvas.clientHeight);
+  };
+  window.addEventListener('resize', resize);
+  resize();
+  return engine;
+})();
+
+let last = performance.now();
+function frame(now) {
+  const engine = window.__boxengine;
+  if (engine) {
+    last = now;
+    engine.render(now);
+    const hud = document.getElementById('hud');
+    if (hud) {
+      const scene = engine.scene_stats();
+      const box = window.__boxscene;
+      hud.textContent =
+        'source      .boxscene v1 (boxengine-php)\n' +
+        'objects     ' + box.objectCount + '  lights ' + engine.light_count() + '\n' +
+        'warnings    ' + (box.warnings.length + box.loadedWarnings.length) + '\n' +
+        'draw calls  ' + scene[0] + '   culled ' + scene[1] + '\n' +
+        'fps         ' + engine.fps().toFixed(1);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

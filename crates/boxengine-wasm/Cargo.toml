@@ -1,0 +1,62 @@
+[package]
+name = "boxengine-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine WASM: wasm-bindgen bindings for web"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Only what this crate actually uses. Everything else (wgpu, rand/getrandom,
+# ...) was an unused dependency and broke / bloated the wasm build.
+[dependencies]
+boxengine-core = { path = "../boxengine-core" }
+boxengine-physics = { path = "../boxengine-physics" }
+# Backend-neutral frame graph (P4-1); no wgpu/glow features.
+boxengine-render = { path = "../boxengine-render", default-features = false }
+# WGSL material library, transpiled to GLSL ES 3.00 at build time.
+boxengine-shader = { path = "../boxengine-shader" }
+# glTF 2.0 loading straight into the engine (P2-A3).
+boxengine-loader = { path = "../boxengine-loader" }
+# `.boxscene` v1 schema + validation (P2-D1).
+boxengine-format = { path = "../boxengine-format" }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-wasm = { workspace = true }
+console_error_panic_hook = { workspace = true }
+glam = { workspace = true }
+bincode = "1.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# WASM 绑定
+wasm-bindgen = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { workspace = true, features = [
+    "Window",
+    "Document",
+    "HtmlCanvasElement",
+    "Performance",
+    "console",
+    "Response",
+    "Request",
+    "RequestInit",
+    "RequestMode",
+    # WebGL2 renderer (P0 Rust smoke demos)
+    "WebGl2RenderingContext",
+    "WebGlShader",
+    "WebGlProgram",
+    "WebGlBuffer",
+    "WebGlQuery",
+    "WebGlVertexArrayObject",
+    "WebGlTexture",
+    "WebGlFramebuffer",
+    "WebGlRenderbuffer",
+    "WebGlUniformLocation",
+    "WebGlRenderingContext",
+    "Event",
+] }
+
+[features]
+default = []

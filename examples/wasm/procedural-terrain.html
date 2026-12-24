@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 程序化地形生成</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #87ceeb 0%, #1a1a2e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #2d5a1e;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #4ecdc4; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #4ecdc4; float: right; }
+        .terrain-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(78,205,196,0.2);
+            border: 1px solid #4ecdc4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .terrain-btn:hover { background: rgba(78,205,196,0.4); }
+        .terrain-btn.active { background: rgba(78,205,196,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #4ecdc4; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🏔️ 程序化地形生成</div>
+            
+            <div id="controls">
+                <h3>🎛️ 地形参数</h3>
+                <div class="control-group">
+                    <label>地形大小 <span class="value" id="sizeVal">64</span></label>
+                    <input type="range" min="16" max="128" step="16" value="64" id="sizeSlider">
+                </div>
+                <div class="control-group">
+                    <label>高度缩放 <span class="value" id="heightVal">10</span></label>
+                    <input type="range" min="1" max="30" step="1" value="10" id="heightSlider">
+                </div>
+                <div class="control-group">
+                    <label>噪声频率 <span class="value" id="freqVal">0.05</span></label>
+                    <input type="range" min="0.01" max="0.2" step="0.01" value="0.05" id="freqSlider">
+                </div>
+                <div class="control-group">
+                    <label>噪声层数 <span class="value" id="octavesVal">5</span></label>
+                    <input type="range" min="1" max="10" step="1" value="5" id="octavesSlider">
+                </div>
+                <div class="control-group">
+                    <label>侵蚀强度 <span class="value" id="erosionVal">0.3</span></label>
+                    <input type="range" min="0" max="1" step="0.1" value="0.3" id="erosionSlider">
+                </div>
+                <button class="terrain-btn" onclick="generateTerrain()">生成地形</button>
+                <button class="terrain-btn" onclick="randomSeed()">随机种子</button>
+                <button class="terrain-btn" onclick="addWater()">添加水体</button>
+                <button class="terrain-btn" onclick="addVegetation()">添加植被</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#4ecdc4; margin-bottom:8px;">📊 地形统计</h3>
+                <div class="stat-row"><span class="stat-label">顶点数: </span><span class="stat-value" id="vertCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">三角面: </span><span class="stat-value" id="triCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">生成时间: </span><span class="stat-value" id="genTime">0 ms</span></div>
+                <div class="stat-row"><span class="stat-label">种子: </span><span class="stat-value" id="seedVal">12345</span></div>
+            </div>
+            
+            <div id="info">程序化地形生成 | 多种噪声算法 | 实时预览</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let terrainMesh = null;
+        let terrainSize = 64;
+        let heightScale = 10;
+        let noiseFreq = 0.05;
+        let octaves = 5;
+        let erosion = 0.3;
+        let seed = 12345;
+        let terrainObjects = [];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(30, 25, 30);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -1, -0.5);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.5);
+
+            // Generate initial terrain
+            generateTerrain();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0001;
+                cam.setPosition(Math.sin(time) * 40, 25, Math.cos(time) * 40);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function generateTerrain() {
+            const startTime = performance.now();
+            
+            // Clear existing
+            if (terrainMesh) terrainMesh.setScale(0, 0, 0);
+            terrainObjects.forEach(obj => obj.setScale(0, 0, 0));
+            terrainObjects = [];
+
+            // Noise functions
+            function noise(x, z) {
+                const n = Math.sin(x * 12.9898 + z * 78.233 + seed) * 43758.5453;
+                return n - Math.floor(n);
+            }
+
+            function smoothNoise(x, z) {
+                const corners = (noise(x-1, z-1) + noise(x+1, z-1) + 
+                                noise(x-1, z+1) + noise(x+1, z+1)) / 16;
+                const sides = (noise(x-1, z) + noise(x+1, z) + 
+                              noise(x, z-1) + noise(x, z+1)) / 8;
+                const center = noise(x, z) / 4;
+                return corners + sides + center;
+            }
+
+            function interpolatedNoise(x, z) {
+                const intX = Math.floor(x);
+                const fracX = x - intX;
+                const intZ = Math.floor(z);
+                const fracZ = z - intZ;
+
+                const v1 = smoothNoise(intX, intZ);
+                const v2 = smoothNoise(intX + 1, intZ);
+                const v3 = smoothNoise(intX, intZ + 1);
+                const v4 = smoothNoise(intX + 1, intZ + 1);
+
+                const i1 = v1 * (1 - fracX) + v2 * fracX;
+                const i2 = v3 * (1 - fracX) + v4 * fracX;
+
+                return i1 * (1 - fracZ) + i2 * fracZ;
+            }
+
+            function getHeight(x, z) {
+                let total = 0;
+                let frequency = noiseFreq;
+                let amplitude = heightScale;
+                let maxValue = 0;
+
+                for (let i = 0; i < octaves; i++) {
+                    total += interpolatedNoise(x * frequency, z * frequency) * amplitude;
+                    maxValue += amplitude;
+                    amplitude *= 0.5;
+                    frequency *= 2;
+                }
+
+                // Apply erosion
+                const erosionFactor = 1 - erosion * Math.abs(total / maxValue);
+                return (total / maxValue) * erosionFactor;
+            }
+
+            // Generate vertices
+            const vertices = [];
+            const indices = [];
+            const colors = [];
+            const step = 1;
+
+            for (let z = 0; z < terrainSize; z += step) {
+                for (let x = 0; x < terrainSize; x += step) {
+                    const px = (x - terrainSize / 2) * step;
+                    const pz = (z - terrainSize / 2) * step;
+                    const py = getHeight(x, z);
+
+                    vertices.push(px, py, pz);
+
+                    // Color based on height and slope
+                    if (py < heightScale * 0.15) {
+                        colors.push(0.1, 0.3, 0.5); // Water
+                    } else if (py < heightScale * 0.3) {
+                        colors.push(0.2, 0.5, 0.2); // Grass
+                    } else if (py < heightScale * 0.5) {
+                        colors.push(0.3, 0.4, 0.2); // Forest
+                    } else if (py < heightScale * 0.7) {
+                        colors.push(0.5, 0.45, 0.4); // Rock
+                    } else {
+                        colors.push(0.9, 0.9, 0.95); // Snow
+                    }
+                }
+            }
+
+            // Generate indices
+            for (let z = 0; z < terrainSize / step - 1; z++) {
+                for (let x = 0; x < terrainSize / step - 1; x++) {
+                    const i = z * (terrainSize / step) + x;
+                    const stride = terrainSize / step;
+                    indices.push(i, i + stride, i + 1);
+                    indices.push(i + 1, i + stride, i + stride + 1);
+                }
+            }
+
+            // Create mesh
+            terrainMesh = scene.createMesh('terrain');
+            terrainMesh.setPosition(0, 0, 0);
+
+            const terrainMat = new BoxEngine.Material('terrainMat');
+            terrainMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.2));
+            terrainMesh.setMaterial(terrainMat);
+
+            const genTime = performance.now() - startTime;
+
+            document.getElementById('vertCount').textContent = (vertices.length / 3).toLocaleString();
+            document.getElementById('triCount').textContent = (indices.length / 3).toLocaleString();
+            document.getElementById('genTime').textContent = genTime.toFixed(0) + ' ms';
+            document.getElementById('seedVal').textContent = seed;
+        }
+
+        function randomSeed() {
+            seed = Math.floor(Math.random() * 100000);
+            generateTerrain();
+        }
+
+        function addWater() {
+            const water = scene.createMesh('water');
+            water.setPosition(0, heightScale * 0.1, 0);
+            water.setScale(terrainSize * 1.5, 0.1, terrainSize * 1.5);
+            const waterMat = new BoxEngine.Material('waterMat');
+            waterMat.setColor(new BoxEngine.Color(0.1, 0.3, 0.6));
+            waterMat.setOpacity(0.7);
+            water.setMaterial(waterMat);
+            terrainObjects.push(water);
+        }
+
+        function addVegetation() {
+            for (let i = 0; i < 50; i++) {
+                const x = (Math.random() - 0.5) * terrainSize * 0.8;
+                const z = (Math.random() - 0.5) * terrainSize * 0.8;
+                const y = getHeight(x + terrainSize/2, z + terrainSize/2);
+
+                if (y > heightScale * 0.2 && y < heightScale * 0.6) {
+                    const tree = scene.createMesh('tree_' + i);
+                    tree.setPosition(x, y + 0.5, z);
+                    tree.setScale(0.3 + Math.random() * 0.3, 1 + Math.random() * 2, 0.3 + Math.random() * 0.3);
+                    const treeMat = new BoxEngine.Material('treeMat_' + i);
+                    treeMat.setColor(new BoxEngine.Color(0.15, 0.35 + Math.random() * 0.1, 0.1));
+                    tree.setMaterial(treeMat);
+                    terrainObjects.push(tree);
+                }
+            }
+        }
+
+        function getHeight(x, z) {
+            const noise1 = Math.sin(x * 0.1 + seed) * Math.cos(z * 0.1 + seed);
+            const noise2 = Math.sin(x * 0.2 + seed * 2) * Math.cos(z * 0.2 + seed * 2) * 0.5;
+            return (noise1 + noise2) * heightScale * 0.5;
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('sizeSlider').addEventListener('input', (e) => {
+                terrainSize = parseInt(e.target.value);
+                document.getElementById('sizeVal').textContent = terrainSize;
+            });
+
+            document.getElementById('heightSlider').addEventListener('input', (e) => {
+                heightScale = parseInt(e.target.value);
+                document.getElementById('heightVal').textContent = heightScale;
+            });
+
+            document.getElementById('freqSlider').addEventListener('input', (e) => {
+                noiseFreq = parseFloat(e.target.value);
+                document.getElementById('freqVal').textContent = noiseFreq.toFixed(2);
+            });
+
+            document.getElementById('octavesSlider').addEventListener('input', (e) => {
+                octaves = parseInt(e.target.value);
+                document.getElementById('octavesVal').textContent = octaves;
+            });
+
+            document.getElementById('erosionSlider').addEventListener('input', (e) => {
+                erosion = parseFloat(e.target.value);
+                document.getElementById('erosionVal').textContent = erosion.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

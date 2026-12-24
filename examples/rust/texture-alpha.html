@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P4 · Rust WebGL2 · Texture alpha blending</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: grid; grid-template-columns: auto 180px auto auto; gap: 8px 12px;
+    align-items: center; padding: 12px 16px; border-radius: 10px;
+    background: rgba(8, 12, 22, .82); color: #cfe0ff; font: 13px/1.4 system-ui, sans-serif;
+    border: 1px solid rgba(120, 160, 230, .25); }
+  #bar input[type=range] { width: 180px; accent-color: #5d8dff; }
+  #bar button { appearance: none; border: 1px solid rgba(130, 175, 255, .45); border-radius: 7px;
+    background: linear-gradient(180deg, rgba(64,110,220,.9), rgba(38,70,160,.9)); color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; padding: 8px 12px; cursor: pointer; }
+  #badge { position: fixed; right: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace;
+    pointer-events: none; }
+  .val { min-width: 3em; text-align: right; font: 12px/1.5 ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="badge">Rust/WASM → WebGL2 · texture alpha</div>
+<div id="bar">
+  <span>后层 alpha</span>
+  <input id="backAlpha" type="range" min="0" max="100" value="50" />
+  <span id="backLabel" class="val">0.50</span>
+  <button id="backHide">隐藏</button>
+  <span>前层 alpha</span>
+  <input id="frontAlpha" type="range" min="0" max="100" value="50" />
+  <span id="frontLabel" class="val">0.50</span>
+  <button id="frontHide">隐藏</button>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const controls = {
+  back: {
+    slider: document.getElementById('backAlpha'),
+    label: document.getElementById('backLabel'),
+    toggle: document.getElementById('backHide'),
+    color: [220, 40, 30],
+    name: 'pane-back',
+  },
+  front: {
+    slider: document.getElementById('frontAlpha'),
+    label: document.getElementById('frontLabel'),
+    toggle: document.getElementById('frontHide'),
+    color: [0, 120, 235],
+    name: 'pane-front',
+  },
+};
+
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 0, 10, 0, 0, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.012, 0.016, 0.024, 1);
+
+const TEXTURE_SIZE = 32;
+
+function upload(name, color, alpha) {
+  const pixels = new Uint8Array(TEXTURE_SIZE * TEXTURE_SIZE * 4);
+  const a = Math.round(Math.min(1, Math.max(0, alpha)) * 255);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i] = color[0];
+    pixels[i + 1] = color[1];
+    pixels[i + 2] = color[2];
+    pixels[i + 3] = a;
+  }
+  return engine.upload_texture(name, TEXTURE_SIZE, TEXTURE_SIZE, pixels, 'clamp', 'clamp', 'linear');
+}
+
+// Two camera-facing panes. The near blue pane is created first, so only the
+// back-to-front sort can place it over the far red pane.
+for (const side of ['back', 'front']) {
+  const spec = controls[side];
+  const z = side === 'back' ? -2 : 2;
+  engine.create_mesh(spec.name, 'box');
+  engine.set_position(spec.name, 0, 0, z);
+  engine.set_scale(spec.name, 6, 6, 0.1);
+  engine.set_color(spec.name, 1, 1, 1, 1);
+  engine.set_material(spec.name, 'basic');
+  upload(`tex-${side}`, spec.color, side === 'back' ? 0.5 : 0.5);
+  engine.set_material_texture(spec.name, `tex-${side}`);
+}
+
+const state = {
+  alphas: { back: 0.5, front: 0.5 },
+  visible: { back: true, front: true },
+  frames: 0,
+  stats: [0, 0, 0],
+  transparent: 0,
+  programs: 0,
+  drawMs: 0,
+  hasAlpha: { back: true, front: true },
+  texturesRevision: 0,
+};
+
+function setAlpha(side, value) {
+  const alpha = Math.min(1, Math.max(0, value));
+  state.alphas[side] = alpha;
+  upload(`tex-${side}`, controls[side].color, alpha);
+  state.hasAlpha[side] = engine.texture_has_alpha(`tex-${side}`);
+  state.texturesRevision = engine.textures_revision();
+  controls[side].slider.value = String(Math.round(alpha * 100));
+  controls[side].label.textContent = alpha.toFixed(2);
+  return alpha;
+}
+
+function setVisible(side, visible) {
+  state.visible[side] = visible;
+  engine.set_visible(controls[side].name, visible);
+  controls[side].toggle.textContent = visible ? '隐藏' : '显示';
+  return visible;
+}
+
+function updateUi() {
+  hud.textContent =
+    `demo        texture alpha blend\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `back        alpha ${state.alphas.back.toFixed(2)}  texAlpha ${state.hasAlpha.back}\n` +
+    `front       alpha ${state.alphas.front.toFixed(2)}  texAlpha ${state.hasAlpha.front}\n` +
+    `stats       drawn ${state.stats[0]}  culled ${state.stats[1]}\n` +
+    `blended     ${state.transparent} draws (back-to-front)\n` +
+    `programs    ${state.programs}\n` +
+    `draw        ${state.drawMs.toFixed(3)} ms\n` +
+    `frames      ${state.frames}`;
+}
+
+for (const side of ['back', 'front']) {
+  controls[side].slider.addEventListener('input', () => {
+    setAlpha(side, Number(controls[side].slider.value) / 100);
+    updateUi();
+  });
+  controls[side].toggle.addEventListener('click', () => {
+    setVisible(side, !state.visible[side]);
+    updateUi();
+  });
+}
+
+function frame(now) {
+  engine.render(now);
+  state.frames += 1;
+  state.stats = Array.from(engine.scene_stats());
+  state.transparent = engine.transparent_draws();
+  state.programs = engine.shader_program_count();
+  state.drawMs = engine.last_draw_ms();
+  updateUi();
+  requestAnimationFrame(frame);
+}
+
+updateUi();
+requestAnimationFrame(frame);
+
+// Debug/verification surface (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+window.__textureAlpha = {
+  engine,
+  state,
+  setAlpha: (side, value) => {
+    const alpha = setAlpha(side, value);
+    updateUi();
+    return alpha;
+  },
+  setVisible: (side, visible) => {
+    const result = setVisible(side, visible);
+    updateUi();
+    return result;
+  },
+  report() {
+    return {
+      alphas: { ...state.alphas },
+      visible: { ...state.visible },
+      hasAlpha: { ...state.hasAlpha },
+      texturesRevision: engine.textures_revision(),
+      stats: Array.from(engine.scene_stats()),
+      transparent: engine.transparent_draws(),
+      programs: engine.shader_program_count(),
+      drawMs: engine.last_draw_ms(),
+      frames: state.frames,
+    };
+  },
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 卡牌对战</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            overflow: hidden;
+            color: #fff;
+            height: 100vh;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 30px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px 30px;
+            border-radius: 12px;
+        }
+        .player-info {
+            text-align: center;
+            min-width: 120px;
+        }
+        .player-info h3 { color: #00ff88; margin-bottom: 5px; }
+        .hp-bar {
+            width: 100px;
+            height: 12px;
+            background: #333;
+            border-radius: 6px;
+            overflow: hidden;
+            margin: 5px auto;
+        }
+        .hp-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff4444, #44ff44);
+            transition: width 0.3s;
+        }
+        .hp-text { font-size: 12px; color: #aaa; }
+        .vs { font-size: 24px; color: #ff6600; align-self: center; }
+        .card {
+            position: absolute;
+            width: 100px;
+            height: 140px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: transform 0.3s, box-shadow 0.3s;
+            pointer-events: auto;
+            transform-style: preserve-3d;
+        }
+        .card:hover { transform: translateY(-10px); }
+        .card.selected {
+            transform: translateY(-20px) scale(1.1);
+            box-shadow: 0 0 30px rgba(255,215,0,0.8);
+        }
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 10px;
+        }
+        .card-front {
+            background: linear-gradient(135deg, #2a2a4a, #3a3a5a);
+            border: 2px solid #555;
+        }
+        .card-back {
+            background: linear-gradient(135deg, #1a1a3e, #2a2a5e);
+            border: 2px solid #444;
+            transform: rotateY(180deg);
+        }
+        .card.flipped .card-front { transform: rotateY(180deg); }
+        .card.flipped .card-back { transform: rotateY(0); }
+        .card-icon { font-size: 36px; margin-bottom: 5px; }
+        .card-name { font-size: 11px; color: #aaa; text-align: center; }
+        .card-stats {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .card-atk { color: #ff4444; font-weight: bold; }
+        .card-def { color: #4444ff; font-weight: bold; }
+        #actions {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+            pointer-events: auto;
+        }
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #00aa00, #00cc00);
+            color: white;
+        }
+        .btn-danger {
+            background: linear-gradient(135deg, #aa0000, #cc0000);
+            color: white;
+        }
+        .btn:hover { transform: scale(1.05); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 36px;
+            font-weight: bold;
+            text-shadow: 0 0 20px currentColor;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        #message.show { opacity: 1; }
+        #turn {
+            position: absolute;
+            top: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 14px;
+            color: #aaa;
+        }
+        #enemyHand {
+            position: absolute;
+            top: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        #playerHand {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <div class="player-info">
+                    <h3>🤖 敌方</h3>
+                    <div class="hp-bar"><div class="hp-fill" id="enemyHp" style="width:100%"></div></div>
+                    <div class="hp-text" id="enemyHpText">30/30</div>
+                </div>
+                <div class="vs">⚔️</div>
+                <div class="player-info">
+                    <h3>🧑 玩家</h3>
+                    <div class="hp-bar"><div class="hp-fill" id="playerHp" style="width:100%"></div></div>
+                    <div class="hp-text" id="playerHpText">30/30</div>
+                </div>
+            </div>
+            <div id="turn">第 1 回合</div>
+            <div id="enemyHand"></div>
+            <div id="playerHand"></div>
+            <div id="actions">
+                <button class="btn btn-primary" onclick="drawCard()">抽牌</button>
+                <button class="btn btn-danger" onclick="endTurn()">结束回合</button>
+            </div>
+            <div id="message"></div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const CARD_DB = [
+            { icon: '🐉', name: '巨龙', atk: 8, def: 5, cost: 4 },
+            { icon: '🧙', name: '法师', atk: 5, def: 3, cost: 3 },
+            { icon: '⚔️', name: '战士', atk: 4, def: 6, cost: 3 },
+            { icon: '🏹', name: '弓箭手', atk: 6, def: 2, cost: 2 },
+            { icon: '🛡️', name: '盾卫', atk: 2, def: 8, cost: 3 },
+            { icon: '🔥', name: '火球术', atk: 7, def: 0, cost: 2 },
+            { icon: '❄️', name: '冰霜', atk: 4, def: 0, cost: 2 },
+            { icon: '💚', name: '治愈', atk: 0, def: 0, cost: 2, heal: 5 },
+            { icon: '💀', name: '骷髅', atk: 3, def: 1, cost: 1 },
+            { icon: '🐺', name: '狼骑', atk: 5, def: 3, cost: 3 },
+            { icon: '🦅', name: '狮鹫', atk: 4, def: 4, cost: 3 },
+            { icon: '👹', name: '恶魔', atk: 7, def: 4, cost: 4 }
+        ];
+
+        let playerHp = 30, enemyHp = 30;
+        let playerHand = [], enemyHand = [];
+        let playerMana = 3, maxMana = 3;
+        let selectedCard = null;
+        let turn = 1;
+        let engine, scene;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            // Start hands
+            for (let i = 0; i < 4; i++) {
+                playerHand.push(createRandomCard());
+                enemyHand.push(createRandomCard());
+            }
+
+            renderHands();
+            updateHUD();
+        }
+
+        function createRandomCard() {
+            const card = { ...CARD_DB[Math.floor(Math.random() * CARD_DB.length)] };
+            card.id = Math.random().toString(36).substr(2, 9);
+            return card;
+        }
+
+        function renderHands() {
+            renderHand('playerHand', playerHand, true);
+            renderHand('enemyHand', enemyHand, false);
+        }
+
+        function renderHand(containerId, hand, isPlayer) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+
+            hand.forEach((card, index) => {
+                const el = document.createElement('div');
+                el.className = 'card' + (isPlayer ? '' : ' flipped');
+                el.style.left = (index * 110) + 'px';
+                el.innerHTML = `
+                    <div class="card-face card-front">
+                        <div class="card-icon">${card.icon}</div>
+                        <div class="card-name">${card.name}</div>
+                        <div class="card-stats">
+                            <span class="card-atk">⚔️${card.atk}</span>
+                            <span class="card-def">🛡️${card.def}</span>
+                        </div>
+                    </div>
+                    <div class="card-face card-back">
+                        <div style="font-size:48px">❓</div>
+                    </div>
+                `;
+
+                if (isPlayer) {
+                    el.addEventListener('click', () => selectCard(index));
+                }
+
+                container.appendChild(el);
+            });
+        }
+
+        function selectCard(index) {
+            if (selectedCard === index) {
+                selectedCard = null;
+                document.querySelectorAll('#playerHand .card').forEach(c => c.classList.remove('selected'));
+            } else {
+                selectedCard = index;
+                document.querySelectorAll('#playerHand .card').forEach((c, i) => {
+                    c.classList.toggle('selected', i === index);
+                });
+            }
+        }
+
+        function drawCard() {
+            if (playerHand.length >= 7) {
+                showMessage('手牌已满!', '#ff4444');
+                return;
+            }
+            playerHand.push(createRandomCard());
+            renderHands();
+        }
+
+        function endTurn() {
+            if (selectedCard !== null) {
+                const card = playerHand[selectedCard];
+                if (card.heal) {
+                    playerHp = Math.min(30, playerHp + card.heal);
+                    showMessage(`+${card.heal} 生命!`, '#44ff44');
+                } else {
+                    enemyHp = Math.max(0, enemyHp - card.atk);
+                    showMessage(`造成 ${card.atk} 伤害!`, '#ff4444');
+                }
+                playerHand.splice(selectedCard, 1);
+                selectedCard = null;
+            }
+
+            updateHUD();
+
+            if (enemyHp <= 0) {
+                showMessage('🎉 胜利!', '#00ff88');
+                return;
+            }
+
+            // Enemy turn
+            setTimeout(() => {
+                if (enemyHand.length > 0) {
+                    const enemyCard = enemyHand.shift();
+                    if (enemyCard.heal) {
+                        enemyHp = Math.min(30, enemyHp + enemyCard.heal);
+                    } else {
+                        playerHp = Math.max(0, playerHp - enemyCard.atk);
+                    }
+                    showMessage(`敌方使用 ${enemyCard.name}!`, '#ff6600');
+                }
+                renderHands();
+                updateHUD();
+
+                if (playerHp <= 0) {
+                    showMessage('💀 败北!', '#ff4444');
+                    return;
+                }
+
+                // Next turn
+                turn++;
+                maxMana = Math.min(10, maxMana + 1);
+                playerMana = maxMana;
+                playerHand.push(createRandomCard());
+                renderHands();
+                updateHUD();
+            }, 800);
+        }
+
+        function showMessage(text, color) {
+            const el = document.getElementById('message');
+            el.textContent = text;
+            el.style.color = color;
+            el.classList.add('show');
+            setTimeout(() => el.classList.remove('show'), 1000);
+        }
+
+        function updateHUD() {
+            document.getElementById('playerHp').style.width = (playerHp / 30 * 100) + '%';
+            document.getElementById('enemyHp').style.width = (enemyHp / 30 * 100) + '%';
+            document.getElementById('playerHpText').textContent = `${playerHp}/30`;
+            document.getElementById('enemyHpText').textContent = `${enemyHp}/30`;
+            document.getElementById('turn').textContent = `第 ${turn} 回合 | 法力: ${playerMana}/${maxMana}`;
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Post-processing &amp; Environment</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>Bloom · SSAO · DOF · Outline · Vignette · FXAA · HDR · IBL Environment</small></div>
+<script type="module">
+import {
+  ACESFilmicToneMapping,
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  PointLight,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new Scene();
+scene.background = new Color(0x05070c);
+
+const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+camera.position.set(0, 3.2, 12.5);
+camera.lookAt(new Vector3(0, 2.0, 0));
+
+scene.add(new AmbientLight(0x9fb6dd, 0.35));
+
+const sun = new DirectionalLight(0xfff1d6, 3.4);
+sun.name = 'sun';
+sun.position.set(6, 11, 8);
+sun.target.position.set(0, 1, 0);
+sun.castShadow = true;
+scene.add(sun);
+
+const cyan = new PointLight(0x5ef2ff, 25, 30, 2);
+cyan.name = 'cyan_fill';
+cyan.position.set(-5, 4.2, 5);
+scene.add(cyan);
+
+const amber = new PointLight(0xff9a3c, 18, 26, 2);
+amber.name = 'amber_fill';
+amber.position.set(5, 3.2, 4.5);
+scene.add(amber);
+
+const floor = new Mesh(
+  'plane',
+  new MeshStandardMaterial({ color: 0x111827, roughness: 0.72, metalness: 0.18 }),
+);
+floor.name = 'floor';
+floor.position.y = -0.6;
+floor.scale.set(42, 1, 42);
+floor.receiveShadow = true;
+scene.add(floor);
+
+const chromeSphere = new Mesh(
+  'sphere',
+  new MeshStandardMaterial({ color: 0xffffff, roughness: 0.14, metalness: 0.92 }),
+);
+chromeSphere.name = 'chrome_sphere';
+chromeSphere.position.set(0, 2.3, 0);
+chromeSphere.scale.set(2.4, 2.4, 2.4);
+chromeSphere.castShadow = true;
+scene.add(chromeSphere);
+
+const leftBox = new Mesh(
+  'box',
+  new MeshStandardMaterial({ color: 0x4d96ff, roughness: 0.3, metalness: 0.35 }),
+);
+leftBox.name = 'left_box';
+leftBox.position.set(-3.5, 1.9, 0);
+leftBox.scale.set(1.8, 2.2, 1.8);
+leftBox.castShadow = true;
+scene.add(leftBox);
+
+const rightBox = new Mesh(
+  'box',
+  new MeshStandardMaterial({ color: 0xff6b6b, roughness: 0.32, metalness: 0.35 }),
+);
+rightBox.name = 'right_box';
+rightBox.position.set(3.5, 1.9, 0);
+rightBox.scale.set(1.8, 2.2, 1.8);
+rightBox.castShadow = true;
+scene.add(rightBox);
+
+const frontOrb = new Mesh(
+  'sphere',
+  new MeshStandardMaterial({ color: 0x39d6b4, roughness: 0.22, metalness: 0.55 }),
+);
+frontOrb.name = 'front_orb';
+frontOrb.position.set(1.8, 2.1, 3.4);
+frontOrb.scale.set(1.05, 1.05, 1.05);
+frontOrb.castShadow = true;
+scene.add(frontOrb);
+
+const backOrb = new Mesh(
+  'sphere',
+  new MeshStandardMaterial({ color: 0xffd93d, roughness: 0.28, metalness: 0.45 }),
+);
+backOrb.name = 'back_orb';
+backOrb.position.set(-1.7, 3.0, -4.2);
+backOrb.scale.set(1.25, 1.25, 1.25);
+backOrb.castShadow = true;
+scene.add(backOrb);
+
+const post = renderer.postProcessing;
+const environment = renderer.environment;
+
+function resetPost() {
+  post.hdr = true;
+  post.bloom.enabled = false;
+  post.ssao.enabled = false;
+  post.dof.enabled = false;
+  post.outline.enabled = false;
+  post.vignette.enabled = false;
+  post.fxaa.enabled = false;
+}
+
+const state = { paused: false, elapsed: 0 };
+const hud = document.getElementById('hud');
+let hudFrames = 0;
+let hudLast = performance.now();
+let hudFps = '';
+
+function updateHud() {
+  const flags = [
+    post.bloom.enabled ? 'B' : '-',
+    post.ssao.enabled ? 'S' : '-',
+    post.dof.enabled ? 'D' : '-',
+    post.outline.enabled ? 'O' : '-',
+    post.vignette.enabled ? 'V' : '-',
+    post.fxaa.enabled ? 'F' : '-',
+  ].join('');
+  hud.textContent =
+    `compat post & environment${state.paused ? ' · paused' : ''}\n` +
+    `post [${flags}] hdr=${post.hdr ? 'on' : 'off'} · calls ${renderer.info.render.calls}\n` +
+    `env=${environment.active ? 'active' : 'off'} · ${environment.intensity.toFixed(1)} ` +
+    `· sky=${environment.background ? 'on' : 'off'}` +
+    (hudFps ? ` · ${hudFps}` : '');
+}
+
+function renderFrame() {
+  renderer.render(scene, camera);
+  updateHud();
+}
+
+function setPaused(value) {
+  state.paused = Boolean(value);
+}
+
+function applyPose(elapsed) {
+  leftBox.rotation.y = 0.32 + Math.sin(elapsed * 0.55) * 0.22;
+  rightBox.rotation.y = -0.28 + Math.sin(elapsed * 0.48 + 1) * 0.22;
+  frontOrb.position.y = 2.1 + Math.sin(elapsed * 0.9) * 0.15;
+  backOrb.position.x = -1.7 + Math.sin(elapsed * 0.7 + 2) * 0.18;
+}
+
+applyPose(0);
+resetPost();
+bindResize(renderer, camera);
+
+const compat = {
+  renderer,
+  scene,
+  camera,
+  post,
+  environment,
+  state,
+  setPaused,
+  isPaused: () => state.paused,
+  renderFrame,
+  resetPost,
+};
+window.__compat = compat;
+
+renderFrame();
+
+const KEY_ACTIONS = {
+  Digit1: () => {
+    post.bloom.enabled = !post.bloom.enabled;
+    if (post.bloom.enabled) {
+      post.bloom.threshold = 0.6;
+      post.bloom.intensity = 1.8;
+    }
+  },
+  Digit2: () => {
+    post.ssao.enabled = !post.ssao.enabled;
+    if (post.ssao.enabled) {
+      post.ssao.strength = 0.85;
+      post.ssao.radius = 0.9;
+    }
+  },
+  Digit3: () => {
+    post.dof.enabled = !post.dof.enabled;
+    if (post.dof.enabled) {
+      post.dof.focus = 12.2;
+      post.dof.range = 2;
+      post.dof.maxBlur = 14;
+    }
+  },
+  Digit4: () => {
+    post.outline.enabled = !post.outline.enabled;
+    if (post.outline.enabled) {
+      post.outline.strength = 0.8;
+      post.outline.threshold = 0.0005;
+    }
+  },
+  Digit5: () => {
+    post.vignette.enabled = !post.vignette.enabled;
+    if (post.vignette.enabled) post.vignette.strength = 0.9;
+  },
+  Digit6: () => {
+    post.fxaa.enabled = !post.fxaa.enabled;
+  },
+  Digit7: () => {
+    const order = ['studio', 'sunset', 'night'];
+    const info = environment.info;
+    const active = environment.active;
+    const current = active ? order[Math.max(0, order.indexOf(window.__lastPreset ?? 'studio'))] : null;
+    const next = order[(order.indexOf(current ?? 'studio') + 1) % order.length];
+    if (environment.loadPreset(next)) window.__lastPreset = next;
+  },
+  Digit0: () => environment.clear(),
+};
+window.addEventListener('keydown', (event) => {
+  KEY_ACTIONS[event.code]?.();
+  updateHud();
+});
+
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  if (state.paused) return;
+  const now = performance.now();
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  state.elapsed += dt;
+  applyPose(state.elapsed);
+  renderFrame();
+
+  hudFrames += 1;
+  if (now - hudLast >= 500) {
+    const fps = (hudFrames * 1000) / (now - hudLast);
+    hudFrames = 0;
+    hudLast = now;
+    hudFps = `${fps.toFixed(0)} fps`;
+  }
+});
+</script>
+</body>
+</html>

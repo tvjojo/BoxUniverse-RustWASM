@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 海洋模拟</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #1e3c72 0%, #2a5298 50%, #1e3c72 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00bcd4;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00bcd4; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #00bcd4; float: right; }
+        .ocean-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,188,212,0.2);
+            border: 1px solid #00bcd4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .ocean-btn:hover { background: rgba(0,188,212,0.4); }
+        .ocean-btn.active { background: rgba(0,188,212,0.6); }
+        #weather {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 180px;
+        }
+        #weather h3 { color: #00bcd4; margin-bottom: 10px; font-size: 14px; }
+        .weather-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,188,212,0.2);
+            border: 1px solid rgba(0,188,212,0.3);
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .weather-btn:hover { background: rgba(0,188,212,0.4); }
+        .weather-btn.active { background: rgba(0,188,212,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: rgba(255,255,255,0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌊 海洋模拟</div>
+            
+            <div id="controls">
+                <h3>🎛️ 海洋参数</h3>
+                <div class="control-group">
+                    <label>波浪高度 <span class="value" id="waveHeightVal">1.0</span></label>
+                    <input type="range" min="0" max="3" step="0.1" value="1" id="waveHeightSlider">
+                </div>
+                <div class="control-group">
+                    <label>波浪速度 <span class="value" id="waveSpeedVal">1.0</span></label>
+                    <input type="range" min="0" max="3" step="0.1" value="1" id="waveSpeedSlider">
+                </div>
+                <div class="control-group">
+                    <label>波浪密度 <span class="value" id="waveDensityVal">0.1</span></label>
+                    <input type="range" min="0.01" max="0.5" step="0.01" value="0.1" id="waveDensitySlider">
+                </div>
+                <div class="control-group">
+                    <label>泡沫强度 <span class="value" id="foamVal">0.3</span></label>
+                    <input type="range" min="0" max="1" step="0.1" value="0.3" id="foamSlider">
+                </div>
+                <div class="control-group">
+                    <label>海水深度 <span class="value" id="depthVal">0.8</span></label>
+                    <input type="range" min="0" max="1" step="0.1" value="0.8" id="depthSlider">
+                </div>
+                <button class="ocean-btn" onclick="toggleWaves()">开关波浪</button>
+                <button class="ocean-btn" onclick="toggleFoam()">开关泡沫</button>
+            </div>
+            
+            <div id="weather">
+                <h3>🌤️ 天气</h3>
+                <button class="weather-btn active" onclick="setWeather('calm')">平静</button>
+                <button class="weather-btn" onclick="setWeather('moderate')">中浪</button>
+                <button class="weather-btn" onclick="setWeather('storm')">风暴</button>
+            </div>
+            
+            <div id="info">拖拽旋转视角 | 调节海洋参数 | 切换天气</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let oceanMesh = null;
+        let waveHeight = 1.0;
+        let waveSpeed = 1.0;
+        let waveDensity = 0.1;
+        let foamStrength = 0.3;
+        let waterDepth = 0.8;
+        let wavesEnabled = true;
+        let foamEnabled = true;
+        let time = 0;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 10);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -0.5, -0.5);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.5);
+
+            // Create ocean
+            createOcean();
+
+            // Create some objects in the water
+            createWaterObjects();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001 * waveSpeed;
+                
+                // Animate ocean
+                if (wavesEnabled) {
+                    animateOcean();
+                }
+                
+                // Camera orbit
+                const camAngle = time * 0.05;
+                cam.setPosition(Math.sin(camAngle) * 12, 5, Math.cos(camAngle) * 12);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createOcean() {
+            const segments = 100;
+            const size = 40;
+            
+            oceanMesh = scene.createMesh('ocean');
+            oceanMesh.setPosition(0, 0, 0);
+            
+            const oceanMat = new BoxEngine.Material('oceanMat');
+            oceanMat.setColor(new BoxEngine.Color(0.1, 0.3, 0.5));
+            oceanMat.setOpacity(0.9);
+            oceanMesh.setMaterial(oceanMat);
+        }
+
+        function createWaterObjects() {
+            // Buoy
+            const buoy = scene.createMesh('buoy');
+            buoy.setPosition(3, 0.5, 3);
+            buoy.setScale(0.5, 0.8, 0.5);
+            const buoyMat = new BoxEngine.Material('buoyMat');
+            buoyMat.setColor(new BoxEngine.Color(1, 0.3, 0.1));
+            buoy.setMaterial(buoyMat);
+
+            // Boat
+            const boat = scene.createMesh('boat');
+            boat.setPosition(-4, 0.3, -2);
+            boat.setScale(1.5, 0.5, 3);
+            const boatMat = new BoxEngine.Material('boatMat');
+            boatMat.setColor(new BoxEngine.Color(0.6, 0.4, 0.2));
+            boat.setMaterial(boatMat);
+
+            // Island
+            const island = scene.createMesh('island');
+            island.setPosition(8, -0.2, -6);
+            island.setScale(4, 0.8, 4);
+            const islandMat = new BoxEngine.Material('islandMat');
+            islandMat.setColor(new BoxEngine.Color(0.9, 0.85, 0.7));
+            island.setMaterial(islandMat);
+
+            // Palm tree on island
+            const trunk = scene.createMesh('trunk');
+            trunk.setPosition(8, 0.8, -6);
+            trunk.setScale(0.3, 2, 0.3);
+            const trunkMat = new BoxEngine.Material('trunkMat');
+            trunkMat.setColor(new BoxEngine.Color(0.5, 0.3, 0.1));
+            trunk.setMaterial(trunkMat);
+
+            const leaves = scene.createMesh('leaves');
+            leaves.setPosition(8, 2, -6);
+            leaves.setScale(2, 0.5, 2);
+            const leavesMat = new BoxEngine.Material('leavesMat');
+            leavesMat.setColor(new BoxEngine.Color(0.2, 0.5, 0.1));
+            leaves.setMaterial(leavesMat);
+        }
+
+        function animateOcean() {
+            // Simple wave animation for objects
+            const buoy = scene.getMesh('buoy');
+            if (buoy) {
+                buoy.position.y = 0.5 + Math.sin(time * 2) * waveHeight * 0.3;
+                buoy.rotation.z = Math.sin(time * 1.5) * 0.1;
+            }
+
+            const boat = scene.getMesh('boat');
+            if (boat) {
+                boat.position.y = 0.3 + Math.sin(time * 1.5 + 1) * waveHeight * 0.2;
+                boat.rotation.z = Math.sin(time * 1.2 + 1) * 0.08;
+            }
+        }
+
+        function toggleWaves() {
+            wavesEnabled = !wavesEnabled;
+            event.target.classList.toggle('active', wavesEnabled);
+        }
+
+        function toggleFoam() {
+            foamEnabled = !foamEnabled;
+            event.target.classList.toggle('active', foamEnabled);
+        }
+
+        function setWeather(weather) {
+            document.querySelectorAll('.weather-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            switch (weather) {
+                case 'calm':
+                    waveHeight = 0.3;
+                    waveSpeed = 0.5;
+                    waveDensity = 0.05;
+                    break;
+                case 'moderate':
+                    waveHeight = 1.0;
+                    waveSpeed = 1.0;
+                    waveDensity = 0.1;
+                    break;
+                case 'storm':
+                    waveHeight = 2.5;
+                    waveSpeed = 2.0;
+                    waveDensity = 0.2;
+                    break;
+            }
+
+            document.getElementById('waveHeightVal').textContent = waveHeight.toFixed(1);
+            document.getElementById('waveSpeedVal').textContent = waveSpeed.toFixed(1);
+            document.getElementById('waveDensityVal').textContent = waveDensity.toFixed(2);
+            
+            document.getElementById('waveHeightSlider').value = waveHeight;
+            document.getElementById('waveSpeedSlider').value = waveSpeed;
+            document.getElementById('waveDensitySlider').value = waveDensity;
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('waveHeightSlider').addEventListener('input', (e) => {
+                waveHeight = parseFloat(e.target.value);
+                document.getElementById('waveHeightVal').textContent = waveHeight.toFixed(1);
+            });
+
+            document.getElementById('waveSpeedSlider').addEventListener('input', (e) => {
+                waveSpeed = parseFloat(e.target.value);
+                document.getElementById('waveSpeedVal').textContent = waveSpeed.toFixed(1);
+            });
+
+            document.getElementById('waveDensitySlider').addEventListener('input', (e) => {
+                waveDensity = parseFloat(e.target.value);
+                document.getElementById('waveDensityVal').textContent = waveDensity.toFixed(2);
+            });
+
+            document.getElementById('foamSlider').addEventListener('input', (e) => {
+                foamStrength = parseFloat(e.target.value);
+                document.getElementById('foamVal').textContent = foamStrength.toFixed(1);
+            });
+
+            document.getElementById('depthSlider').addEventListener('input', (e) => {
+                waterDepth = parseFloat(e.target.value);
+                document.getElementById('depthVal').textContent = waterDepth.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3 · Rust WebGL2 · Instanced shadows</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px;
+    background: rgba(8, 12, 22, .8); color: #cfe0ff; font: 13px/1.4 system-ui, sans-serif;
+    border: 1px solid rgba(120, 160, 230, .25); }
+  #bar button { appearance: none; border: 1px solid rgba(130, 175, 255, .45); border-radius: 7px;
+    background: linear-gradient(180deg, rgba(64,110,220,.9), rgba(38,70,160,.9)); color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; padding: 9px 14px; cursor: pointer; }
+  #badge { position: fixed; right: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace;
+    pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="badge">Rust/WASM → WebGL2 · instanced shadows</div>
+<div id="bar">
+  <button id="toggle">关闭实例阴影</button>
+  <span id="hint">实例组默认不投影；这里显式开启。</span>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const toggle = document.getElementById('toggle');
+const hint = document.getElementById('hint');
+const params = new URLSearchParams(location.search);
+
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 7, 13, 0, 0.6, 0);
+engine.set_camera_fov(46);
+engine.set_clear_color(0.022, 0.03, 0.05, 1);
+engine.set_ambient_color(0.16, 0.18, 0.23);
+
+// Ground (normal object) receives the instance shadows.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.02, 0);
+engine.set_scale('ground', 26, 1, 26);
+engine.set_color('ground', 0.42, 0.45, 0.5, 1);
+engine.set_material('ground', 'standard');
+engine.set_material_roughness('ground', 0.9);
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.78, 0.62, 0);
+engine.set_color('sun', 1.0, 0.95, 0.86, 1);
+engine.set_light_intensity('sun', 1.7);
+
+engine.create_light('fill', 'hemisphere');
+engine.set_color('fill', 0.3, 0.36, 0.5, 1);
+engine.set_light_ground('fill', 0.13, 0.11, 0.1);
+engine.set_light_intensity('fill', 0.45);
+
+// 8×8 instances, one draw call, opt-in shadow casting.
+const COLS = 8;
+const ROWS = 8;
+const COUNT = COLS * ROWS;
+const group = engine.create_instanced('blocks', 'box', COUNT);
+if (group === 0) {
+  hud.textContent = `create_instanced failed: ${engine.instance_error()}`;
+  throw new Error(engine.instance_error());
+}
+
+const matrices = new Float32Array(COUNT * 16);
+const colors = new Float32Array(COUNT * 4);
+for (let row = 0; row < ROWS; row += 1) {
+  for (let col = 0; col < COLS; col += 1) {
+    const index = row * COLS + col;
+    const x = (col - (COLS - 1) / 2) * 1.25;
+    const z = (row - (ROWS - 1) / 2) * 1.25;
+    const height = 0.7 + 0.45 * Math.sin(index * 0.7);
+    const width = 0.55 + 0.12 * Math.cos(index * 0.31);
+    const o = index * 16;
+    matrices[o] = width;
+    matrices[o + 5] = height;
+    matrices[o + 10] = width;
+    matrices[o + 12] = x;
+    matrices[o + 13] = height * 0.5;
+    matrices[o + 14] = z;
+    matrices[o + 15] = 1;
+
+    const hue = (index / COUNT) * 0.8 + 0.55;
+    const c = index * 4;
+    colors[c] = 0.35 + 0.45 * Math.abs(Math.sin(hue * Math.PI * 2));
+    colors[c + 1] = 0.4 + 0.35 * Math.abs(Math.sin((hue + 0.2) * Math.PI * 2));
+    colors[c + 2] = 0.5 + 0.45 * Math.abs(Math.sin((hue + 0.45) * Math.PI * 2));
+    colors[c + 3] = 1;
+  }
+}
+if (!engine.set_instance_matrices('blocks', matrices)) {
+  hud.textContent = `set_instance_matrices failed: ${engine.instance_error()}`;
+  throw new Error(engine.instance_error());
+}
+if (!engine.set_instance_colors('blocks', colors)) {
+  hud.textContent = `set_instance_colors failed: ${engine.instance_error()}`;
+  throw new Error(engine.instance_error());
+}
+
+// Optional cutout fixture: `?cutout=0.6` binds an alpha-gradient texture to
+// the whole group. With cutoff 0 the group blends; with > 0 it discards and
+// stays opaque, including during instanced shadow casting.
+//
+// `?perinstance=1` binds the same map but assigns each instance its own
+// cutoff (alternating no-cutout / fully-opaque texels) instead of a group
+// value, so one draw call renders different holes per cube.
+const cutoutParam = params.get('cutout');
+const perInstance = params.get('perinstance') === '1';
+let cutout = 0;
+let instanceCutoffs = [];
+if (cutoutParam !== null || perInstance) {
+  const size = 32;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const i = (y * size + x) * 4;
+      pixels[i] = 245;
+      pixels[i + 1] = 210;
+      pixels[i + 2] = 120;
+      pixels[i + 3] = Math.round((x / (size - 1)) * 255);
+    }
+  }
+  engine.upload_texture('blocks-gradient', size, size, pixels, 'clamp', 'clamp', 'linear');
+  engine.set_material_texture('blocks', 'blocks-gradient');
+  if (perInstance) {
+    // Even instances keep every texel (cutoff 0 = no discard); odd instances
+    // keep only the fully opaque right edge (cutoff 1).
+    const values = new Float32Array(COUNT);
+    for (let i = 0; i < COUNT; i += 1) values[i] = i % 2 === 0 ? 0 : 1;
+    engine.set_instance_alpha_cutoffs('blocks', values);
+    instanceCutoffs = Array.from(values);
+  } else {
+    engine.set_alpha_cutoff('blocks', Number(cutoutParam));
+    cutout = engine.alpha_cutoff('blocks') ?? 0;
+  }
+}
+
+const enabled = engine.set_shadows_enabled(true);
+if (!enabled) hint.textContent = '阴影不可用：浏览器缺少深度纹理。';
+engine.set_instance_cast_shadows('blocks', params.get('shadows') !== '0');
+engine.set_shadow_cascades(2);
+engine.set_shadow_distance(60);
+
+const state = {
+  cast: engine.instance_cast_shadows('blocks'),
+  shadows: engine.shadows_enabled(),
+  cutoff: cutout,
+  perInstance,
+  instanceCutoffs,
+  transparent: 0,
+  textureHasAlpha: cutoutParam !== null || perInstance ? engine.texture_has_alpha('blocks-gradient') : false,
+  frames: 0,
+  stats: [0, 0],
+  drawMs: 0,
+  programs: 0,
+  shadowUpdates: 0,
+};
+
+function updateUi() {
+  toggle.textContent = state.cast ? '关闭实例阴影' : '开启实例阴影';
+  hint.textContent = state.cast
+    ? '64 个实例在一次 instanced draw 中写入阴影贴图。'
+    : '实例组只绘制自身，不写入阴影贴图。';
+  hud.textContent =
+    `demo        instanced shadows\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `instances   ${COUNT}   groups ${engine.instance_group_count()}\n` +
+    `shadows     ${state.shadows ? 'on' : 'off'}   cast ${state.cast ? 'yes' : 'no'}\n` +
+    `cutout      ${state.cutoff.toFixed(2)}   texAlpha ${state.textureHasAlpha}\n` +
+    (state.perInstance
+      ? `per-inst    ${state.instanceCutoffs.filter((v) => v > 0).length}/${COUNT} overrides\n`
+      : '') +
+    `blended     ${state.transparent} draws\n` +
+    `draw calls  ${state.stats[0]}   culled ${state.stats[1]}\n` +
+    `shadow upd  ${state.shadowUpdates}\n` +
+    `programs    ${state.programs}\n` +
+    `draw        ${state.drawMs.toFixed(3)} ms\n` +
+    `frames      ${state.frames}`;
+}
+
+toggle.addEventListener('click', () => {
+  engine.set_instance_cast_shadows('blocks', !state.cast);
+  state.cast = engine.instance_cast_shadows('blocks');
+  updateUi();
+});
+
+function frame(now) {
+  engine.render(now);
+  state.frames += 1;
+  state.stats = Array.from(engine.scene_stats());
+  state.drawMs = engine.last_draw_ms();
+  state.programs = engine.shader_program_count();
+  state.shadowUpdates = engine.shadow_update_count();
+  state.transparent = engine.transparent_draws();
+  updateUi();
+  requestAnimationFrame(frame);
+}
+
+window.__boxengine = engine;
+window.__instancedShadows = {
+  engine,
+  state,
+  setCast(value) {
+    engine.set_instance_cast_shadows('blocks', value);
+    state.cast = engine.instance_cast_shadows('blocks');
+    updateUi();
+    return state.cast;
+  },
+  setCutoff(value) {
+    engine.set_alpha_cutoff('blocks', value);
+    state.cutoff = engine.alpha_cutoff('blocks') ?? 0;
+    updateUi();
+    return state.cutoff;
+  },
+  setAllCutoffs(value) {
+    const values = new Float32Array(COUNT).fill(value);
+    if (!engine.set_instance_alpha_cutoffs('blocks', values)) {
+      throw new Error(engine.instance_error());
+    }
+    state.instanceCutoffs = Array.from(values);
+    updateUi();
+    return state.instanceCutoffs[0];
+  },
+  report() {
+    return {
+      instances: COUNT,
+      groups: engine.instance_group_count(),
+      cast: state.cast,
+      shadows: engine.shadows_enabled(),
+      cutoff: engine.alpha_cutoff('blocks') ?? 0,
+      perInstance: state.perInstance,
+      cutoffs: state.instanceCutoffs.slice(0, 8),
+      cutoffOverrides: state.instanceCutoffs.filter((v) => v > 0).length,
+      transparent: engine.transparent_draws(),
+      textureHasAlpha:
+        cutoutParam !== null || perInstance ? engine.texture_has_alpha('blocks-gradient') : false,
+      stats: Array.from(engine.scene_stats()),
+      drawMs: engine.last_draw_ms(),
+      programs: engine.shader_program_count(),
+      shadowUpdates: engine.shadow_update_count(),
+      frames: state.frames,
+    };
+  },
+};
+
+updateUi();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

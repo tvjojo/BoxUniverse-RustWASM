@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine - 形变动画</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a14; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        canvas { width: 100vw; height: 100vh; display: block; }
+        .controls {
+            position: fixed; top: 20px; right: 20px;
+            background: rgba(0,0,0,0.8); padding: 20px; border-radius: 12px;
+            border: 1px solid rgba(255,100,200,0.2); min-width: 250px;
+        }
+        .controls h2 { font-size: 16px; color: #ff64c8; margin-bottom: 15px; }
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+        .control-group input[type="range"] { width: 100%; }
+        .shape-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .shape-btn {
+            padding: 10px; border: 1px solid rgba(255,100,200,0.3);
+            background: rgba(255,100,200,0.1); color: #ff64c8;
+            border-radius: 6px; cursor: pointer; font-size: 12px;
+            transition: all 0.3s;
+        }
+        .shape-btn:hover { background: rgba(255,100,200,0.2); }
+        .shape-btn.active { background: rgba(255,100,200,0.3); border-color: #ff64c8; }
+        .stats {
+            position: fixed; bottom: 20px; left: 20px;
+            background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px;
+            font-family: monospace; font-size: 12px; color: #ff64c8;
+        }
+        .title {
+            position: fixed; top: 20px; left: 20px;
+            font-size: 24px; color: #ff64c8; text-shadow: 0 0 20px #ff64c8;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas3d"></canvas>
+    
+    <div class="title">形变动画 Morphing</div>
+    
+    <div class="controls">
+        <h2>形变控制</h2>
+        <div class="control-group">
+            <label>形变速度: <span id="speedValue">1.0</span></label>
+            <input type="range" id="morphSpeed" min="0.1" max="5" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>形变强度: <span id="intensityValue">1.0</span></label>
+            <input type="range" id="morphIntensity" min="0" max="2" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>目标形状</label>
+            <div class="shape-buttons">
+                <button class="shape-btn active" data-shape="sphere">球体</button>
+                <button class="shape-btn" data-shape="cube">立方体</button>
+                <button class="shape-btn" data-shape="cylinder">圆柱</button>
+                <button class="shape-btn" data-shape="cone">圆锥</button>
+                <button class="shape-btn" data-shape="torus">环形</button>
+                <button class="shape-btn" data-shape="star">星形</button>
+            </div>
+        </div>
+        <div class="control-group">
+            <label>自动循环</label>
+            <input type="checkbox" id="autoLoop" checked> 启用
+        </div>
+    </div>
+    
+    <div class="stats" id="stats">FPS: 0 | Shape: sphere</div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        let engine, scene, camera;
+        let morphMesh;
+        let time = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let currentShape = 'sphere';
+        let targetShape = 'sphere';
+        let morphProgress = 0;
+        
+        // Shape position generators
+        const shapes = {
+            sphere: (i, total) => {
+                const phi = Math.acos(2 * i / total - 1);
+                const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+                return [Math.sin(phi) * Math.cos(theta), Math.sin(phi) * Math.sin(theta), Math.cos(phi)];
+            },
+            cube: (i, total) => {
+                const face = Math.floor(i / (total / 6));
+                const t = (i % (total / 6)) / (total / 6) * 4 - 2;
+                const s = Math.floor(t) + 1;
+                const f = t - Math.floor(t);
+                switch(face) {
+                    case 0: return [2, f * 4 - 2, s - 1];
+                    case 1: return [-2, f * 4 - 2, s - 1];
+                    case 2: return [f * 4 - 2, 2, s - 1];
+                    case 3: return [f * 4 - 2, -2, s - 1];
+                    case 4: return [f * 4 - 2, s - 1, 2];
+                    default: return [f * 4 - 2, s - 1, -2];
+                }
+            },
+            cylinder: (i, total) => {
+                const angle = (i / total) * Math.PI * 2;
+                const y = (i / total) * 4 - 2;
+                return [Math.cos(angle) * 1.5, y, Math.sin(angle) * 1.5];
+            },
+            cone: (i, total) => {
+                const angle = (i / total) * Math.PI * 2;
+                const y = (i / total) * 3 - 1.5;
+                const r = 1.5 * (1 - (i / total));
+                return [Math.cos(angle) * r, y, Math.sin(angle) * r];
+            },
+            torus: (i, total) => {
+                const u = (i / total) * Math.PI * 2;
+                const v = (i / total * 8) % (Math.PI * 2);
+                const R = 1.5, r = 0.5;
+                return [(R + r * Math.cos(v)) * Math.cos(u), r * Math.sin(v), (R + r * Math.cos(v)) * Math.sin(u)];
+            },
+            star: (i, total) => {
+                const angle = (i / total) * Math.PI * 2;
+                const r = i % 2 === 0 ? 2 : 1;
+                const y = (i / total) * 2 - 1;
+                return [Math.cos(angle) * r, y, Math.sin(angle) * r];
+            }
+        };
+        
+        async function init() {
+            engine = new BoxEngine('canvas3d');
+            await engine.initialize();
+            
+            scene = engine.createScene('morph');
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 4, 8);
+            camera.setTarget(0, 0, 0);
+            
+            scene.createLight('ambient', 'ambient').setColor(0.2, 0.2, 0.25);
+            scene.createLight('sun', 'directional').setDirection(0.5, 1, 0.3).setColor(1, 0.95, 0.9);
+            
+            // Create morph mesh
+            morphMesh = scene.createMesh('morph');
+            morphMesh.setColor(0.8, 0.3, 0.6, 1);
+            
+            // Shape buttons
+            document.querySelectorAll('.shape-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    targetShape = btn.dataset.shape;
+                    morphProgress = 0;
+                });
+            });
+            
+            document.getElementById('morphSpeed').addEventListener('input', (e) => {
+                document.getElementById('speedValue').textContent = e.target.value;
+            });
+            document.getElementById('morphIntensity').addEventListener('input', (e) => {
+                document.getElementById('intensityValue').textContent = e.target.value;
+            });
+            
+            animate(performance.now());
+        }
+        
+        function animate(timestamp) {
+            const deltaTime = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            const speed = parseFloat(document.getElementById('morphSpeed').value);
+            const intensity = parseFloat(document.getElementById('morphIntensity').value);
+            const autoLoop = document.getElementById('autoLoop').checked;
+            
+            // Auto loop through shapes
+            if (autoLoop) {
+                morphProgress += deltaTime * speed * 0.3;
+                if (morphProgress >= 1) {
+                    morphProgress = 0;
+                    currentShape = targetShape;
+                    const shapeNames = Object.keys(shapes);
+                    const idx = shapeNames.indexOf(targetShape);
+                    targetShape = shapeNames[(idx + 1) % shapeNames.length];
+                    document.querySelectorAll('.shape-btn').forEach(b => {
+                        b.classList.toggle('active', b.dataset.shape === targetShape);
+                    });
+                }
+            }
+            
+            // Interpolate between shapes
+            const fromShape = shapes[currentShape] || shapes.sphere;
+            const toShape = shapes[targetShape] || shapes.sphere;
+            
+            // Create visual morph effect by rotating and scaling
+            const t = time * speed;
+            const morphT = autoLoop ? morphProgress : (Math.sin(t) * 0.5 + 0.5);
+            
+            // Dynamic scale based on morph progress
+            const scaleX = 1 + Math.sin(t * 2) * 0.3 * intensity;
+            const scaleY = 1 + Math.sin(t * 2.5) * 0.3 * intensity;
+            const scaleZ = 1 + Math.sin(t * 3) * 0.3 * intensity;
+            
+            morphMesh.setScale(scaleX, scaleY, scaleZ);
+            morphMesh.setRotation(t * 30, t * 20, t * 10);
+            
+            // Color morph
+            const r = 0.5 + Math.sin(t) * 0.3;
+            const g = 0.3 + Math.sin(t + 2) * 0.3;
+            const b = 0.6 + Math.sin(t + 4) * 0.3;
+            morphMesh.setColor(r, g, b, 1);
+            
+            // Camera orbit
+            camera.setPosition(Math.sin(time * 0.3) * 8, 4, Math.cos(time * 0.3) * 8);
+            camera.setTarget(0, 0, 0);
+            
+            engine.render();
+            
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = `FPS: ${fps} | From: ${currentShape} → ${targetShape}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P4 · Rust WebGL2 · Alpha cutout</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 10px;
+    background: rgba(8, 12, 22, .82); color: #cfe0ff; font: 13px/1.4 system-ui, sans-serif;
+    border: 1px solid rgba(120, 160, 230, .25); }
+  #bar input[type=range] { width: 220px; accent-color: #5d8dff; }
+  #bar button { appearance: none; border: 1px solid rgba(130, 175, 255, .45); border-radius: 7px;
+    background: linear-gradient(180deg, rgba(64,110,220,.9), rgba(38,70,160,.9)); color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; padding: 8px 12px; cursor: pointer; }
+  #badge { position: fixed; right: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace;
+    pointer-events: none; }
+  #cutoffLabel { min-width: 3em; text-align: right; font: 12px/1.5 ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="badge">Rust/WASM → WebGL2 · alpha cutout</div>
+<div id="bar">
+  <span>alphaTest</span>
+  <input id="cutoff" type="range" min="0" max="100" value="60" />
+  <span id="cutoffLabel">0.60</span>
+  <button id="toggle">隐藏前层</button>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const slider = document.getElementById('cutoff');
+const cutoffLabel = document.getElementById('cutoffLabel');
+const toggle = document.getElementById('toggle');
+
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 0, 10, 0, 0, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.012, 0.016, 0.024, 1);
+
+const TEXTURE_SIZE = 64;
+
+// Opaque red backdrop behind the cutout pane.
+engine.create_mesh('backdrop', 'box');
+engine.set_position('backdrop', 0, 0, -2);
+engine.set_scale('backdrop', 8, 6, 0.1);
+engine.set_color('backdrop', 0.82, 0.2, 0.16, 1);
+engine.set_material('backdrop', 'basic');
+
+// Blue pane with a horizontal alpha gradient. At cutoff 0 it blends; at
+// cutoff > 0 the left side is discarded and the right side becomes opaque.
+const pixels = new Uint8Array(TEXTURE_SIZE * TEXTURE_SIZE * 4);
+for (let y = 0; y < TEXTURE_SIZE; y += 1) {
+  for (let x = 0; x < TEXTURE_SIZE; x += 1) {
+    const i = (y * TEXTURE_SIZE + x) * 4;
+    pixels[i] = 16;
+    pixels[i + 1] = 120;
+    pixels[i + 2] = 235;
+    pixels[i + 3] = Math.round((x / (TEXTURE_SIZE - 1)) * 255);
+  }
+}
+engine.upload_texture('gradient', TEXTURE_SIZE, TEXTURE_SIZE, pixels, 'clamp', 'clamp', 'linear');
+
+engine.create_mesh('cutout', 'box');
+engine.set_position('cutout', 0, 0, 2);
+engine.set_scale('cutout', 6, 6, 0.1);
+engine.set_color('cutout', 1, 1, 1, 1);
+engine.set_material('cutout', 'basic');
+engine.set_material_texture('cutout', 'gradient');
+
+const state = {
+  cutoff: 0.6,
+  visible: true,
+  frames: 0,
+  stats: [0, 0, 0],
+  transparent: 0,
+  programs: 0,
+  hasAlpha: true,
+  drawMs: 0,
+};
+
+function setCutoff(value) {
+  const cutoff = Math.min(1, Math.max(0, value));
+  engine.set_alpha_cutoff('cutout', cutoff);
+  state.cutoff = engine.alpha_cutoff('cutout') ?? cutoff;
+  slider.value = String(Math.round(state.cutoff * 100));
+  cutoffLabel.textContent = state.cutoff.toFixed(2);
+  return state.cutoff;
+}
+
+function setVisible(visible) {
+  state.visible = visible;
+  engine.set_visible('cutout', visible);
+  toggle.textContent = visible ? '隐藏前层' : '显示前层';
+  return visible;
+}
+
+function updateUi() {
+  hud.textContent =
+    `demo        alpha cutout (alphaTest)\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `cutoff      ${state.cutoff.toFixed(2)}\n` +
+    `texture     hasAlpha ${state.hasAlpha}\n` +
+    `stats       drawn ${state.stats[0]}  culled ${state.stats[1]}\n` +
+    `blended     ${state.transparent} draws\n` +
+    `programs    ${state.programs}\n` +
+    `draw        ${state.drawMs.toFixed(3)} ms\n` +
+    `frames      ${state.frames}`;
+}
+
+slider.addEventListener('input', () => {
+  setCutoff(Number(slider.value) / 100);
+  updateUi();
+});
+toggle.addEventListener('click', () => {
+  setVisible(!state.visible);
+  updateUi();
+});
+
+function frame(now) {
+  engine.render(now);
+  state.frames += 1;
+  state.stats = Array.from(engine.scene_stats());
+  state.transparent = engine.transparent_draws();
+  state.programs = engine.shader_program_count();
+  state.drawMs = engine.last_draw_ms();
+  state.hasAlpha = engine.texture_has_alpha('gradient');
+  updateUi();
+  requestAnimationFrame(frame);
+}
+
+setCutoff(state.cutoff);
+setVisible(true);
+updateUi();
+requestAnimationFrame(frame);
+
+// Debug/verification surface (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+window.__alphaCutout = {
+  engine,
+  state,
+  setCutoff: (value) => {
+    const cutoff = setCutoff(value);
+    updateUi();
+    return cutoff;
+  },
+  setVisible: (visible) => {
+    const result = setVisible(visible);
+    updateUi();
+    return result;
+  },
+  report() {
+    return {
+      cutoff: engine.alpha_cutoff('cutout') ?? 0,
+      visible: state.visible,
+      hasAlpha: engine.texture_has_alpha('gradient'),
+      stats: Array.from(engine.scene_stats()),
+      transparent: engine.transparent_draws(),
+      programs: engine.shader_program_count(),
+      drawMs: engine.last_draw_ms(),
+      frames: state.frames,
+    };
+  },
+};
+</script>
+</body>
+</html>

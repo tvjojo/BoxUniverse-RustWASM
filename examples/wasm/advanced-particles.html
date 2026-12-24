@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 高级粒子发射器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #f093fb, #f5576c);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+        }
+        #controls h3 { color: #f5576c; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #f5576c; float: right; }
+        .emitter-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(245,87,108,0.2);
+            border: 1px solid #f5576c;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .emitter-btn:hover { background: rgba(245,87,108,0.4); }
+        .emitter-btn.active { background: rgba(245,87,108,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 200px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #f5576c; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">✨ 高级粒子发射器</div>
+            
+            <div id="controls">
+                <h3>🎛️ 发射器设置</h3>
+                <div class="control-group">
+                    <label>发射速率 <span class="value" id="rateVal">100</span></label>
+                    <input type="range" min="10" max="500" step="10" value="100" id="rateSlider">
+                </div>
+                <div class="control-group">
+                    <label>最大粒子 <span class="value" id="maxParticlesVal">1000</span></label>
+                    <input type="range" min="100" max="5000" step="100" value="1000" id="maxParticlesSlider">
+                </div>
+                <div class="control-group">
+                    <label>生命周期 <span class="value" id="lifetimeVal">3.0</span></label>
+                    <input type="range" min="0.5" max="10" step="0.5" value="3" id="lifetimeSlider">
+                </div>
+                <div class="control-group">
+                    <label>发射速度 <span class="value" id="speedVal">5.0</span></label>
+                    <input type="range" min="0" max="20" step="0.5" value="5" id="speedSlider">
+                </div>
+                <div class="control-group">
+                    <label>发射角度 <span class="value" id="angleVal">30</span>°</label>
+                    <input type="range" min="0" max="180" step="5" value="30" id="angleSlider">
+                </div>
+                <div class="control-group">
+                    <label>粒子大小 <span class="value" id="particleSizeVal">0.2</span></label>
+                    <input type="range" min="0.05" max="1" step="0.05" value="0.2" id="particleSizeSlider">
+                </div>
+                <button class="emitter-btn" onclick="setEmitterType('cone')">🔺 圆锥发射</button>
+                <button class="emitter-btn" onclick="setEmitterType('sphere')">⭕ 球形发射</button>
+                <button class="emitter-btn" onclick="setEmitterType('box')">📦 盒形发射</button>
+                <button class="emitter-btn" onclick="setEmitterType('ring')">💫 环形发射</button>
+                <button class="emitter-btn" onclick="toggleGravity()">开关重力</button>
+                <button class="emitter-btn" onclick="toggleCollision()">开关碰撞</button>
+                <button class="emitter-btn" onclick="burstParticles()">粒子爆发</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#f5576c; margin-bottom:8px;">📊 粒子统计</h3>
+                <div class="stat-row"><span class="stat-label">活跃: </span><span class="stat-value" id="activeParticles">0</span></div>
+                <div class="stat-row"><span class="stat-label">已发射: </span><span class="stat-value" id="emittedCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">死亡: </span><span class="stat-value" id="deadCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">FPS: </span><span class="stat-value" id="fps">60</span></div>
+            </div>
+            
+            <div id="info">多种发射器类型 | 重力和碰撞 | 粒子爆发效果</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let particles = [];
+        let emitterType = 'cone';
+        let emitRate = 100;
+        let maxParticles = 1000;
+        let particleLifetime = 3;
+        let emitSpeed = 5;
+        let emitAngle = 30;
+        let particleSize = 0.2;
+        let gravityEnabled = true;
+        let collisionEnabled = false;
+        let emittedCount = 0;
+        let deadCount = 0;
+        let time = 0;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 3, 6);
+            cam.lookAt(0, 1, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 0.1, 20);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.22, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Initialize particles
+            initParticles();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001;
+                
+                // Emit particles
+                emitParticles(deltaTime * 0.001);
+                
+                // Update particles
+                updateParticles(deltaTime * 0.001);
+                
+                // Camera orbit
+                const camAngle = time * 0.1;
+                cam.setPosition(Math.sin(camAngle) * 6, 3, Math.cos(camAngle) * 6);
+                cam.lookAt(0, 1, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function initParticles() {
+            particles.forEach(p => p.mesh.setScale(0, 0, 0));
+            particles = [];
+
+            for (let i = 0; i < maxParticles; i++) {
+                const particle = scene.createMesh('particle_' + i);
+                particle.setPosition(0, -100, 0);
+                particle.setScale(particleSize, particleSize, particleSize);
+
+                const mat = new BoxEngine.Material('particleMat_' + i);
+                mat.setColor(new BoxEngine.Color(1, 0.5, 0.2));
+                particle.setMaterial(mat);
+
+                particles.push({
+                    mesh: particle,
+                    velocity: { x: 0, y: 0, z: 0 },
+                    life: 0,
+                    maxLife: particleLifetime,
+                    active: false
+                });
+            }
+        }
+
+        function emitParticles(dt) {
+            const emitCount = Math.floor(emitRate * dt);
+            
+            for (let i = 0; i < emitCount; i++) {
+                // Find an inactive particle
+                const particle = particles.find(p => !p.active);
+                if (!particle) continue;
+
+                // Activate particle
+                particle.active = true;
+                particle.life = particleLifetime;
+                particle.maxLife = particleLifetime;
+
+                // Set initial position
+                particle.mesh.setPosition(0, 0.5, 0);
+
+                // Set initial velocity based on emitter type
+                const angle = emitAngle * Math.PI / 180;
+                let velocity;
+
+                switch (emitterType) {
+                    case 'cone':
+                        const coneAngle = Math.random() * angle;
+                        const coneRot = Math.random() * Math.PI * 2;
+                        velocity = {
+                            x: Math.sin(coneAngle) * Math.cos(coneRot) * emitSpeed,
+                            y: Math.cos(coneAngle) * emitSpeed,
+                            z: Math.sin(coneAngle) * Math.sin(coneRot) * emitSpeed
+                        };
+                        break;
+                    case 'sphere':
+                        const theta = Math.random() * Math.PI * 2;
+                        const phi = Math.acos(2 * Math.random() - 1);
+                        velocity = {
+                            x: Math.sin(phi) * Math.cos(theta) * emitSpeed,
+                            y: Math.cos(phi) * emitSpeed,
+                            z: Math.sin(phi) * Math.sin(theta) * emitSpeed
+                        };
+                        break;
+                    case 'box':
+                        velocity = {
+                            x: (Math.random() - 0.5) * emitSpeed,
+                            y: Math.random() * emitSpeed,
+                            z: (Math.random() - 0.5) * emitSpeed
+                        };
+                        break;
+                    case 'ring':
+                        const ringAngle = Math.random() * Math.PI * 2;
+                        velocity = {
+                            x: Math.cos(ringAngle) * emitSpeed,
+                            y: 0,
+                            z: Math.sin(ringAngle) * emitSpeed
+                        };
+                        break;
+                }
+
+                particle.velocity = velocity;
+                emittedCount++;
+            }
+        }
+
+        function updateParticles(dt) {
+            particles.forEach(particle => {
+                if (!particle.active) return;
+
+                // Update life
+                particle.life -= dt;
+                if (particle.life <= 0) {
+                    particle.active = false;
+                    particle.mesh.setScale(0, 0, 0);
+                    deadCount++;
+                    return;
+                }
+
+                // Update position
+                const p = particle.mesh.position;
+                p.x += particle.velocity.x * dt;
+                p.y += particle.velocity.y * dt;
+                p.z += particle.velocity.z * dt;
+
+                // Apply gravity
+                if (gravityEnabled) {
+                    particle.velocity.y -= 9.8 * dt;
+                }
+
+                // Ground collision
+                if (collisionEnabled && p.y < 0) {
+                    p.y = 0;
+                    particle.velocity.y *= -0.5;
+                    particle.velocity.x *= 0.8;
+                    particle.velocity.z *= 0.8;
+                }
+
+                // Fade out
+                const lifeRatio = particle.life / particle.maxLife;
+                const scale = particleSize * lifeRatio;
+                particle.mesh.setScale(scale, scale, scale);
+            });
+        }
+
+        function setEmitterType(type) {
+            emitterType = type;
+            document.querySelectorAll('.emitter-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function toggleGravity() {
+            gravityEnabled = !gravityEnabled;
+            event.target.classList.toggle('active', gravityEnabled);
+        }
+
+        function toggleCollision() {
+            collisionEnabled = !collisionEnabled;
+            event.target.classList.toggle('active', collisionEnabled);
+        }
+
+        function burstParticles() {
+            const burstCount = 100;
+            for (let i = 0; i < burstCount; i++) {
+                const particle = particles.find(p => !p.active);
+                if (!particle) continue;
+
+                particle.active = true;
+                particle.life = particleLifetime;
+                particle.maxLife = particleLifetime;
+                particle.mesh.setPosition(0, 1, 0);
+
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.random() * Math.PI;
+                particle.velocity = {
+                    x: Math.sin(phi) * Math.cos(theta) * emitSpeed * 2,
+                    y: Math.cos(phi) * emitSpeed * 2,
+                    z: Math.sin(phi) * Math.sin(theta) * emitSpeed * 2
+                };
+
+                emittedCount++;
+            }
+        }
+
+        function updateStats() {
+            const activeCount = particles.filter(p => p.active).length;
+            document.getElementById('activeParticles').textContent = activeCount;
+            document.getElementById('emittedCount').textContent = emittedCount;
+            document.getElementById('deadCount').textContent = deadCount;
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('rateSlider').addEventListener('input', (e) => {
+                emitRate = parseInt(e.target.value);
+                document.getElementById('rateVal').textContent = emitRate;
+            });
+
+            document.getElementById('maxParticlesSlider').addEventListener('input', (e) => {
+                maxParticles = parseInt(e.target.value);
+                document.getElementById('maxParticlesVal').textContent = maxParticles;
+                initParticles();
+            });
+
+            document.getElementById('lifetimeSlider').addEventListener('input', (e) => {
+                particleLifetime = parseFloat(e.target.value);
+                document.getElementById('lifetimeVal').textContent = particleLifetime.toFixed(1);
+            });
+
+            document.getElementById('speedSlider').addEventListener('input', (e) => {
+                emitSpeed = parseFloat(e.target.value);
+                document.getElementById('speedVal').textContent = emitSpeed.toFixed(1);
+            });
+
+            document.getElementById('angleSlider').addEventListener('input', (e) => {
+                emitAngle = parseInt(e.target.value);
+                document.getElementById('angleVal').textContent = emitAngle;
+            });
+
+            document.getElementById('particleSizeSlider').addEventListener('input', (e) => {
+                particleSize = parseFloat(e.target.value);
+                document.getElementById('particleSizeVal').textContent = particleSize.toFixed(2);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

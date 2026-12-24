@@ -1,0 +1,15 @@
+{
+  "mcp": {
+    "servers": {
+      "boxengine-mcp": {
+        "type": "stdio",
+        "command": "E:\\C\\BoxUniverse-RustWASM\\target\\release\\boxengine-mcp.exe",
+        "args": [],
+        "env": {
+          "BOXENGINE_ROOT": "E:\\C\\BoxUniverse-RustWASM"
+        },
+        "timeoutMs": 30000
+      }
+    }
+  }
+}

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 实时光照贴图烘焙</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff9800;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff9800; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ff9800; float: right; }
+        .bake-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,152,0,0.2);
+            border: 1px solid #ff9800;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .bake-btn:hover { background: rgba(255,152,0,0.4); }
+        .bake-btn.active { background: rgba(255,152,0,0.6); }
+        #bakeProgress {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 30px;
+            border-radius: 15px;
+            display: none;
+            text-align: center;
+        }
+        .progress-bar {
+            width: 200px;
+            height: 10px;
+            background: #333;
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 15px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #ff9800;
+            width: 0%;
+        }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">💡 实时光照贴图烘焙</div>
+            
+            <div id="controls">
+                <h3>🎛️ 烘焙设置</h3>
+                <div class="control-group">
+                    <label>光照分辨率 <span class="value" id="lightResVal">512</span></label>
+                    <input type="range" min="64" max="2048" step="64" value="512" id="lightResSlider">
+                </div>
+                <div class="control-group">
+                    <label>间接光采样 <span class="value" id="indirectSamplesVal">16</span></label>
+                    <input type="range" min="4" max="64" step="4" value="16" id="indirectSamplesSlider">
+                </div>
+                <div class="control-group">
+                    <label>直接光强度 <span class="value" id="directStrVal">1.0</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="1" id="directStrSlider">
+                </div>
+                <div class="control-group">
+                    <label>间接光强度 <span class="value" id="indirectStrVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="indirectStrSlider">
+                </div>
+                <button class="bake-btn" onclick="bakeLightmap()">开始烘焙</button>
+                <button class="bake-btn" onclick="resetBake()">重置烘焙</button>
+            </div>
+            
+            <div id="bakeProgress">
+                <h3 style="color: #ff9800;">烘焙中...</h3>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="bakeProgressBar"></div>
+                </div>
+                <div id="bakeProgressText">0%</div>
+            </div>
+            
+            <div id="info">实时光照贴图烘焙 | 高质量间接光照 | 进度显示</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let lightRes = 512;
+        let indirectSamples = 16;
+        let directStrength = 1.0;
+        let indirectStrength = 0.5;
+        let bakeProgress = 0;
+        let isBaking = false;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(5, 5, 5);
+            cam.lookAt(0, 0, 0);
+
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.3);
+
+            // Floor
+            const floor = scene.createMesh('floor');
+            floor.setPosition(0, -0.5, 0);
+            floor.setScale(10, 0.1, 10);
+            const floorMat = new BoxEngine.Material('floorMat');
+            floorMat.setColor(new BoxEngine.Color(0.4, 0.4, 0.45));
+            floor.setMaterial(floorMat);
+
+            // Create some objects
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 6, 4, Math.cos(time) * 6);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createScene() {
+            // Floor
+            const floor = scene.createMesh('floor');
+            floor.setPosition(0, -0.5, 0);
+            floor.setScale(10, 0.1, 10);
+            const floorMat = new BoxEngine.Material('floorMat');
+            floorMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+            floor.setMaterial(floorMat);
+
+            // Walls
+            [[-5, 2, 0], [5, 2, 0], [0, 2, -5], [0, 2, 5]].forEach((pos, i) => {
+                const wall = scene.createMesh('wall_' + i);
+                wall.setPosition(pos[0], pos[1], pos[2]);
+                wall.setScale(i < 2 ? 0.1 : 10, 4, i < 2 ? 10 : 0.1);
+                const wallMat = new BoxEngine.Material('wallMat_' + i);
+                wallMat.setColor(new BoxEngine.Color(0.6, 0.6, 0.65));
+                wall.setMaterial(wallMat);
+            });
+
+            // Objects
+            const objects = [
+                { pos: [0, 0.5, 0], scale: [1, 1, 1], color: [0.8, 0.2, 0.2] },
+                { pos: [2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.8, 0.2] },
+                { pos: [-2, 0.5, -2], scale: [0.6, 1.2, 0.6], color: [0.2, 0.2, 0.8] },
+                { pos: [2, 0.5, -2], scale: [0.7, 0.7, 0.7], color: [0.8, 0.8, 0.2] },
+                { pos: [-2, 0.5, 2], scale: [0.9, 0.9, 0.9], color: [0.8, 0.2, 0.8] },
+                { pos: [0, 1.5, 0], scale: [0.3, 0.3, 0.3], color: [0.5, 0.5, 0.5] }
+            ];
+
+            objects.forEach((obj, i) => {
+                const mesh = scene.createMesh('bake_obj_' + i);
+                mesh.setPosition(obj.pos[0], obj.pos[1], obj.pos[2]);
+                mesh.setScale(obj.scale[0], obj.scale[1], obj.scale[2]);
+                const mat = new BoxEngine.Material('bake_mat_' + i);
+                mat.setColor(new BoxEngine.Color(obj.color[0], obj.color[1], obj.color[2]));
+                obj.setMaterial(mat);
+            });
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('lightResSlider').addEventListener('input', (e) => {
+                lightRes = parseInt(e.target.value);
+                document.getElementById('lightResVal').textContent = lightRes;
+            });
+
+            document.getElementById('indirectSamplesSlider').addEventListener('input', (e) => {
+                indirectSamples = parseInt(e.target.value);
+                document.getElementById('indirectSamplesVal').textContent = indirectSamples;
+            });
+
+            document.getElementById('directStrSlider').addEventListener('input', (e) => {
+                directStrength = parseFloat(e.target.value);
+                document.getElementById('directStrVal').textContent = directStrength.toFixed(1);
+            });
+
+            document.getElementById('indirectStrSlider').addEventListener('input', (e) => {
+                indirectStrength = parseFloat(e.target.value);
+                document.getElementById('indirectStrVal').textContent = indirectStrength.toFixed(1);
+            });
+        }
+
+        function bakeLightmap() {
+            // Simulate baking process
+            let progress = 0;
+            const interval = setInterval(() => {
+                progress += Math.random() * 5;
+                if (progress >= 100) {
+                    progress = 100;
+                    clearInterval(interval);
+                    setTimeout(() => {
+                        document.getElementById('bakeProgress').style.display = 'none';
+                    }, 1000);
+                }
+                document.getElementById('bakeProgressBar').style.width = Math.min(100, Math.floor(progress)) + '%';
+                document.getElementById('bakeProgressText').textContent = Math.floor(progress) + '%';
+            }, 50);
+        }
+    </script>
+</body>
+</html>

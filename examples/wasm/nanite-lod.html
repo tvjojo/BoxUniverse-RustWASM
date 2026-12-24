@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - Nanite风格LOD</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff6b6b;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff6b6b; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ff6b6b; float: right; }
+        .nanite-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,107,107,0.2);
+            border: 1px solid #ff6b6b;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .nanite-btn:hover { background: rgba(255,107,107,0.4); }
+        .nanite-btn.active { background: rgba(255,107,107,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #ff6b6b; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">💎 Nanite风格LOD</div>
+            
+            <div id="controls">
+                <h3>🎛️ Nanite设置</h3>
+                <div class="control-group">
+                    <label>三角面预算 <span class="value" id="budgetVal">100万</span></label>
+                    <input type="range" min="100000" max="5000000" step="100000" value="1000000" id="budgetSlider">
+                </div>
+                <div class="control-group">
+                    <label>簇大小 <span class="value" id="clusterVal">128</span></label>
+                    <input type="range" min="32" max="256" step="32" value="128" id="clusterSlider">
+                </div>
+                <div class="control-group">
+                    <label>屏幕误差 <span class="value" id="errorVal">1.0</span></label>
+                    <input type="range" min="0.1" max="5" step="0.1" value="1" id="errorSlider">
+                </div>
+                <div class="control-group">
+                    <label>最大LOD级别 <span class="value" id="maxLodVal">16</span></label>
+                    <input type="range" min="4" max="32" step="4" value="16" id="maxLodSlider">
+                </div>
+                <button class="nanite-btn active" onclick="toggleNanite()">启用Nanite</button>
+                <button class="nanite-btn" onclick="toggleDebug()">显示LOD级别</button>
+                <button class="nanite-btn" onclick="toggleWireframe()">线框模式</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#ff6b6b; margin-bottom:8px;">📊 Nanite统计</h3>
+                <div class="stat-row"><span class="stat-label">总三角面: </span><span class="stat-value" id="totalTriangles">0</span></div>
+                <div class="stat-row"><span class="stat-label">渲染三角面: </span><span class="stat-value" id="renderTriangles">0</span></div>
+                <div class="stat-row"><span class="stat-label">簇数量: </span><span class="stat-value" id="clusterCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">LOD级别: </span><span class="stat-value" id="lodLevels">0</span></div>
+                <div class="stat-row"><span class="stat-label">压缩率: </span><span class="stat-value" id="compression">0%</span></div>
+            </div>
+            
+            <div id="info">Nanite虚拟几何体技术 | 自动LOD切换 | 高效渲染海量三角面</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let naniteObjects = [];
+        let naniteEnabled = true;
+        let showDebug = false;
+        let wireframeEnabled = false;
+        let triangleBudget = 1000000;
+        let clusterSize = 128;
+        let screenError = 1.0;
+        let maxLodLevels = 16;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 15, 30);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -2, 0);
+            ground.setScale(100, 1, 100);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.22, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Create Nanite objects
+            createNaniteObjects();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0001;
+                cam.setPosition(Math.sin(time) * 40, 15, Math.cos(time) * 40);
+                cam.lookAt(0, 0, 0);
+
+                // Update Nanite LOD
+                if (naniteEnabled) {
+                    updateNaniteLOD();
+                }
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function createNaniteObjects() {
+            // Clear existing
+            naniteObjects.forEach(obj => obj.mesh.setScale(0, 0, 0));
+            naniteObjects = [];
+
+            // Create high-poly objects
+            for (let i = 0; i < 20; i++) {
+                const angle = (i / 20) * Math.PI * 2;
+                const radius = 10 + Math.random() * 15;
+                
+                const obj = scene.createMesh('nanite_' + i);
+                obj.setPosition(
+                    Math.cos(angle) * radius,
+                    Math.random() * 2,
+                    Math.sin(angle) * radius
+                );
+                obj.setScale(1 + Math.random() * 2, 1 + Math.random() * 3, 1 + Math.random() * 2);
+
+                const mat = new BoxEngine.Material('naniteMat_' + i);
+                const hue = i / 20;
+                mat.setColor(new BoxEngine.Color(
+                    Math.sin(hue * Math.PI * 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5
+                ));
+                obj.setMaterial(mat);
+
+                naniteObjects.push({
+                    mesh: obj,
+                    totalTriangles: 10000 + Math.floor(Math.random() * 50000),
+                    currentLod: 0,
+                    distance: radius
+                });
+            }
+        }
+
+        function updateNaniteLOD() {
+            const camPos = cam.getPosition();
+            let totalRenderTriangles = 0;
+            let totalClusters = 0;
+
+            naniteObjects.forEach(obj => {
+                const dx = camPos.x - obj.mesh.position.x;
+                const dz = camPos.z - obj.mesh.position.z;
+                const distance = Math.sqrt(dx * dx + dz * dz);
+
+                // Calculate LOD level based on distance and screen error
+                const pixelSize = (obj.mesh.scale.x * 100) / distance;
+                const lodLevel = Math.min(maxLodLevels, Math.floor(Math.log2(pixelSize / screenError)));
+                
+                obj.currentLod = lodLevel;
+                
+                // Calculate rendered triangles at this LOD
+                const renderTriangles = Math.floor(obj.totalTriangles / Math.pow(2, lodLevel * 2));
+                totalRenderTriangles += renderTriangles;
+                
+                // Calculate clusters
+                totalClusters += Math.ceil(renderTriangles / clusterSize);
+            });
+
+            // Update stats
+            document.getElementById('renderTriangles').textContent = totalRenderTriangles.toLocaleString();
+            document.getElementById('clusterCount').textContent = totalClusters.toLocaleString();
+            document.getElementById('lodLevels').textContent = maxLodLevels;
+        }
+
+        function toggleNanite() {
+            naniteEnabled = !naniteEnabled;
+            event.target.classList.toggle('active', naniteEnabled);
+        }
+
+        function toggleDebug() {
+            showDebug = !showDebug;
+            event.target.classList.toggle('active', showDebug);
+        }
+
+        function toggleWireframe() {
+            wireframeEnabled = !wireframeEnabled;
+            event.target.classList.toggle('active', wireframeEnabled);
+            
+            naniteObjects.forEach(obj => {
+                const mat = obj.mesh.getMaterial();
+                if (mat.setWireframe) mat.setWireframe(wireframeEnabled);
+            });
+        }
+
+        function updateStats() {
+            let totalTriangles = 0;
+            naniteObjects.forEach(obj => {
+                totalTriangles += obj.totalTriangles;
+            });
+            
+            document.getElementById('totalTriangles').textContent = totalTriangles.toLocaleString();
+            document.getElementById('compression').textContent = 
+                Math.round((1 - parseInt(document.getElementById('renderTriangles').textContent.replace(/,/g, '')) / totalTriangles) * 100) + '%';
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('budgetSlider').addEventListener('input', (e) => {
+                triangleBudget = parseInt(e.target.value);
+                document.getElementById('budgetVal').textContent = (triangleBudget / 10000).toFixed(0) + '万';
+            });
+
+            document.getElementById('clusterSlider').addEventListener('input', (e) => {
+                clusterSize = parseInt(e.target.value);
+                document.getElementById('clusterVal').textContent = clusterSize;
+            });
+
+            document.getElementById('errorSlider').addEventListener('input', (e) => {
+                screenError = parseFloat(e.target.value);
+                document.getElementById('errorVal').textContent = screenError.toFixed(1);
+            });
+
+            document.getElementById('maxLodSlider').addEventListener('input', (e) => {
+                maxLodLevels = parseInt(e.target.value);
+                document.getElementById('maxLodVal').textContent = maxLodLevels;
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

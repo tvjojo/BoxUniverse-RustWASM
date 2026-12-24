@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-B3 · Rust WebGL2 · animation blending</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.55 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #events { position: fixed; right: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #ffd479; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; max-width: 260px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="events">events: –</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const eventBox = document.getElementById('events');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+
+// Repository-owned fixture: two 1 s clips (Bend / Sway) that drive the same
+// child joint, so every weighted mix is a real intermediate pose.
+const GLTF = '/examples/rust/assets/RiggedBar.glb';
+const bytes = await (await fetch(GLTF)).arrayBuffer();
+const created = engine.load_gltf(new Uint8Array(bytes));
+
+engine.set_camera(0, 1.0, 4.0, 0, 1.0, 0);
+engine.set_camera_fov(45);
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.6, 0.4, 0);
+engine.set_color('sun', 1, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.9);
+
+engine.create_light('fill', 'point');
+engine.set_position('fill', 3, 2, 4);
+engine.set_color('fill', 0.6, 0.7, 1, 1);
+engine.set_light_intensity('fill', 8);
+engine.set_light_range('fill', 20);
+
+const clips = Array.from({ length: engine.animation_count() }, (_, index) => ({
+  name: engine.animation_name(index),
+  duration: engine.animation_duration(index),
+}));
+const BEND = clips.findIndex((clip) => clip.name === 'Bend');
+const SWAY = clips.findIndex((clip) => clip.name === 'Sway');
+if (BEND < 0 || SWAY < 0) {
+  throw new Error(`RiggedBar must ship Bend and Sway clips, got ${clips.map((c) => c.name)}`);
+}
+
+// Both actions play the same 1 s timeline; only the weights differ. Starting
+// from [1, 0] keeps the initial silhouette exactly at the authored Bend pose.
+engine.play_animation(BEND);
+engine.play_animation(SWAY);
+engine.set_animation_weight(SWAY, 0.0);
+
+// Crossfade markers. They are ordinary clip events; the demo drains them once
+// per frame and the e2e test reads the accumulated list.
+for (const clip of [BEND, SWAY]) {
+  engine.add_animation_event(clip, 0.2, `${clips[clip].name.toLowerCase()}-start`);
+  engine.add_animation_event(clip, 0.6, `${clips[clip].name.toLowerCase()}-peak`);
+}
+
+const seen = [];
+function drainEvents() {
+  for (const event of JSON.parse(engine.drain_animation_events())) {
+    seen.push(event);
+    if (seen.length > 64) seen.shift();
+  }
+}
+
+function weights() {
+  return [engine.animation_weight(BEND), engine.animation_weight(SWAY)];
+}
+
+/** Start both clips, pause them, and park on the same local time. */
+function restAt(time) {
+  engine.play_animation(BEND);
+  engine.play_animation(SWAY);
+  engine.pause_animation(BEND, true);
+  engine.pause_animation(SWAY, true);
+  engine.set_animation_time(BEND, time);
+  engine.set_animation_time(SWAY, time);
+}
+
+// Auto crossfade every 2.6 s so the demo is alive without interaction.
+let current = BEND;
+let lastSwitch = performance.now();
+function autoCrossfade(now) {
+  if (now - lastSwitch < 2600) return;
+  const next = current === BEND ? SWAY : BEND;
+  engine.cross_fade_animation(current, next, 1.0);
+  current = next;
+  lastSwitch = now;
+}
+
+// --- HUD + test handles --------------------------------------------------
+let frozen = false;
+let frames = 0;
+let last = performance.now();
+
+function format() {
+  const [bend, sway] = weights();
+  const lastEvent = seen.at(-1);
+  return [
+    `P2-B3 · blended actions + events`,
+    `clips=${clips.length} skins=${engine.skin_count()} ${frames} fps`,
+    `Bend w=${bend.toFixed(2)} t=${engine.animation_time(BEND).toFixed(2)}s`,
+    `Sway w=${sway.toFixed(2)} t=${engine.animation_time(SWAY).toFixed(2)}s`,
+    `sum=${(bend + sway).toFixed(3)}`,
+    lastEvent ? `event "${lastEvent.name}" @ ${lastEvent.time}s` : 'events: –',
+  ].join('\n');
+}
+
+function frame(now) {
+  if (frozen) return;
+  drainEvents();
+  autoCrossfade(now);
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 300) {
+    const fps = (frames * 1000) / (now - last);
+    hud.textContent = format().replace(`${frames} fps`, `${fps.toFixed(0)} fps`);
+    eventBox.textContent = seen.length
+      ? seen.slice(-6).map((event) => `${event.name} @ ${event.time.toFixed(2)}s`).join('\n')
+      : 'events: –';
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function restartLoop() {
+  frozen = false;
+  lastSwitch = performance.now();
+  requestAnimationFrame(frame);
+}
+
+window.__boxengine = engine;
+window.__blend = {
+  bend: BEND,
+  sway: SWAY,
+  clips,
+  created,
+  freeze() {
+    frozen = true;
+  },
+  resume: restartLoop,
+  weights,
+  events: seen,
+  drain: () => {
+    drainEvents();
+    return seen.slice();
+  },
+  /** Deterministic pose: both clips paused, same local time, given weights. */
+  pose(bendWeight, swayWeight, time = 0.5) {
+    frozen = true;
+    restAt(time);
+    engine.set_animation_weight(BEND, bendWeight);
+    engine.set_animation_weight(SWAY, swayWeight);
+    engine.render(performance.now());
+    return {
+      weights: weights(),
+      bendTime: engine.animation_time(BEND),
+      swayTime: engine.animation_time(SWAY),
+      bendActions: engine.animation_action_count(BEND),
+      swayActions: engine.animation_action_count(SWAY),
+    };
+  },
+  /**
+   * Start from pure Bend, crossfade to Sway over `duration`, and step the
+   * mixer in fixed 250 ms ticks. Returns the weight after every tick.
+   */
+  crossfade(duration = 1.0) {
+    frozen = true;
+    restAt(0.5);
+    // Let both actions advance so clip markers fire during the ramp.
+    engine.pause_animation(BEND, false);
+    engine.pause_animation(SWAY, false);
+    engine.set_animation_weight(BEND, 1.0);
+    engine.set_animation_weight(SWAY, 0.0);
+    const started = engine.cross_fade_animation(BEND, SWAY, duration);
+    const samples = [weights()];
+    const base = performance.now();
+    for (let step = 1; step <= 4; step += 1) {
+      // render() derives dt from the timestamp delta; update_animation clamps
+      // it to 250 ms, so these ticks advance the fade by exactly 0.25 s.
+      engine.render(base + step * 250);
+      samples.push(weights());
+    }
+    drainEvents();
+    return {
+      started,
+      samples,
+      bendActions: engine.animation_action_count(BEND),
+      swayActions: engine.animation_action_count(SWAY),
+      events: seen.map((event) => event.name),
+    };
+  },
+};
+</script>
+</body>
+</html>

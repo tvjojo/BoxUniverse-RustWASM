@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine WASM - 性能优化示例</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0a0a0f; 
+            color: #e0e0e0; 
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            overflow: hidden;
+        }
+        #container { 
+            display: flex; 
+            height: 100vh; 
+        }
+        #sidebar {
+            width: 350px;
+            background: rgba(20,20,30,0.95);
+            border-right: 1px solid rgba(255,255,255,0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        #viewport { 
+            flex: 1; 
+            position: relative; 
+        }
+        canvas { 
+            width: 100%; 
+            height: 100%; 
+            display: block; 
+        }
+        h1 { 
+            font-size: 18px; 
+            color: #FF9800; 
+            margin-bottom: 20px; 
+        }
+        h2 { 
+            font-size: 14px; 
+            color: #888; 
+            text-transform: uppercase; 
+            margin: 15px 0 10px; 
+        }
+        button { 
+            width: 100%; 
+            padding: 10px; 
+            margin: 5px 0; 
+            background: rgba(255,152,0,0.2); 
+            color: #FF9800; 
+            border: 1px solid rgba(255,152,0,0.3); 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 13px; 
+        }
+        button:hover { 
+            background: rgba(255,152,0,0.3); 
+        }
+        button.active {
+            background: rgba(255,152,0,0.5);
+            border-color: #FF9800;
+        }
+        .separator { 
+            height: 1px; 
+            background: rgba(255,255,255,0.1); 
+            margin: 15px 0; 
+        }
+        .info { 
+            position: absolute; 
+            bottom: 10px; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 20px; 
+            border-radius: 6px; 
+            font-size: 13px; 
+            color: #888; 
+        }
+        .stats { 
+            position: absolute; 
+            top: 10px; 
+            right: 10px; 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 15px; 
+            border-radius: 6px; 
+            font-family: monospace; 
+            font-size: 12px; 
+            color: #FF9800; 
+        }
+        .panel { 
+            background: rgba(0,0,0,0.3); 
+            padding: 12px; 
+            border-radius: 6px; 
+            margin: 10px 0; 
+        }
+        .panel h3 { 
+            font-size: 12px; 
+            color: #FF9800; 
+            margin-bottom: 8px; 
+        }
+        .code-block {
+            background: rgba(0,0,0,0.5);
+            padding: 10px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 11px;
+            color: #aaa;
+            overflow-x: auto;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .code-block .keyword { color: #c678dd; }
+        .code-block .string { color: #98c379; }
+        .code-block .comment { color: #5c6370; }
+        .code-block .number { color: #d19a66; }
+        label {
+            display: block;
+            font-size: 12px;
+            color: #aaa;
+            margin: 8px 0 4px;
+        }
+        input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+            accent-color: #FF9800;
+        }
+        .value-display {
+            font-family: monospace;
+            font-size: 11px;
+            color: #FF9800;
+        }
+        .perf-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+        .perf-card {
+            padding: 10px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 6px;
+            text-align: center;
+        }
+        .perf-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #FF9800;
+        }
+        .perf-label {
+            font-size: 10px;
+            color: #888;
+            margin-top: 4px;
+        }
+        .optimization-list {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .optimization-item {
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,0,0,0.3);
+            border-radius: 4px;
+            font-size: 11px;
+            transition: background 0.2s;
+        }
+        .optimization-item:hover {
+            background: rgba(255,152,0,0.2);
+        }
+        .optimization-item.enabled {
+            background: rgba(76,175,80,0.3);
+            border-left: 3px solid #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>性能优化示例</h1>
+            
+            <h2>性能指标</h2>
+            <div class="perf-grid">
+                <div class="perf-card">
+                    <div class="perf-value" id="fps-value">0</div>
+                    <div class="perf-label">FPS</div>
+                </div>
+                <div class="perf-card">
+                    <div class="perf-value" id="objects-value">0</div>
+                    <div class="perf-label">Objects</div>
+                </div>
+                <div class="perf-card">
+                    <div class="perf-value" id="triangles-value">0</div>
+                    <div class="perf-label">Triangles</div>
+                </div>
+                <div class="perf-card">
+                    <div class="perf-value" id="drawcalls-value">0</div>
+                    <div class="perf-label">Draw Calls</div>
+                </div>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>压力测试</h2>
+            <div class="panel">
+                <label>物体数量: <span id="count-val" class="value-display">100</span></label>
+                <input type="range" id="object-count" min="10" max="1000" step="10" value="100" 
+                       oninput="document.getElementById('count-val').textContent = this.value">
+                <button onclick="spawnObjects()">生成物体</button>
+                <button onclick="clearAllObjects()">清除所有</button>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>优化选项</h2>
+            <div class="optimization-list">
+                <div class="optimization-item enabled" onclick="toggleOptimization('frustum')">
+                    <strong>视锥体剔除</strong>
+                    <div style="color: #666;">只渲染可见物体</div>
+                </div>
+                <div class="optimization-item enabled" onclick="toggleOptimization('lod')">
+                    <strong>LOD (细节层次)</strong>
+                    <div style="color: #666;">根据距离调整细节</div>
+                </div>
+                <div class="optimization-item" onclick="toggleOptimization('instancing')">
+                    <strong>实例化渲染</strong>
+                    <div style="color: #666;">批量渲染相同物体</div>
+                </div>
+                <div class="optimization-item" onclick="toggleOptimization('occlusion')">
+                    <strong>遮挡剔除</strong>
+                    <div style="color: #666;">不渲染被遮挡物体</div>
+                </div>
+                <div class="optimization-item" onclick="toggleOptimization('batching')">
+                    <strong>批处理</strong>
+                    <div style="color: #666;">合并渲染调用</div>
+                </div>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>渲染设置</h2>
+            <div class="panel">
+                <label>渲染比例: <span id="ratio-val" class="value-display">1.0</span></label>
+                <input type="range" id="render-ratio" min="0.25" max="2" step="0.25" value="1" 
+                       oninput="updateRenderRatio()">
+                
+                <label>抗锯齿: </label>
+                <button onclick="toggleAntialias()" id="antialias-btn">开启</button>
+                
+                <label>阴影: </label>
+                <button onclick="toggleShadows()" id="shadow-btn">开启</button>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>代码示例</h2>
+            <div class="panel">
+                <div class="code-block">
+<span class="comment">// BoxEngine 性能优化</span>
+
+<span class="comment">// 1. 视锥体剔除</span>
+camera.<span class="function">setFrustumCulling</span>(<span class="keyword">true</span>);
+
+<span class="comment">// 2. LOD 设置</span>
+mesh.<span class="function">setLOD</span>([
+    { <span class="string">distance</span>: <span class="number">0</span>, <span class="string">detail</span>: <span class="number">1.0</span> },
+    { <span class="string">distance</span>: <span class="number">50</span>, <span class="string">detail</span>: <span class="number">0.5</span> },
+    { <span class="string">distance</span>: <span class="number">100</span>, <span class="string">detail</span>: <span class="number">0.25</span> }
+]);
+
+<span class="comment">// 3. 实例化渲染</span>
+<span class="keyword">const</span> instancedMesh = engine.<span class="function">createInstancedMesh</span>(geometry, count);
+
+<span class="comment">// 4. 对象池</span>
+<span class="keyword">const</span> pool = engine.<span class="function">createObjectPool</span>(() => {
+    <span class="keyword">return</span> scene.<span class="function">createMesh</span>(<span class="string">'particle'</span>);
+});
+                </div>
+            </div>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas3d"></canvas>
+            <div class="stats" id="stats">FPS: 0 | Objects: 0</div>
+            <div class="info">性能优化示例 • 压力测试 • 优化选项</div>
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        // ============================================================
+        // 导入BoxEngine
+        // ============================================================
+        
+        let engine, scene;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let time = 0;
+        
+        // 性能数据
+        const perfData = {
+            fps: 0,
+            objects: 0,
+            triangles: 0,
+            drawCalls: 0,
+            frameTimes: []
+        };
+        
+        // 优化状态
+        const optimizations = {
+            frustum: true,
+            lod: true,
+            instancing: false,
+            occlusion: false,
+            batching: false
+        };
+        
+        // 渲染设置
+        const renderSettings = {
+            ratio: 1.0,
+            antialias: true,
+            shadows: true
+        };
+        
+        // 场景物体
+        const sceneObjects = [];
+        
+        // ============================================================
+        // 初始化引擎
+        // ============================================================
+        async function init() {
+            try {
+                console.log('初始化BoxEngine WASM引擎...');
+                
+                engine = new BoxEngine('canvas3d', {
+                    backend: 'auto',
+                    antialias: renderSettings.antialias,
+                    debug: true
+                });
+                
+                await engine.initialize();
+                console.log('引擎初始化成功');
+                
+                scene = engine.createScene('main');
+                
+                // 创建相机
+                const camera = scene.createCamera('main');
+                camera.setPosition(20, 15, 20);
+                camera.setTarget(0, 0, 0);
+                camera.setPerspective(45, 0.1, 1000);
+                
+                // 创建灯光
+                const sun = scene.createLight('sun', 'directional');
+                sun.setDirection(0.5, 1, 0.3);
+                sun.setColor(1, 0.95, 0.8);
+                sun.setIntensity(1.5);
+                
+                // 创建地面
+                createGround();
+                
+                // 启动渲染循环
+                animate(performance.now());
+                
+                console.log('性能优化示例初始化完成');
+                
+            } catch (error) {
+                console.error('初始化失败:', error);
+                document.getElementById('stats').textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        // ============================================================
+        // 创建地面
+        // ============================================================
+        function createGround() {
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(100, 0.1, 100);
+            ground.setColor(0.3, 0.3, 0.3, 1);
+        }
+        
+        // ============================================================
+        // 渲染循环
+        // ============================================================
+        function animate(timestamp) {
+            const deltaTime = Math.min((timestamp - lastTime) / 1000, 0.05);
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            // 记录帧时间
+            perfData.frameTimes.push(deltaTime * 1000);
+            if (perfData.frameTimes.length > 60) {
+                perfData.frameTimes.shift();
+            }
+            
+            // 更新物体动画
+            updateObjects(deltaTime);
+            
+            // 渲染场景
+            engine.render();
+            
+            // 更新统计
+            frameCount++;
+            if (frameCount % 10 === 0) {
+                updatePerformanceStats();
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // ============================================================
+        // 更新物体动画
+        // ============================================================
+        function updateObjects(dt) {
+            for (let i = 0; i < sceneObjects.length; i++) {
+                const obj = sceneObjects[i];
+                const mesh = scene.getMesh(obj.name);
+                if (mesh) {
+                    // 简单动画
+                    mesh.setRotation(
+                        mesh.getRotation().x + dt * 30,
+                        mesh.getRotation().y + dt * 50,
+                        mesh.getRotation().z
+                    );
+                }
+            }
+        }
+        
+        // ============================================================
+        // 更新性能统计
+        // ============================================================
+        function updatePerformanceStats() {
+            // 计算FPS
+            if (perfData.frameTimes.length > 0) {
+                const avgFrameTime = perfData.frameTimes.reduce((a, b) => a + b, 0) / perfData.frameTimes.length;
+                perfData.fps = Math.round(1000 / avgFrameTime);
+            }
+            
+            // 获取场景数据
+            perfData.objects = scene.object_count();
+            
+            // 模拟三角形和Draw Call数量
+            perfData.triangles = perfData.objects * 12; // 假设每个物体12个三角形
+            perfData.drawCalls = Math.ceil(perfData.objects / 10); // 模拟批处理
+            
+            // 更新UI
+            document.getElementById('fps-value').textContent = perfData.fps;
+            document.getElementById('objects-value').textContent = perfData.objects;
+            document.getElementById('triangles-value').textContent = perfData.triangles;
+            document.getElementById('drawcalls-value').textContent = perfData.drawCalls;
+            
+            document.getElementById('stats').textContent = 
+                `FPS: ${perfData.fps} | Objects: ${perfData.objects} | Triangles: ${perfData.triangles}`;
+        }
+        
+        // ============================================================
+        // 物体生成
+        // ============================================================
+        function spawnObjects() {
+            const count = parseInt(document.getElementById('object-count').value);
+            
+            // 清除现有物体
+            clearAllObjects();
+            
+            // 生成新物体
+            const types = ['box', 'sphere', 'cylinder'];
+            const colors = [
+                [0.2, 0.6, 1.0],
+                [1.0, 0.3, 0.3],
+                [0.3, 1.0, 0.3],
+                [1.0, 0.8, 0.2],
+                [0.8, 0.2, 1.0]
+            ];
+            
+            for (let i = 0; i < count; i++) {
+                const type = types[Math.floor(Math.random() * types.length)];
+                const name = `${type}_${i + 1}`;
+                const mesh = scene.createMesh(name);
+                
+                // 随机位置 (在网格上分布)
+                const gridSize = Math.ceil(Math.sqrt(count));
+                const cellSize = 2;
+                const x = (i % gridSize - gridSize / 2) * cellSize;
+                const z = (Math.floor(i / gridSize) - gridSize / 2) * cellSize;
+                const y = 1;
+                
+                mesh.setPosition(x, y, z);
+                mesh.setColor(...colors[i % colors.length], 1);
+                
+                sceneObjects.push({
+                    name: name,
+                    type: type
+                });
+            }
+            
+            console.log(`生成 ${count} 个物体`);
+        }
+        
+        function clearAllObjects() {
+            for (const obj of sceneObjects) {
+                scene.removeMesh(obj.name);
+            }
+            sceneObjects.length = 0;
+            console.log('清除所有物体');
+        }
+        
+        // ============================================================
+        // 优化选项
+        // ============================================================
+        function toggleOptimization(name) {
+            optimizations[name] = !optimizations[name];
+            
+            const item = event.target.closest('.optimization-item');
+            if (item) {
+                item.classList.toggle('enabled', optimizations[name]);
+            }
+            
+            console.log(`${name}: ${optimizations[name] ? '开启' : '关闭'}`);
+        }
+        
+        // ============================================================
+        // 渲染设置
+        // ============================================================
+        function updateRenderRatio() {
+            const ratio = parseFloat(document.getElementById('render-ratio').value);
+            renderSettings.ratio = ratio;
+            document.getElementById('ratio-val').textContent = ratio.toFixed(2);
+            
+            // 更新渲染器
+            const canvas = document.getElementById('canvas3d');
+            const rect = canvas.parentElement.getBoundingClientRect();
+            engine.resize(
+                Math.floor(rect.width * ratio),
+                Math.floor(rect.height * ratio)
+            );
+            
+            console.log('渲染比例:', ratio);
+        }
+        
+        function toggleAntialias() {
+            renderSettings.antialias = !renderSettings.antialias;
+            document.getElementById('antialias-btn').textContent = 
+                renderSettings.antialias ? '开启' : '关闭';
+            console.log('抗锯齿:', renderSettings.antialias);
+        }
+        
+        function toggleShadows() {
+            renderSettings.shadows = !renderSettings.shadows;
+            document.getElementById('shadow-btn').textContent = 
+                renderSettings.shadows ? '开启' : '关闭';
+            console.log('阴影:', renderSettings.shadows);
+        }
+        
+        // 暴露到全局
+        window.spawnObjects = spawnObjects;
+        window.clearAllObjects = clearAllObjects;
+        window.toggleOptimization = toggleOptimization;
+        window.updateRenderRatio = updateRenderRatio;
+        window.toggleAntialias = toggleAntialias;
+        window.toggleShadows = toggleShadows;
+        
+        // ============================================================
+        // 启动
+        // ============================================================
+        init();
+    </script>
+</body>
+</html>

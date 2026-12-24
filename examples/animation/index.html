@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BoxUniverse-RustWASM Animation Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: #0a0a0f;
+            color: #e0e0e0;
+        }
+        
+        #app {
+            display: flex;
+            width: 100%;
+            height: 100%;
+        }
+        
+        #sidebar {
+            width: 280px;
+            background: rgba(20, 20, 30, 0.95);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        
+        #viewport {
+            flex: 1;
+            position: relative;
+        }
+        
+        #canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        h1 {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: #4CAF50;
+        }
+        
+        h2 {
+            font-size: 14px;
+            font-weight: 500;
+            margin: 15px 0 10px;
+            color: #888;
+            text-transform: uppercase;
+        }
+        
+        button {
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(76, 175, 80, 0.2);
+            color: #4CAF50;
+            border: 1px solid rgba(76, 175, 80, 0.3);
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        
+        button:hover {
+            background: rgba(76, 175, 80, 0.3);
+        }
+        
+        button.active {
+            background: rgba(76, 175, 80, 0.4);
+            border-color: #4CAF50;
+        }
+        
+        .stats {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #4CAF50;
+        }
+        
+        .info {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #888;
+        }
+        
+        .separator {
+            height: 1px;
+            background: rgba(255, 255, 255, 0.1);
+            margin: 15px 0;
+        }
+        
+        label {
+            display: block;
+            font-size: 12px;
+            margin-bottom: 5px;
+            color: #aaa;
+        }
+        
+        input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+            accent-color: #4CAF50;
+        }
+        
+        select {
+            width: 100%;
+            padding: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            color: #e0e0e0;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            font-size: 13px;
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <div style="position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9999;background:rgba(120,70,10,.94);color:#fff;padding:6px 12px;border-radius:6px;font:12px/1.4 system-ui;box-shadow:0 2px 8px rgba(0,0,0,.4)">历史 UI 模拟页（非真实引擎渲染）· 请查看 <a href="../../gallery.html?status=real" style="color:#9fd0ff">已验证真实样例</a></div>
+    <div id="app">
+        <div id="sidebar">
+            <h1>Animation Demo</h1>
+            
+            <h2>Animations</h2>
+            <button id="btn-rotate" class="active">Rotate</button>
+            <button id="btn-bounce">Bounce</button>
+            <button id="btn-scale">Scale</button>
+            <button id="btn-orbit">Orbit</button>
+            <button id="btn-wave">Wave</button>
+            
+            <div class="separator"></div>
+            
+            <h2>Controls</h2>
+            <div class="control-group">
+                <label>Speed</label>
+                <input type="range" id="speed" min="0.1" max="3" step="0.1" value="1">
+            </div>
+            <div class="control-group">
+                <label>Amplitude</label>
+                <input type="range" id="amplitude" min="0.1" max="2" step="0.1" value="1">
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>Easing</h2>
+            <select id="easing-select">
+                <option value="linear">Linear</option>
+                <option value="ease-in">Ease In</option>
+                <option value="ease-out">Ease Out</option>
+                <option value="ease-in-out">Ease In Out</option>
+                <option value="bounce">Bounce</option>
+            </select>
+            
+            <div class="separator"></div>
+            
+            <h2>Actions</h2>
+            <button id="btn-pause">Pause/Resume</button>
+            <button id="btn-reset">Reset</button>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">Animation: Rotate | Time: 0.00s</div>
+            <div class="info">Click animations to switch between different effects</div>
+        </div>
+    </div>
+
+    <script type="module">
+        // Animation Demo Application
+        
+        class Vec3 {
+            constructor(x = 0, y = 0, z = 0) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+            }
+        }
+        
+        class AnimationClip {
+            constructor(name) {
+                this.name = name;
+                this.keyframes = [];
+                this.duration = 1.0;
+            }
+            
+            addKeyframe(time, value) {
+                this.keyframes.push({ time, value });
+                this.keyframes.sort((a, b) => a.time - b.time);
+                if (this.keyframes.length > 0) {
+                    this.duration = this.keyframes[this.keyframes.length - 1].time;
+                }
+            }
+            
+            sample(time) {
+                if (this.keyframes.length === 0) return 0;
+                if (this.keyframes.length === 1) return this.keyframes[0].value;
+                
+                // Find surrounding keyframes
+                let prev = this.keyframes[0];
+                let next = this.keyframes[this.keyframes.length - 1];
+                
+                for (let i = 0; i < this.keyframes.length - 1; i++) {
+                    if (this.keyframes[i].time <= time && this.keyframes[i + 1].time >= time) {
+                        prev = this.keyframes[i];
+                        next = this.keyframes[i + 1];
+                        break;
+                    }
+                }
+                
+                // Linear interpolation
+                const t = (time - prev.time) / (next.time - prev.time);
+                return prev.value + (next.value - prev.value) * t;
+            }
+        }
+        
+        class Animator {
+            constructor() {
+                this.clips = {};
+                this.currentClip = null;
+                this.time = 0;
+                this.speed = 1;
+                this.looped = true;
+                this.paused = false;
+            }
+            
+            addClip(clip) {
+                this.clips[clip.name] = clip;
+            }
+            
+            play(name) {
+                if (this.clips[name]) {
+                    this.currentClip = this.clips[name];
+                    this.time = 0;
+                }
+            }
+            
+            update(dt) {
+                if (this.paused || !this.currentClip) return;
+                
+                this.time += dt * this.speed;
+                
+                if (this.looped) {
+                    this.time %= this.currentClip.duration;
+                } else if (this.time >= this.currentClip.duration) {
+                    this.time = this.currentClip.duration;
+                }
+            }
+            
+            getValue() {
+                if (!this.currentClip) return 0;
+                return this.currentClip.sample(this.time);
+            }
+        }
+        
+        // Application state
+        const state = {
+            animator: new Animator(),
+            currentAnimation: 'rotate',
+            speed: 1,
+            amplitude: 1,
+            easing: 'linear',
+            paused: false,
+            time: 0,
+            fps: 0,
+            frameCount: 0,
+            lastTime: performance.now(),
+        };
+        
+        // Initialize animations
+        function initAnimations() {
+            // Rotate animation
+            const rotateClip = new AnimationClip('rotate');
+            rotateClip.addKeyframe(0, 0);
+            rotateClip.addKeyframe(1, 360);
+            state.animator.addClip(rotateClip);
+            
+            // Bounce animation
+            const bounceClip = new AnimationClip('bounce');
+            bounceClip.addKeyframe(0, 0);
+            bounceClip.addKeyframe(0.5, 1);
+            bounceClip.addKeyframe(1, 0);
+            state.animator.addClip(bounceClip);
+            
+            // Scale animation
+            const scaleClip = new AnimationClip('scale');
+            scaleClip.addKeyframe(0, 1);
+            scaleClip.addKeyframe(0.5, 1.5);
+            scaleClip.addKeyframe(1, 1);
+            state.animator.addClip(scaleClip);
+            
+            // Orbit animation
+            const orbitClip = new AnimationClip('orbit');
+            orbitClip.addKeyframe(0, 0);
+            orbitClip.addKeyframe(1, 360);
+            state.animator.addClip(orbitClip);
+            
+            // Wave animation
+            const waveClip = new AnimationClip('wave');
+            waveClip.addKeyframe(0, 0);
+            waveClip.addKeyframe(0.25, 1);
+            waveClip.addKeyframe(0.5, 0);
+            waveClip.addKeyframe(0.75, -1);
+            waveClip.addKeyframe(1, 0);
+            state.animator.addClip(waveClip);
+            
+            // Start with rotate
+            state.animator.play('rotate');
+        }
+        
+        // Apply easing function
+        function applyEasing(t) {
+            switch (state.easing) {
+                case 'ease-in':
+                    return t * t;
+                case 'ease-out':
+                    return t * (2 - t);
+                case 'ease-in-out':
+                    return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+                case 'bounce':
+                    if (t < 1 / 2.75) {
+                        return 7.5625 * t * t;
+                    } else if (t < 2 / 2.75) {
+                        t -= 1.5 / 2.75;
+                        return 7.5625 * t * t + 0.75;
+                    } else if (t < 2.5 / 2.75) {
+                        t -= 2.25 / 2.75;
+                        return 7.5625 * t * t + 0.9375;
+                    } else {
+                        t -= 2.625 / 2.75;
+                        return 7.5625 * t * t + 0.984375;
+                    }
+                default:
+                    return t;
+            }
+        }
+        
+        // Update stats
+        function updateStats() {
+            const stats = document.getElementById('stats');
+            const status = state.paused ? 'Paused' : state.currentAnimation;
+            stats.textContent = `Animation: ${status} | Time: ${state.time.toFixed(2)}s`;
+        }
+        
+        // Render loop
+        function render() {
+            // Update FPS
+            state.frameCount++;
+            const currentTime = performance.now();
+            if (currentTime - state.lastTime >= 1000) {
+                state.fps = state.frameCount;
+                state.frameCount = 0;
+                state.lastTime = currentTime;
+            }
+            
+            // Update animation
+            state.animator.update(1 / 60);
+            state.time += 1 / 60;
+            
+            // Get animation value with easing
+            let value = state.animator.getValue();
+            value = applyEasing(value % 1) * state.amplitude;
+            
+            // In a real app, this would update 3D objects
+            // For demo, we just update the stats
+            updateStats();
+            
+            requestAnimationFrame(render);
+        }
+        
+        // Setup UI
+        function setupUI() {
+            // Animation buttons
+            const animButtons = ['rotate', 'bounce', 'scale', 'orbit', 'wave'];
+            animButtons.forEach(anim => {
+                document.getElementById(`btn-${anim}`).addEventListener('click', () => {
+                    state.currentAnimation = anim;
+                    state.animator.play(anim);
+                    
+                    // Update button states
+                    animButtons.forEach(a => {
+                        document.getElementById(`btn-${a}`).classList.remove('active');
+                    });
+                    document.getElementById(`btn-${anim}`).classList.add('active');
+                });
+            });
+            
+            // Controls
+            document.getElementById('speed').addEventListener('input', (e) => {
+                state.speed = parseFloat(e.target.value);
+                state.animator.speed = state.speed;
+            });
+            
+            document.getElementById('amplitude').addEventListener('input', (e) => {
+                state.amplitude = parseFloat(e.target.value);
+            });
+            
+            document.getElementById('easing-select').addEventListener('change', (e) => {
+                state.easing = e.target.value;
+            });
+            
+            // Actions
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                state.paused = !state.paused;
+                state.animator.paused = state.paused;
+            });
+            
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                state.time = 0;
+                state.animator.time = 0;
+            });
+        }
+        
+        // Initialize and start
+        initAnimations();
+        setupUI();
+        render();
+        
+        console.log('Animation Demo initialized');
+    </script>
+</body>
+</html>

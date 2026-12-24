@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 3D教育模型</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #44aaff;
+        }
+        #lessonPanel {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 20px;
+            border-radius: 12px;
+            width: 300px;
+            pointer-events: auto;
+        }
+        #lessonPanel h3 { color: #44aaff; margin-bottom: 15px; }
+        .lesson-step {
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(255,255,255,0.05);
+            border-radius: 8px;
+            border-left: 3px solid #444;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .lesson-step:hover { background: rgba(255,255,255,0.1); }
+        .lesson-step.active { border-left-color: #44aaff; background: rgba(68,170,255,0.2); }
+        .lesson-step.completed { border-left-color: #00ff88; }
+        .step-title { font-size: 13px; font-weight: bold; }
+        .step-desc { font-size: 11px; color: #888; margin-top: 3px; }
+        #infoPanel {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 20px;
+            border-radius: 12px;
+            width: 280px;
+        }
+        #infoPanel h3 { color: #ffcc00; margin-bottom: 10px; }
+        #infoPanel p { font-size: 13px; color: #aaa; line-height: 1.6; }
+        #progressBar {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 300px;
+            height: 8px;
+            background: #333;
+            border-radius: 4px;
+        }
+        #progressFill {
+            height: 100%;
+            background: linear-gradient(90deg, #44aaff, #00ff88);
+            width: 0%;
+            transition: width 0.3s;
+            border-radius: 4px;
+        }
+        #controls {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">📚 3D人体骨骼学习</div>
+            <div id="lessonPanel">
+                <h3>课程目录</h3>
+                <div class="lesson-step active" onclick="selectStep(0)">
+                    <div class="step-title">1. 颅骨</div>
+                    <div class="step-desc">头部骨骼结构</div>
+                </div>
+                <div class="lesson-step" onclick="selectStep(1)">
+                    <div class="step-title">2. 脊柱</div>
+                    <div class="step-desc">颈椎、胸椎、腰椎</div>
+                </div>
+                <div class="lesson-step" onclick="selectStep(2)">
+                    <div class="step-title">3. 胸廓</div>
+                    <div class="step-desc">肋骨与胸骨</div>
+                </div>
+                <div class="lesson-step" onclick="selectStep(3)">
+                    <div class="step-title">4. 上肢</div>
+                    <div class="step-desc">肩胛骨、肱骨、尺桡骨</div>
+                </div>
+                <div class="lesson-step" onclick="selectStep(4)">
+                    <div class="step-title">5. 下肢</div>
+                    <div class="step-desc">骨盆、股骨、胫腓骨</div>
+                </div>
+            </div>
+            <div id="infoPanel">
+                <h3 id="partTitle">颅骨</h3>
+                <p id="partDesc">颅骨由23块骨头组成，保护大脑并支撑面部结构。包括脑颅骨8块和面颅骨15块。</p>
+            </div>
+            <div id="progressBar"><div id="progressFill"></div></div>
+            <div id="controls">点击左侧课程查看不同部位 | 拖拽旋转模型</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const LESSONS = [
+            {
+                title: '颅骨',
+                desc: '颅骨由23块骨头组成，保护大脑并支撑面部结构。包括脑颅骨8块（额骨、顶骨、颞骨、枕骨等）和面颅骨15块（上颌骨、下颌骨、鼻骨等）。',
+                parts: [
+                    { pos: [0, 4, 0], scale: [1.2, 1.4, 1.3], color: [0.9, 0.85, 0.8] }
+                ]
+            },
+            {
+                title: '脊柱',
+                desc: '脊柱由33块椎骨组成，分为颈椎(7)、胸椎(12)、腰椎(5)、骶椎(5)和尾椎(4)。脊柱支撑身体并保护脊髓。',
+                parts: [
+                    { pos: [0, 2.5, 0], scale: [0.3, 2, 0.3], color: [0.85, 0.8, 0.75] }
+                ]
+            },
+            {
+                title: '胸廓',
+                desc: '胸廓由12对肋骨、胸骨和12块胸椎组成，保护心脏和肺部等重要器官。',
+                parts: [
+                    { pos: [0, 2.5, -0.2], scale: [1.5, 1.5, 0.8], color: [0.88, 0.83, 0.78] }
+                ]
+            },
+            {
+                title: '上肢',
+                desc: '上肢骨骼包括肩胛骨、锁骨、肱骨、尺骨、桡骨以及手部的27块骨头。',
+                parts: [
+                    { pos: [-1.2, 2.5, 0], scale: [0.3, 1.8, 0.3], color: [0.82, 0.77, 0.72] },
+                    { pos: [1.2, 2.5, 0], scale: [0.3, 1.8, 0.3], color: [0.82, 0.77, 0.72] }
+                ]
+            },
+            {
+                title: '下肢',
+                desc: '下肢骨骼包括骨盆、股骨、髌骨、胫骨、腓骨以及足部的26块骨头。',
+                parts: [
+                    { pos: [-0.4, 0.8, 0], scale: [0.35, 2, 0.35], color: [0.8, 0.75, 0.7] },
+                    { pos: [0.4, 0.8, 0], scale: [0.35, 2, 0.35], color: [0.8, 0.75, 0.7] }
+                ]
+            }
+        ];
+
+        let currentStep = 0;
+        let boneParts = [];
+        let engine, scene;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(5, 4, 8);
+            cam.lookAt(0, 2, 0);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -2, -1);
+            scene.createLight('fill', 'point').setPosition(3, 3, 3);
+
+            loadLesson(0);
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function loadLesson(index) {
+            currentStep = index;
+            const lesson = LESSONS[index];
+
+            // Clear old parts
+            boneParts.forEach(p => p.setScale(0, 0, 0));
+            boneParts = [];
+
+            // Create new parts
+            lesson.parts.forEach((part, i) => {
+                const mesh = scene.createMesh('bone_' + index + '_' + i);
+                mesh.setPosition(...part.pos);
+                mesh.setScale(...part.scale);
+                const mat = new BoxEngine.Material('boneMat_' + index + '_' + i);
+                mat.setColor(new BoxEngine.Color(...part.color));
+                mesh.setMaterial(mat);
+                boneParts.push(mesh);
+            });
+
+            // Update UI
+            document.getElementById('partTitle').textContent = lesson.title;
+            document.getElementById('partDesc').textContent = lesson.desc;
+
+            document.querySelectorAll('.lesson-step').forEach((step, i) => {
+                step.classList.toggle('active', i === index);
+                if (i < index) step.classList.add('completed');
+            });
+
+            // Progress
+            document.getElementById('progressFill').style.width = ((index + 1) / LESSONS.length * 100) + '%';
+        }
+
+        function selectStep(index) {
+            loadLesson(index);
+        }
+
+        function setupInput() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    boneParts.forEach(p => {
+                        p.setRotation(0, p.getRotation().y + (e.clientX - lastX) * 0.01, 0);
+                    });
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+        }
+
+        function update(time) {
+            // Gentle rotation
+            boneParts.forEach((p, i) => {
+                p.setRotation(0, Math.sin(time * 0.001 + i) * 0.1, 0);
+            });
+
+            // Camera orbit
+            const cam = scene.getActiveCamera();
+            if (cam) {
+                const angle = time * 0.0003;
+                cam.setPosition(Math.sin(angle) * 8, 4, Math.cos(angle) * 8);
+                cam.lookAt(0, 2, 0);
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>

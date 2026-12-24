@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Orbit</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>orbit · lambert · group rotation</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Group,
+  Mesh,
+  MeshLambertMaterial,
+  OrbitControls,
+  PerspectiveCamera,
+  Scene,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat, createHud } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const scene = new Scene();
+scene.background = new Color(0x070b12);
+
+const camera = new PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(6.5, 4.5, 9);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.2, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 3;
+controls.maxDistance = 30;
+controls.maxPolarAngle = Math.PI * 0.49;
+
+scene.add(new AmbientLight(0x93a7c8, 0.5));
+
+const sun = new DirectionalLight(0xfff1d6, 2.4);
+sun.position.set(5, 9, 4);
+sun.target.position.set(0, 1, 0);
+scene.add(sun);
+
+const rig = new Group();
+rig.name = 'rig';
+scene.add(rig);
+
+const palette = [0xff6b6b, 0xffd93d, 0x6bcb77, 0x4d96ff, 0xb983ff, 0xff922b];
+palette.forEach((hex, i) => {
+  const angle = (i / palette.length) * Math.PI * 2;
+  const cube = new Mesh('box', new MeshLambertMaterial({ color: hex }));
+  cube.name = `cube_${i}`;
+  cube.position.set(Math.cos(angle) * 2.5, 0.85 + (i % 2) * 0.9, Math.sin(angle) * 2.5);
+  cube.scale.set(0.95, 0.95, 0.95);
+  cube.rotation.set(0.15 * i, -angle, 0);
+  rig.add(cube);
+});
+
+const floor = new Mesh('plane', new MeshLambertMaterial({ color: 0x2a3442 }));
+floor.name = 'floor';
+floor.position.y = -0.02;
+floor.scale.set(40, 1, 40);
+scene.add(floor);
+
+bindResize(renderer, camera);
+const updateHud = createHud(document.getElementById('hud'), 'compat orbit');
+
+const start = performance.now();
+renderer.setAnimationLoop((time) => {
+  const t = (time - start) / 1000;
+  rig.rotation.y = t * 0.35;
+  rig.position.y = Math.sin(t * 0.9) * 0.12;
+  controls.update();
+  renderer.render(scene, camera);
+  updateHud();
+});
+
+// Handles for the Playwright acceptance test; rendering still belongs to Rust.
+window.__compat = { renderer, scene, camera, controls, rig };
+</script>
+</body>
+</html>

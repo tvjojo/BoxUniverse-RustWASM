@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BoxUniverse-RustWASM 基础示例</title>
+    <style>
+        html, body {
+            margin: 0;
+            height: 100%;
+            background: #05060a;
+            overflow: hidden;
+            font-family: system-ui, sans-serif;
+        }
+        #stage {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #hint {
+            position: fixed;
+            left: 12px;
+            bottom: 12px;
+            font: 12px/1.4 system-ui, sans-serif;
+            color: #9fb4d8;
+            opacity: .8;
+            pointer-events: none;
+            user-select: none;
+        }
+        #info {
+            position: fixed;
+            right: 12px;
+            top: 12px;
+            font: 14px/1.4 monospace;
+            color: #4CAF50;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="stage"></canvas>
+    <div id="hint">BoxUniverse-RustWASM · 拖拽旋转视角 · 滚轮缩放 · WASD/方向键</div>
+    <div id="info">Loading...</div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        // 使用编译后的 BoxEngine JS API（真实 WebGL2 渲染，非 TypeScript 源码直引）
+        async function main() {
+            const info = document.getElementById('info');
+            
+            try {
+                // 创建引擎
+                const engine = new BoxEngine('stage');
+                await engine.initialize();
+                
+                // 创建场景
+                const scene = engine.createScene('main');
+                
+                // 创建相机
+                const camera = scene.createCamera('main');
+                camera.setPosition(5, 5, 5);
+                camera.setTarget(0, 0, 0);
+                camera.setPerspective(45, 0.1, 1000);
+                
+                // 创建灯光
+                const light = scene.createLight('sun', 'directional');
+                light.setDirection(0.5, 1, 0.3);
+                light.setColor(1, 0.95, 0.8);
+                light.setIntensity(1.5);
+                
+                // 创建立方体
+                const cube = scene.createMesh('cube');
+                cube.setPosition(0, 1, 0);
+                
+                // 创建地面
+                const ground = scene.createMesh('ground');
+                ground.setPosition(0, -0.5, 0);
+                ground.setScale(10, 0.1, 10);
+                
+                // 渲染循环
+                let frameCount = 0;
+                let lastTime = performance.now();
+                
+                function animate(time) {
+                    const deltaTime = (time - lastTime) / 1000;
+                    lastTime = time;
+                    
+                    // 旋转立方体
+                    cube.setRotation(
+                        cube.getRotation().x + deltaTime * 50,
+                        cube.getRotation().y + deltaTime * 30,
+                        cube.getRotation().z
+                    );
+                    
+                    // 渲染
+                    engine.render();
+                    
+                    // 更新信息
+                    frameCount++;
+                    if (frameCount % 30 === 0) {
+                        const fps = Math.round(1 / deltaTime);
+                        info.textContent = `FPS: ${fps} | Objects: ${scene.object_count()}`;
+                    }
+                    
+                    requestAnimationFrame(animate);
+                }
+                
+                requestAnimationFrame(animate);
+                
+                info.textContent = 'BoxUniverse-RustWASM Ready!';
+                
+            } catch (error) {
+                info.textContent = `Error: ${error.message}`;
+                console.error(error);
+            }
+        }
+
+        main();
+    </script>
+</body>
+</html>

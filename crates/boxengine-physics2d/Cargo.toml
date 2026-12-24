@@ -1,0 +1,13 @@
+[package]
+name = "boxengine-physics2d"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "2D physics engine for BoxEngine (ported from BoxUniverse)"
+
+[dependencies]
+boxengine-ecs = { path = "../boxengine-ecs" }
+glam = { workspace = true }
+serde = { workspace = true }
+thiserror = "1"
+tracing = { workspace = true }

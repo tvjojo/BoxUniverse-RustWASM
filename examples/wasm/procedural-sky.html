@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 程序化天空</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ffd700; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ffd700; float: right; }
+        .sky-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,215,0,0.2);
+            border: 1px solid #ffd700;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .sky-btn:hover { background: rgba(255,215,0,0.4); }
+        .sky-btn.active { background: rgba(255,215,0,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌅 程序化天空</div>
+            
+            <div id="controls">
+                <h3>🎛️ 天空参数</h3>
+                <div class="control-group">
+                    <label>时间 <span class="value" id="timeVal">12:00</span></label>
+                    <input type="range" min="0" max="24" step="0.5" value="12" id="timeSlider">
+                </div>
+                <div class="control-group">
+                    <label>太阳高度 <span class="value" id="sunHeightVal">45</span>°</label>
+                    <input type="range" min="-90" max="90" step="5" value="45" id="sunHeightSlider">
+                </div>
+                <div class="control-group">
+                    <label>云量 <span class="value" id="cloudVal">0.3</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.3" id="cloudSlider">
+                </div>
+                <div class="control-group">
+                    <label>大气密度 <span class="value" id="densityVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="densitySlider">
+                </div>
+                <button class="sky-btn" onclick="setTimeOfDay('dawn')">🌅 黎明</button>
+                <button class="sky-btn active" onclick="setTimeOfDay('noon')">☀️ 正午</button>
+                <button class="sky-btn" onclick="setTimeOfDay('sunset')">🌇 黄昏</button>
+                <button class="sky-btn" onclick="setTimeOfDay('night')">🌙 夜晚</button>
+                <button class="sky-btn" onclick="setTimeOfDay('storm')">⛈️ 暴风雨</button>
+            </div>
+            
+            <div id="info">程序化天空渲染 | 动态大气散射 | 实时云层</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let sunLight;
+        let timeOfDay = 12;
+        let sunHeight = 45;
+        let cloudAmount = 0.3;
+        let atmosphereDensity = 0.5;
+        let skyMesh = null;
+
+        const SKY_PRESETS = {
+            dawn: { time: 6, sunHeight: 10, clouds: 0.2, density: 0.4, skyColor: [0.9, 0.5, 0.3] },
+            noon: { time: 12, sunHeight: 70, clouds: 0.3, density: 0.5, skyColor: [0.4, 0.6, 0.9] },
+            sunset: { time: 18, sunHeight: 5, clouds: 0.4, density: 0.6, skyColor: [0.9, 0.4, 0.2] },
+            night: { time: 0, sunHeight: -30, clouds: 0.2, density: 0.3, skyColor: [0.05, 0.05, 0.15] },
+            storm: { time: 14, sunHeight: 20, clouds: 0.9, density: 0.8, skyColor: [0.3, 0.3, 0.35] }
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: true 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 15);
+            cam.lookAt(0, 10, 0);
+
+            // Sun light
+            sunLight = scene.createLight('sun', 'directional');
+            updateSunPosition();
+            sunLight.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sunLight.setIntensity(1);
+
+            // Ambient light
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.3);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(200, 1, 200);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.4, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Sky sphere
+            skyMesh = scene.createMesh('sky');
+            skyMesh.setPosition(0, 0, 0);
+            skyMesh.setScale(100, 100, 100);
+            const skyMat = new BoxEngine.Material('skyMat');
+            skyMat.setColor(new BoxEngine.Color(0.4, 0.6, 0.9));
+            skyMesh.setMaterial(skyMat);
+
+            // Clouds
+            createClouds();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Update sky color based on time
+                updateSkyColor();
+                
+                // Camera orbit
+                const time = performance.now() * 0.00005;
+                cam.setPosition(Math.sin(time) * 20, 5, Math.cos(time) * 20);
+                cam.lookAt(0, 10, 0);
+            });
+        }
+
+        function createClouds() {
+            for (let i = 0; i < 15; i++) {
+                const cloud = scene.createMesh('cloud_' + i);
+                cloud.setPosition(
+                    (Math.random() - 0.5) * 80,
+                    15 + Math.random() * 10,
+                    (Math.random() - 0.5) * 80
+                );
+                cloud.setScale(
+                    5 + Math.random() * 10,
+                    1 + Math.random() * 2,
+                    3 + Math.random() * 5
+                );
+                const cloudMat = new BoxEngine.Material('cloudMat_' + i);
+                cloudMat.setColor(new BoxEngine.Color(0.9, 0.92, 0.95));
+                cloudMat.setOpacity(cloudAmount * 0.8);
+                cloud.setMaterial(cloudMat);
+            }
+        }
+
+        function updateSunPosition() {
+            if (sunLight) {
+                const heightRad = (sunHeight - 90) * Math.PI / 180;
+                const timeRad = timeOfDay * Math.PI / 12;
+                sunLight.setDirection(
+                    Math.cos(heightRad) * Math.cos(timeRad),
+                    -Math.sin(heightRad),
+                    Math.cos(heightRad) * Math.sin(timeRad)
+                );
+            }
+        }
+
+        function updateSkyColor() {
+            if (!skyMesh) return;
+            
+            const mat = skyMesh.getMaterial();
+            const nightFactor = Math.max(0, -sunHeight / 30);
+            const dayFactor = 1 - nightFactor;
+            
+            const r = dayFactor * 0.4 + nightFactor * 0.05;
+            const g = dayFactor * 0.6 + nightFactor * 0.05;
+            const b = dayFactor * 0.9 + nightFactor * 0.15;
+            
+            mat.setColor(new BoxEngine.Color(r, g, b));
+        }
+
+        function setTimeOfDay(preset) {
+            const p = SKY_PRESETS[preset];
+            if (!p) return;
+
+            timeOfDay = p.time;
+            sunHeight = p.sunHeight;
+            cloudAmount = p.clouds;
+            atmosphereDensity = p.density;
+
+            // Update sliders
+            document.getElementById('timeSlider').value = timeOfDay;
+            document.getElementById('timeVal').textContent = formatTime(timeOfDay);
+            document.getElementById('sunHeightSlider').value = sunHeight;
+            document.getElementById('sunHeightVal').textContent = sunHeight;
+            document.getElementById('cloudSlider').value = cloudAmount;
+            document.getElementById('cloudVal').textContent = cloudAmount.toFixed(2);
+            document.getElementById('densitySlider').value = atmosphereDensity;
+            document.getElementById('densityVal').textContent = atmosphereDensity.toFixed(2);
+
+            updateSunPosition();
+
+            // Update UI
+            document.querySelectorAll('.sky-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function formatTime(hours) {
+            const h = Math.floor(hours);
+            const m = Math.floor((hours - h) * 60);
+            return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 10, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('timeSlider').addEventListener('input', (e) => {
+                timeOfDay = parseFloat(e.target.value);
+                document.getElementById('timeVal').textContent = formatTime(timeOfDay);
+                updateSunPosition();
+            });
+
+            document.getElementById('sunHeightSlider').addEventListener('input', (e) => {
+                sunHeight = parseInt(e.target.value);
+                document.getElementById('sunHeightVal').textContent = sunHeight;
+                updateSunPosition();
+            });
+
+            document.getElementById('cloudSlider').addEventListener('input', (e) => {
+                cloudAmount = parseFloat(e.target.value);
+                document.getElementById('cloudVal').textContent = cloudAmount.toFixed(2);
+            });
+
+            document.getElementById('densitySlider').addEventListener('input', (e) => {
+                atmosphereDensity = parseFloat(e.target.value);
+                document.getElementById('densityVal').textContent = atmosphereDensity.toFixed(2);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

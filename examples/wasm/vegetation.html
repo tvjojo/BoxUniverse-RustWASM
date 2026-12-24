@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 植被系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #87ceeb 0%, #98fb98 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #228b22;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #90ee90; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #90ee90; float: right; }
+        .veg-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(34,139,34,0.2);
+            border: 1px solid #228b22;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .veg-btn:hover { background: rgba(34,139,34,0.4); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #90ee90; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌲 植被系统</div>
+            
+            <div id="controls">
+                <h3>🌳 植被类型</h3>
+                <button class="veg-btn" onclick="addVegetation('tree')">🌲 添加树木</button>
+                <button class="veg-btn" onclick="addVegetation('bush')">灌木丛</button>
+                <button class="veg-btn" onclick="addVegetation('grass')">🌿 草地</button>
+                <button class="veg-btn" onclick="addVegetation('flower')">🌸 花朵</button>
+                
+                <div class="control-group" style="margin-top: 15px;">
+                    <label>密度 <span class="value" id="densityVal">50</span></label>
+                    <input type="range" min="10" max="200" step="10" value="50" id="densitySlider">
+                </div>
+                <div class="control-group">
+                    <label>随机大小 <span class="value" id="randSizeVal">0.3</span></label>
+                    <input type="range" min="0" max="1" step="0.1" value="0.3" id="randSizeSlider">
+                </div>
+                <div class="control-group">
+                    <label>风力强度 <span class="value" id="windVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="windSlider">
+                </div>
+                <button class="veg-btn" onclick="clearVegetation()">清除所有植被</button>
+                <button class="veg-btn" onclick="generateForest()">生成森林</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#90ee90; margin-bottom:8px;">📊 植被统计</h3>
+                <div class="stat-row"><span class="stat-label">树木: </span><span class="stat-value" id="treeCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">灌木: </span><span class="stat-value" id="bushCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">草: </span><span class="stat-value" id="grassCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">花朵: </span><span class="stat-value" id="flowerCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">总计: </span><span class="stat-value" id="totalCount">0</span></div>
+            </div>
+            
+            <div id="info">添加植被 | 调节密度和风力 | 生成森林</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let vegetation = {
+            tree: [],
+            bush: [],
+            grass: [],
+            flower: []
+        };
+        let density = 50;
+        let randomSize = 0.3;
+        let windStrength = 0.5;
+        let time = 0;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(20, 15, 20);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -1, -0.5);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.4));
+            ambient.setIntensity(0.5);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(100, 1, 100);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.2));
+            ground.setMaterial(groundMat);
+
+            // Generate initial forest
+            generateForest();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001;
+                
+                // Animate vegetation (wind)
+                animateVegetation();
+                
+                // Camera orbit
+                const camAngle = time * 0.05;
+                cam.setPosition(Math.sin(camAngle) * 25, 15, Math.cos(camAngle) * 25);
+                cam.lookAt(0, 0, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function createTree(x, z) {
+            const group = [];
+            const scale = 1 + (Math.random() - 0.5) * randomSize;
+
+            // Trunk
+            const trunk = scene.createMesh('trunk_' + Date.now() + Math.random());
+            trunk.setPosition(x, scale * 0.5, z);
+            trunk.setScale(0.2 * scale, scale, 0.2 * scale);
+            const trunkMat = new BoxEngine.Material('trunkMat_' + Date.now());
+            trunkMat.setColor(new BoxEngine.Color(0.4, 0.25, 0.1));
+            trunk.setMaterial(trunkMat);
+            group.push(trunk);
+
+            // Leaves (cone shape approximation)
+            const leaves = scene.createMesh('leaves_' + Date.now() + Math.random());
+            leaves.setPosition(x, scale * 1.5, z);
+            leaves.setScale(1 * scale, 1.5 * scale, 1 * scale);
+            const leavesMat = new BoxEngine.Material('leavesMat_' + Date.now());
+            leavesMat.setColor(new BoxEngine.Color(0.1 + Math.random() * 0.1, 0.35 + Math.random() * 0.1, 0.1));
+            leaves.setMaterial(leavesMat);
+            group.push(leaves);
+
+            return group;
+        }
+
+        function createBush(x, z) {
+            const scale = 0.5 + (Math.random() - 0.5) * randomSize;
+            const bush = scene.createMesh('bush_' + Date.now() + Math.random());
+            bush.setPosition(x, scale * 0.3, z);
+            bush.setScale(scale, scale * 0.6, scale);
+            const bushMat = new BoxEngine.Material('bushMat_' + Date.now());
+            bushMat.setColor(new BoxEngine.Color(0.2, 0.4 + Math.random() * 0.1, 0.15));
+            bush.setMaterial(bushMat);
+            return [bush];
+        }
+
+        function createGrass(x, z) {
+            const group = [];
+            for (let i = 0; i < 3; i++) {
+                const blade = scene.createMesh('grass_' + Date.now() + Math.random());
+                blade.setPosition(x + (Math.random() - 0.5) * 0.3, 0.15, z + (Math.random() - 0.5) * 0.3);
+                blade.setScale(0.05, 0.3 + Math.random() * 0.2, 0.05);
+                const grassMat = new BoxEngine.Material('grassMat_' + Date.now());
+                grassMat.setColor(new BoxEngine.Color(0.3, 0.5 + Math.random() * 0.1, 0.15));
+                blade.setMaterial(grassMat);
+                group.push(blade);
+            }
+            return group;
+        }
+
+        function createFlower(x, z) {
+            const group = [];
+            // Stem
+            const stem = scene.createMesh('stem_' + Date.now() + Math.random());
+            stem.setPosition(x, 0.15, z);
+            stem.setScale(0.03, 0.3, 0.03);
+            const stemMat = new BoxEngine.Material('stemMat_' + Date.now());
+            stemMat.setColor(new BoxEngine.Color(0.2, 0.4, 0.1));
+            stem.setMaterial(stemMat);
+            group.push(stem);
+
+            // Flower head
+            const flower = scene.createMesh('flower_' + Date.now() + Math.random());
+            flower.setPosition(x, 0.35, z);
+            flower.setScale(0.1, 0.1, 0.1);
+            const flowerMat = new BoxEngine.Material('flowerMat_' + Date.now());
+            const colors = [[1, 0.5, 0.5], [1, 1, 0.5], [0.5, 0.5, 1], [1, 0.5, 1]];
+            flowerMat.setColor(new BoxEngine.Color(...colors[Math.floor(Math.random() * colors.length)]));
+            flower.setMaterial(flowerMat);
+            group.push(flower);
+
+            return group;
+        }
+
+        function addVegetation(type) {
+            const count = density / 5;
+            for (let i = 0; i < count; i++) {
+                const x = (Math.random() - 0.5) * 40;
+                const z = (Math.random() - 0.5) * 40;
+                
+                let group;
+                switch (type) {
+                    case 'tree': group = createTree(x, z); break;
+                    case 'bush': group = createBush(x, z); break;
+                    case 'grass': group = createGrass(x, z); break;
+                    case 'flower': group = createFlower(x, z); break;
+                }
+                
+                vegetation[type].push(...group);
+            }
+        }
+
+        function clearVegetation() {
+            Object.values(vegetation).flat().forEach(obj => obj.setScale(0, 0, 0));
+            Object.keys(vegetation).forEach(key => vegetation[key] = []);
+        }
+
+        function generateForest() {
+            clearVegetation();
+            
+            // Generate trees
+            for (let i = 0; i < density; i++) {
+                const x = (Math.random() - 0.5) * 40;
+                const z = (Math.random() - 0.5) * 40;
+                vegetation.tree.push(...createTree(x, z));
+            }
+            
+            // Generate bushes
+            for (let i = 0; i < density / 2; i++) {
+                const x = (Math.random() - 0.5) * 40;
+                const z = (Math.random() - 0.5) * 40;
+                vegetation.bush.push(...createBush(x, z));
+            }
+            
+            // Generate grass
+            for (let i = 0; i < density * 2; i++) {
+                const x = (Math.random() - 0.5) * 40;
+                const z = (Math.random() - 0.5) * 40;
+                vegetation.grass.push(...createGrass(x, z));
+            }
+            
+            // Generate flowers
+            for (let i = 0; i < density / 3; i++) {
+                const x = (Math.random() - 0.5) * 40;
+                const z = (Math.random() - 0.5) * 40;
+                vegetation.flower.push(...createFlower(x, z));
+            }
+        }
+
+        function animateVegetation() {
+            // Simple wind animation for trees
+            vegetation.tree.forEach((obj, i) => {
+                if (obj.position) {
+                    const windOffset = Math.sin(time * 2 + i * 0.1) * windStrength * 0.05;
+                    obj.rotation.z = windOffset;
+                }
+            });
+        }
+
+        function updateStats() {
+            document.getElementById('treeCount').textContent = vegetation.tree.length;
+            document.getElementById('bushCount').textContent = vegetation.bush.length;
+            document.getElementById('grassCount').textContent = vegetation.grass.length;
+            document.getElementById('flowerCount').textContent = vegetation.flower.length;
+            document.getElementById('totalCount').textContent = 
+                Object.values(vegetation).flat().length;
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('densitySlider').addEventListener('input', (e) => {
+                density = parseInt(e.target.value);
+                document.getElementById('densityVal').textContent = density;
+            });
+
+            document.getElementById('randSizeSlider').addEventListener('input', (e) => {
+                randomSize = parseFloat(e.target.value);
+                document.getElementById('randSizeVal').textContent = randomSize.toFixed(1);
+            });
+
+            document.getElementById('windSlider').addEventListener('input', (e) => {
+                windStrength = parseFloat(e.target.value);
+                document.getElementById('windVal').textContent = windStrength.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

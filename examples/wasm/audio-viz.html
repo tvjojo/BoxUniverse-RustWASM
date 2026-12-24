@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 音频可视化</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #ff66aa, #44aaff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 200px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff66aa; margin-bottom: 10px; font-size: 14px; }
+        .mode-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,102,170,0.2);
+            border: 1px solid #ff66aa;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+            transition: all 0.2s;
+        }
+        .mode-btn:hover { background: rgba(255,102,170,0.4); }
+        .mode-btn.active { background: rgba(255,102,170,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #ff66aa; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🎵 音频可视化</div>
+            
+            <div id="controls">
+                <h3>🎛️ 可视化模式</h3>
+                <button class="mode-btn active" onclick="setMode('bars')">📊 频谱柱状图</button>
+                <button class="mode-btn" onclick="setMode('circle')">⭕ 圆形频谱</button>
+                <button class="mode-btn" onclick="setMode('wave')">〰️ 波形</button>
+                <button class="mode-btn" onclick="setMode('particles')">✨ 粒子效果</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#ff66aa; margin-bottom:8px;">📊 音频数据</h3>
+                <div class="stat-row"><span class="stat-label">模式: </span><span class="stat-value" id="mode">频谱柱状图</span></div>
+                <div class="stat-row"><span class="stat-label">频段: </span><span class="stat-value" id="bands">64</span></div>
+                <div class="stat-row"><span class="stat-label">FPS: </span><span class="stat-value" id="fps">60</span></div>
+            </div>
+            
+            <div id="info">使用模拟音频数据 | 切换可视化模式</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentMode = 'bars';
+        let bars = [];
+        let circleBars = [];
+        let wavePoints = [];
+        let particles = [];
+        
+        let audioData = new Float32Array(64);
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 12);
+            cam.lookAt(0, 2, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -1, -0.5);
+            sun.setIntensity(0.5);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setIntensity(0.3);
+
+            // Create visualization elements
+            createBars();
+            createCircle();
+            createWave();
+
+            // Render loop
+            engine.startRenderLoop((time) => {
+                // Generate fake audio data
+                generateAudioData(time);
+                
+                // Update visualization
+                updateVisualization(time);
+                
+                // Camera orbit
+                const angle = time * 0.0003;
+                cam.setPosition(Math.sin(angle) * 12, 5, Math.cos(angle) * 12);
+                cam.lookAt(0, 2, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function generateAudioData(time) {
+            for (let i = 0; i < 64; i++) {
+                // Simulate music with multiple frequencies
+                const bass = Math.sin(time * 0.003) * 0.5 + 0.5;
+                const mid = Math.sin(time * 0.005 + i * 0.2) * 0.3 + 0.5;
+                const high = Math.sin(time * 0.008 + i * 0.4) * 0.2 + 0.5;
+                
+                // Combine frequencies with different weights
+                audioData[i] = (bass * 0.5 + mid * 0.3 + high * 0.2) * 
+                               (1 - i / 64 * 0.5) * 
+                               (0.7 + Math.random() * 0.3);
+            }
+        }
+
+        function createBars() {
+            const barCount = 64;
+            const barWidth = 0.3;
+            const spacing = 0.4;
+            const startX = -(barCount * spacing) / 2;
+
+            for (let i = 0; i < barCount; i++) {
+                const bar = scene.createMesh('bar_' + i);
+                bar.setPosition(startX + i * spacing, 0, 0);
+                bar.setScale(barWidth, 0.1, barWidth);
+                
+                const mat = new BoxEngine.Material('barMat_' + i);
+                const hue = i / barCount;
+                mat.setColor(new BoxEngine.Color(
+                    Math.sin(hue * Math.PI * 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5
+                ));
+                bar.setMaterial(mat);
+                
+                bars.push(bar);
+            }
+        }
+
+        function createCircle() {
+            const barCount = 64;
+            const radius = 4;
+
+            for (let i = 0; i < barCount; i++) {
+                const angle = (i / barCount) * Math.PI * 2;
+                const bar = scene.createMesh('circleBar_' + i);
+                bar.setPosition(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+                bar.setScale(0.1, 0.1, 0.1);
+                bar.setRotation(0, -angle, 0);
+                
+                const mat = new BoxEngine.Material('circleBarMat_' + i);
+                const hue = i / barCount;
+                mat.setColor(new BoxEngine.Color(
+                    Math.sin(hue * Math.PI * 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5
+                ));
+                bar.setMaterial(mat);
+                bar.setVisible(false);
+                
+                circleBars.push(bar);
+            }
+        }
+
+        function createWave() {
+            const pointCount = 100;
+            const spacing = 0.2;
+            const startX = -(pointCount * spacing) / 2;
+
+            for (let i = 0; i < pointCount; i++) {
+                const point = scene.createMesh('wave_' + i);
+                point.setPosition(startX + i * spacing, 0, 0);
+                point.setScale(0.1, 0.1, 0.1);
+                
+                const mat = new BoxEngine.Material('waveMat_' + i);
+                const hue = i / pointCount;
+                mat.setColor(new BoxEngine.Color(
+                    Math.sin(hue * Math.PI * 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5
+                ));
+                point.setMaterial(mat);
+                point.setVisible(false);
+                
+                wavePoints.push(point);
+            }
+        }
+
+        function updateVisualization(time) {
+            if (currentMode === 'bars') {
+                bars.forEach((bar, i) => {
+                    bar.setVisible(true);
+                    const value = audioData[i] || 0;
+                    bar.setScale(0.3, value * 5 + 0.1, 0.3);
+                    bar.setPosition(bar.position.x, value * 2.5, 0);
+                });
+                
+                circleBars.forEach(bar => bar.setVisible(false));
+                wavePoints.forEach(point => point.setVisible(false));
+            } else if (currentMode === 'circle') {
+                circleBars.forEach((bar, i) => {
+                    bar.setVisible(true);
+                    const value = audioData[i] || 0;
+                    const angle = (i / 64) * Math.PI * 2;
+                    const radius = 4 + value * 2;
+                    bar.setPosition(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+                    bar.setScale(0.1, value * 3 + 0.1, 0.1);
+                });
+                
+                bars.forEach(bar => bar.setVisible(false));
+                wavePoints.forEach(point => point.setVisible(false));
+            } else if (currentMode === 'wave') {
+                wavePoints.forEach((point, i) => {
+                    point.setVisible(true);
+                    const value = audioData[Math.floor(i / 100 * 64)] || 0;
+                    point.setPosition(point.position.x, value * 3, 0);
+                });
+                
+                bars.forEach(bar => bar.setVisible(false));
+                circleBars.forEach(bar => bar.setVisible(false));
+            }
+        }
+
+        function setMode(mode) {
+            currentMode = mode;
+            document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            const modeNames = {
+                bars: '频谱柱状图',
+                circle: '圆形频谱',
+                wave: '波形',
+                particles: '粒子效果'
+            };
+            document.getElementById('mode').textContent = modeNames[mode];
+        }
+
+        function updateStats() {
+            frameCount++;
+            const now = performance.now();
+            const delta = now - lastTime;
+
+            if (delta >= 1000) {
+                const fps = Math.round(frameCount * 1000 / delta);
+                frameCount = 0;
+                lastTime = now;
+                document.getElementById('fps').textContent = fps;
+            }
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

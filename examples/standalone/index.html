@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>BoxEngine 3D - 示例索引</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: linear-gradient(135deg, #0a0a0f 0%, #1a1a2e 100%); 
+            color: #e0e0e0; 
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            min-height: 100vh;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            font-size: 36px;
+            color: #4CAF50;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            text-align: center;
+            font-size: 18px;
+            color: #888;
+            margin-bottom: 40px;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            overflow: hidden;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(76, 175, 80, 0.5);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+        .card-header {
+            background: linear-gradient(135deg, rgba(76, 175, 80, 0.2) 0%, rgba(33, 150, 243, 0.2) 100%);
+            padding: 30px;
+            text-align: center;
+        }
+        .card-icon {
+            font-size: 48px;
+            margin-bottom: 15px;
+        }
+        .card-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #fff;
+            margin-bottom: 8px;
+        }
+        .card-description {
+            font-size: 14px;
+            color: #aaa;
+            line-height: 1.5;
+        }
+        .card-body {
+            padding: 20px;
+        }
+        .card-features {
+            list-style: none;
+            padding: 0;
+        }
+        .card-features li {
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            font-size: 13px;
+            color: #ccc;
+        }
+        .card-features li:last-child {
+            border-bottom: none;
+        }
+        .card-features li::before {
+            content: '✓';
+            color: #4CAF50;
+            margin-right: 10px;
+        }
+        .card-footer {
+            padding: 15px 20px;
+            background: rgba(0, 0, 0, 0.2);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .card-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            background: rgba(76, 175, 80, 0.2);
+            color: #4CAF50;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        .card-link {
+            color: #4CAF50;
+            text-decoration: none;
+            font-size: 14px;
+        }
+        .card-link:hover {
+            text-decoration: underline;
+        }
+        .info-section {
+            margin-top: 60px;
+            padding: 30px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .info-section h2 {
+            font-size: 24px;
+            color: #4CAF50;
+            margin-bottom: 20px;
+        }
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+        }
+        .info-item {
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+        }
+        .info-item h3 {
+            font-size: 16px;
+            color: #fff;
+            margin-bottom: 10px;
+        }
+        .info-item p {
+            font-size: 14px;
+            color: #aaa;
+            line-height: 1.6;
+        }
+        .code-block {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 13px;
+            color: #4CAF50;
+            overflow-x: auto;
+            margin-top: 10px;
+        }
+        footer {
+            text-align: center;
+            margin-top: 60px;
+            padding: 20px;
+            color: #666;
+            font-size: 14px;
+        }
+        footer a {
+            color: #4CAF50;
+            text-decoration: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>BoxEngine 3D 示例</h1>
+        <p class="subtitle">学习 3D 图形编程的交互式示例集合</p>
+        
+        <div class="grid">
+            <!-- 示例卡片 -->
+            <div class="card" onclick="window.location.href='01-geometry.html'">
+                <div class="card-header">
+                    <div class="card-icon">📦</div>
+                    <div class="card-title">基础几何体</div>
+                    <div class="card-description">学习 3D 几何体的创建和渲染</div>
+                </div>
+                <div class="card-body">
+                    <ul class="card-features">
+                        <li>立方体、球体、圆柱体</li>
+                        <li>圆锥体、甜甜圈</li>
+                        <li>3D 旋转和缩放</li>
+                        <li>透视投影</li>
+                    </ul>
+                </div>
+                <div class="card-footer">
+                    <span class="card-badge">入门</span>
+                    <a href="01-geometry.html" class="card-link">开始学习 →</a>
+                </div>
+            </div>
+            
+            <div class="card" onclick="window.location.href='02-materials-lighting.html'">
+                <div class="card-header">
+                    <div class="card-icon">💡</div>
+                    <div class="card-title">材质与灯光</div>
+                    <div class="card-description">探索不同的材质效果和光照模型</div>
+                </div>
+                <div class="card-body">
+                    <ul class="card-features">
+                        <li>金属、塑料、玻璃材质</li>
+                        <li>环境光、漫反射、高光</li>
+                        <li>Phong 光照模型</li>
+                        <li>实时参数调整</li>
+                    </ul>
+                </div>
+                <div class="card-footer">
+                    <span class="card-badge">基础</span>
+                    <a href="02-materials-lighting.html" class="card-link">开始学习 →</a>
+                </div>
+            </div>
+            
+            <div class="card" onclick="window.location.href='03-physics.html'">
+                <div class="card-header">
+                    <div class="card-icon">⚡</div>
+                    <div class="card-title">物理模拟</div>
+                    <div class="card-description">实现真实的物理碰撞和重力效果</div>
+                </div>
+                <div class="card-body">
+                    <ul class="card-features">
+                        <li>重力模拟</li>
+                        <li>碰撞检测</li>
+                        <li>弹性系数</li>
+                        <li>摩擦力</li>
+                    </ul>
+                </div>
+                <div class="card-footer">
+                    <span class="card-badge">进阶</span>
+                    <a href="03-physics.html" class="card-link">开始学习 →</a>
+                </div>
+            </div>
+            
+            <div class="card" onclick="window.location.href='04-particles.html'">
+                <div class="card-header">
+                    <div class="card-icon">✨</div>
+                    <div class="card-title">粒子系统</div>
+                    <div class="card-description">创建火焰、烟雾、雪花等粒子效果</div>
+                </div>
+                <div class="card-body">
+                    <ul class="card-features">
+                        <li>火焰效果</li>
+                        <li>烟雾效果</li>
+                        <li>雪花效果</li>
+                        <li>魔法效果</li>
+                    </ul>
+                </div>
+                <div class="card-footer">
+                    <span class="card-badge">进阶</span>
+                    <a href="04-particles.html" class="card-link">开始学习 →</a>
+                </div>
+            </div>
+            
+            <div class="card" onclick="window.location.href='05-animation.html'">
+                <div class="card-header">
+                    <div class="card-icon">🎬</div>
+                    <div class="card-title">动画系统</div>
+                    <div class="card-description">实现关键帧动画和骨骼动画</div>
+                </div>
+                <div class="card-body">
+                    <ul class="card-features">
+                        <li>旋转、弹跳、缩放动画</li>
+                        <li>轨道动画</li>
+                        <li>骨骼动画</li>
+                        <li>缓动函数</li>
+                    </ul>
+                </div>
+                <div class="card-footer">
+                    <span class="card-badge">进阶</span>
+                    <a href="05-animation.html" class="card-link">开始学习 →</a>
+                </div>
+            </div>
+            
+            <div class="card" onclick="window.location.href='06-scene-editor.html'">
+                <div class="card-header">
+                    <div class="card-icon">🛠️</div>
+                    <div class="card-title">场景编辑器</div>
+                    <div class="card-description">学习 3D 场景编辑和物体管理</div>
+                </div>
+                <div class="card-body">
+                    <ul class="card-features">
+                        <li>物体添加和删除</li>
+                        <li>变换编辑</li>
+                        <li>材质设置</li>
+                        <li>场景导出</li>
+                    </ul>
+                </div>
+                <div class="card-footer">
+                    <span class="card-badge">高级</span>
+                    <a href="06-scene-editor.html" class="card-link">开始学习 →</a>
+                </div>
+            </div>
+            
+            <div class="card" onclick="window.location.href='07-complete-demo.html'">
+                <div class="card-header">
+                    <div class="card-icon">🎮</div>
+                    <div class="card-title">综合演示</div>
+                    <div class="card-description">展示 BoxEngine 的完整功能</div>
+                </div>
+                <div class="card-body">
+                    <ul class="card-features">
+                        <li>城市夜景场景</li>
+                        <li>自然风光场景</li>
+                        <li>太空场景</li>
+                        <li>抽象艺术场景</li>
+                    </ul>
+                </div>
+                <div class="card-footer">
+                    <span class="card-badge">综合</span>
+                    <a href="07-complete-demo.html" class="card-link">开始学习 →</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 信息部分 -->
+        <div class="info-section">
+            <h2>学习路径</h2>
+            <div class="info-grid">
+                <div class="info-item">
+                    <h3>1. 基础概念</h3>
+                    <p>从基础几何体开始，了解 3D 坐标系、顶点、面、边等基本概念。学习如何将 3D 物体投影到 2D 屏幕上。</p>
+                    <div class="code-block">
+                        // 创建一个立方体<br>
+                        const cube = createCube();<br>
+                        cube.position = { x: 0, y: 1, z: 0 };
+                    </div>
+                </div>
+                
+                <div class="info-item">
+                    <h3>2. 光照模型</h3>
+                    <p>学习 Phong 光照模型，理解环境光、漫反射和高光反射。尝试不同的材质参数，观察视觉效果的变化。</p>
+                    <div class="code-block">
+                        // Phong 光照计算<br>
+                        color = ambient + diffuse + specular;
+                    </div>
+                </div>
+                
+                <div class="info-item">
+                    <h3>3. 物理模拟</h3>
+                    <p>实现简单的物理引擎，包括重力、碰撞检测和响应。理解牛顿运动定律在游戏中的应用。</p>
+                    <div class="code-block">
+                        // 重力加速度<br>
+                        velocity.y -= gravity * deltaTime;
+                    </div>
+                </div>
+                
+                <div class="info-item">
+                    <h3>4. 粒子效果</h3>
+                    <p>创建各种粒子效果，如火焰、烟雾、雪花。学习粒子发射器、生命周期和颜色渐变。</p>
+                    <div class="code-block">
+                        // 粒子发射<br>
+                        particles.push({<br>
+                        &nbsp;&nbsp;position: emitter.position,<br>
+                        &nbsp;&nbsp;velocity: randomDirection()<br>
+                        });
+                    </div>
+                </div>
+                
+                <div class="info-item">
+                    <h3>5. 动画系统</h3>
+                    <p>实现关键帧动画和骨骼动画。学习插值、缓动函数和动画状态机。</p>
+                    <div class="code-block">
+                        // 线性插值<br>
+                        value = start + (end - start) * t;
+                    </div>
+                </div>
+                
+                <div class="info-item">
+                    <h3>6. 场景管理</h3>
+                    <p>学习如何组织和管理复杂的 3D 场景。实现物体选择、变换编辑和场景序列化。</p>
+                    <div class="code-block">
+                        // 场景图结构<br>
+                        scene = {<br>
+                        &nbsp;&nbsp;objects: [],<br>
+                        &nbsp;&nbsp;lights: [],<br>
+                        &nbsp;&nbsp;cameras: []<br>
+                        };
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 技术栈 -->
+        <div class="info-section">
+            <h2>技术栈</h2>
+            <div class="info-grid">
+                <div class="info-item">
+                    <h3>渲染技术</h3>
+                    <p>• Canvas 2D 渲染<br>• 透视投影<br>• 深度排序<br>• 光栅化</p>
+                </div>
+                
+                <div class="info-item">
+                    <h3>数学基础</h3>
+                    <p>• 向量运算<br>• 矩阵变换<br>• 四元数旋转<br>• 三角函数</p>
+                </div>
+                
+                <div class="info-item">
+                    <h3>物理引擎</h3>
+                    <p>• 刚体动力学<br>• 碰撞检测<br>• 约束求解<br>• 数值积分</p>
+                </div>
+                
+                <div class="info-item">
+                    <h3>动画系统</h3>
+                    <p>• 关键帧插值<br>• 骨骼动画<br>• 状态机<br>• 混合树</p>
+                </div>
+            </div>
+        </div>
+        
+        <footer>
+            <p>BoxEngine 3D - 学习 3D 图形编程的最佳起点</p>
+            <p>所有示例都可以直接在浏览器中打开运行，无需任何依赖</p>
+        </footer>
+    </div>
+</body>
+</html>

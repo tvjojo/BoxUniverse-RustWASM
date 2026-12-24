@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1 · Rust WebGL2 · Post Processing</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 5, 14, 0, 1.5, 0);
+engine.set_camera_fov(45);
+
+// Ground.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, 0);
+engine.set_scale('ground', 30, 1, 30);
+engine.set_color('ground', 0.4, 0.4, 0.44, 1);
+
+// A spread of shapes so the frame has a real range of luminances.
+const kinds = ['box', 'sphere', 'cylinder', 'cone', 'torus', 'capsule'];
+kinds.forEach((kind, i) => {
+  const name = `prop_${kind}`;
+  engine.create_mesh(name, kind);
+  engine.set_position(name, (i - 2.5) * 2.2, 0.6, 0);
+  engine.set_scale(name, 1.7, 1.7, 1.7);
+  // Deliberately over-bright: with no tone mapping these clip to white.
+  engine.set_color(name, 1.4, 0.9 + i * 0.1, 0.5, 1);
+  engine.set_material(name, 'standard');
+  engine.set_material_roughness(name, 0.25);
+});
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.8, 0.6, 0);
+engine.set_color('sun', 1.0, 0.97, 0.9, 1);
+engine.set_light_intensity('sun', 2.2);
+
+engine.create_light('fill', 'point');
+engine.set_position('fill', -5, 4, 6);
+engine.set_color('fill', 0.7, 0.8, 1.0, 1);
+engine.set_light_intensity('fill', 25);
+engine.set_light_range('fill', 30);
+
+// Start with the neutral settings; the e2e switches them and compares.
+engine.set_msaa(4);
+engine.set_tone_mapping('none');
+engine.set_output_color_space('linear');
+engine.set_exposure(1.0);
+
+window.__boxengine = engine;
+
+function frame(now) {
+  engine.render(now);
+  const stats = engine.scene_stats();
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `tone map    ${engine.tone_mapping()}   exposure ${engine.exposure().toFixed(2)}\n` +
+    `space       ${engine.output_color_space()}   msaa ${engine.msaa_samples()}x\n` +
+    `draw        ${engine.last_draw_ms().toFixed(3)} ms\n` +
+    `objects     ${engine.object_count()}\n` +
+    `draw calls  ${stats[0]}   culled ${stats[1]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

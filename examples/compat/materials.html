@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Materials</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>basic · lambert · phong · standard (PBR)</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  DirectionalLight,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  MeshPhongMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  PointLight,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat, createHud } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x080c14);
+
+const scene = new Scene();
+const camera = new PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(0, 7.5, 13);
+camera.lookAt(new Vector3(0, 0.4, 0));
+
+scene.add(new AmbientLight(0x93a7c8, 0.4));
+
+const key = new DirectionalLight(0xfff2dd, 2.2);
+key.name = 'key';
+key.position.set(4, 9, 6);
+key.target.position.set(0, 0, 0);
+scene.add(key);
+
+const rim = new PointLight(0x5f8dff, 10, 18);
+rim.name = 'rim';
+rim.position.set(-5, 3, -2);
+scene.add(rim);
+
+const rows = [
+  {
+    shade: 'basic',
+    make: (color) => new MeshBasicMaterial({ color }),
+    colors: [0xff6b6b, 0xffd93d, 0x6bcb77],
+  },
+  {
+    shade: 'lambert',
+    make: (color) => new MeshLambertMaterial({ color }),
+    colors: [0xff6b6b, 0xffd93d, 0x6bcb77],
+  },
+  {
+    shade: 'phong',
+    make: (color) => new MeshPhongMaterial({ color, shininess: 90, specular: 0xffffff }),
+    colors: [0xff6b6b, 0xffd93d, 0x6bcb77],
+  },
+  {
+    shade: 'standard',
+    make: (color) =>
+      new MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.85 }),
+    colors: [0xff6b6b, 0xffd93d, 0x6bcb77],
+  },
+];
+
+rows.forEach((row, rowIndex) => {
+  row.colors.forEach((color, col) => {
+    const sphere = new Mesh('sphere', row.make(color));
+    sphere.name = `m_${row.shade}_${col}`;
+    sphere.position.set((col - 1) * 3, 0.65, (rowIndex - 1.5) * 2.7);
+    sphere.scale.set(1.35, 1.35, 1.35);
+    scene.add(sphere);
+  });
+});
+
+const ground = new Mesh(
+  'plane',
+  new MeshLambertMaterial({ color: 0x3a4250 }),
+);
+ground.name = 'ground';
+ground.position.y = -0.65;
+ground.scale.set(40, 1, 40);
+scene.add(ground);
+
+bindResize(renderer, camera);
+const updateHud = createHud(document.getElementById('hud'), 'compat materials');
+
+renderer.setAnimationLoop(() => {
+  const t = performance.now() / 1000;
+  rim.position.x = Math.sin(t * 0.6) * 6;
+  rim.position.z = Math.cos(t * 0.6) * 4;
+  renderer.render(scene, camera);
+  updateHud();
+});
+
+window.__compat = { renderer, scene, camera, rows };
+</script>
+</body>
+</html>

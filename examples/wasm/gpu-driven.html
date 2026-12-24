@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - GPU驱动渲染</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00ff88;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00ff88; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #00ff88; float: right; }
+        .gpu-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,255,136,0.2);
+            border: 1px solid #00ff88;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .gpu-btn:hover { background: rgba(0,255,136,0.4); }
+        .gpu-btn.active { background: rgba(0,255,136,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #00ff88; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">⚡ GPU驱动渲染</div>
+            
+            <div id="controls">
+                <h3>🎛️ GPU特性</h3>
+                <div class="control-group">
+                    <label>实例数量 <span class="value" id="instanceVal">10000</span></label>
+                    <input type="range" min="1000" max="100000" step="1000" value="10000" id="instanceSlider">
+                </div>
+                <button class="gpu-btn active" onclick="toggleFeature('instancing')">实例化渲染</button>
+                <button class="gpu-btn" onclick="toggleFeature('indirect')">间接绘制</button>
+                <button class="gpu-btn" onclick="toggleFeature('culling')">GPU剔除</button>
+                <button class="gpu-btn" onclick="toggleFeature('lod')">GPU LOD</button>
+                <button class="gpu-btn" onclick="toggleFeature('meshShader')">Mesh Shader</button>
+                <button class="gpu-btn" onclick="runBenchmark()">性能测试</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#00ff88; margin-bottom:8px;">📊 GPU统计</h3>
+                <div class="stat-row"><span class="stat-label">FPS: </span><span class="stat-value" id="fps">60</span></div>
+                <div class="stat-row"><span class="stat-label">Draw Calls: </span><span class="stat-value" id="drawCalls">0</span></div>
+                <div class="stat-row"><span class="stat-label">三角面: </span><span class="stat-value" id="triangles">0</span></div>
+                <div class="stat-row"><span class="stat-label">GPU时间: </span><span class="stat-value" id="gpuTime">0 ms</span></div>
+                <div class="stat-row"><span class="stat-label">实例数: </span><span class="stat-value" id="instances">0</span></div>
+            </div>
+            
+            <div id="info">GPU驱动渲染 | 减少CPU开销 | 提升渲染性能</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let gpuObjects = [];
+        let instanceCount = 10000;
+        let features = {
+            instancing: true,
+            indirect: false,
+            culling: false,
+            lod: false,
+            meshShader: false
+        };
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 30, 50);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -5, 0);
+            ground.setScale(200, 1, 200);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.15, 0.15, 0.18));
+            ground.setMaterial(groundMat);
+
+            // Create GPU objects
+            createGPUObjects();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.00005;
+                cam.setPosition(Math.sin(time) * 50, 30, Math.cos(time) * 50);
+                cam.lookAt(0, 0, 0);
+
+                // Update stats
+                updateStats(deltaTime);
+            });
+        }
+
+        function createGPUObjects() {
+            // Clear existing
+            gpuObjects.forEach(obj => obj.mesh.setScale(0, 0, 0));
+            gpuObjects = [];
+
+            // Create instanced objects
+            const gridSize = Math.ceil(Math.sqrt(instanceCount));
+            const spacing = 2;
+
+            for (let i = 0; i < instanceCount; i++) {
+                const row = Math.floor(i / gridSize);
+                const col = i % gridSize;
+                const x = (col - gridSize / 2) * spacing;
+                const z = (row - gridSize / 2) * spacing;
+
+                const obj = scene.createMesh('gpu_' + i);
+                obj.setPosition(x, Math.sin(i * 0.1) * 2, z);
+                obj.setScale(0.5, 0.5, 0.5);
+
+                const mat = new BoxEngine.Material('gpuMat_' + i);
+                const hue = i / instanceCount;
+                mat.setColor(new BoxEngine.Color(
+                    Math.sin(hue * Math.PI * 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5
+                ));
+                obj.setMaterial(mat);
+
+                gpuObjects.push({
+                    mesh: obj,
+                    visible: true
+                });
+            }
+
+            document.getElementById('instanceVal').textContent = instanceCount.toLocaleString();
+        }
+
+        function toggleFeature(feature) {
+            features[feature] = !features[feature];
+            event.target.classList.toggle('active', features[feature]);
+        }
+
+        function runBenchmark() {
+            console.log('Running GPU benchmark...');
+            const startTime = performance.now();
+            
+            // Simulate GPU work
+            let drawCalls = 0;
+            if (features.instancing) drawCalls = 1;
+            else drawCalls = instanceCount;
+            
+            document.getElementById('drawCalls').textContent = drawCalls;
+            document.getElementById('triangles').textContent = (instanceCount * 12).toLocaleString();
+            document.getElementById('instances').textContent = instanceCount.toLocaleString();
+        }
+
+        function updateStats(deltaTime) {
+            frameCount++;
+            const now = performance.now();
+            
+            if (now - lastTime >= 1000) {
+                const fps = Math.round(frameCount * 1000 / (now - lastTime));
+                document.getElementById('fps').textContent = fps;
+                frameCount = 0;
+                lastTime = now;
+                
+                document.getElementById('gpuTime').textContent = (deltaTime).toFixed(2) + ' ms';
+            }
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('instanceSlider').addEventListener('input', (e) => {
+                instanceCount = parseInt(e.target.value);
+                createGPUObjects();
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

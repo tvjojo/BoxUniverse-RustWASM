@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P4 · Rust WebGL2 · Transparent triangle sorting</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 10px;
+    background: rgba(8, 12, 22, .82); color: #cfe0ff; font: 13px/1.4 system-ui, sans-serif;
+    border: 1px solid rgba(120, 160, 230, .25); }
+  #bar button { appearance: none; border: 1px solid rgba(130, 175, 255, .45); border-radius: 7px;
+    background: linear-gradient(180deg, rgba(64,110,220,.9), rgba(38,70,160,.9)); color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; padding: 8px 12px; cursor: pointer; }
+  #badge { position: fixed; right: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace;
+    pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="badge">Rust/WASM → WebGL2 · triangle sorting</div>
+<div id="title" style="position:fixed;left:12px;bottom:12px;color:#6c86b4;font:12px ui-monospace,monospace">
+  one mesh · three semi-transparent layers · far → near
+</div>
+<div id="bar">
+  <button id="toggle">关闭三角形排序</button>
+  <span id="hint">多张半透明面片写在同一个网格里，索引顺序不等于视线顺序。</span>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const toggle = document.getElementById('toggle');
+const hint = document.getElementById('hint');
+const params = new URLSearchParams(location.search);
+
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 0, 6, 0, 0, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.016, 0.02, 0.03, 1);
+
+// The object starts as a normal cube so the scene graph owns a node; the
+// geometry is then replaced by an uploaded mesh.
+engine.create_mesh('stack', 'box');
+engine.set_material('stack', 'basic');
+
+// Three stacked 2.5×2.5 quads, authored **near first**. Without intra-mesh
+// sorting the blend runs near → far and the composite is wrong; with sorting
+// the renderer reorders the six triangles far → near for the current view.
+const HALF = 1.25;
+const positions = [];
+const normals = [];
+const uvs = [];
+const indices = [];
+const layers = [
+  { z: 1.0, u: 1 / 6 },   // near, texture band 0
+  { z: 0.0, u: 3 / 6 },   // middle, band 1
+  { z: -1.0, u: 5 / 6 },  // far, band 2
+];
+for (let i = 0; i < layers.length; i += 1) {
+  const { z, u } = layers[i];
+  const base = i * 4;
+  positions.push(
+    -HALF, -HALF, z,
+     HALF, -HALF, z,
+     HALF,  HALF, z,
+    -HALF,  HALF, z,
+  );
+  for (let v = 0; v < 4; v += 1) {
+    normals.push(0, 0, 1);
+    uvs.push(u, 0.5);
+  }
+  indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+const slot = engine.upload_mesh('stack-mesh', positions, normals, uvs, indices);
+if (!engine.set_object_mesh('stack', 'stack-mesh')) {
+  hint.textContent = `上传网格失败（slot ${slot}）`;
+  throw new Error('upload_mesh/set_object_mesh failed');
+}
+
+// 3×1 colour strip sampled with NEAREST: each layer keeps its own colour even
+// though the whole stack is one draw with one material.
+const strip = new Uint8Array([
+  240, 70, 60, 255,
+  70, 220, 120, 255,
+  70, 120, 240, 255,
+]);
+engine.upload_texture('stack-strip', 3, 1, strip, 'clamp', 'clamp', 'nearest');
+engine.set_material_texture('stack', 'stack-strip');
+engine.set_color('stack', 1, 1, 1, 0.5);
+
+const state = {
+  sort: params.get('sort') !== '0',
+  triangles: indices.length / 3,
+  transparent: 0,
+  triangleSorts: 0,
+  skips: 0,
+  frames: 0,
+  drawMs: 0,
+};
+
+function applySort(enabled) {
+  engine.set_transparent_triangle_sort('stack', enabled);
+  state.sort = engine.transparent_triangle_sort('stack');
+  toggle.textContent = state.sort ? '关闭三角形排序' : '开启三角形排序';
+  hint.textContent = state.sort
+    ? '每帧按三角形质心的视空间深度重排索引（远 → 近）。'
+    : '索引保持上传顺序：近面片先混合，远面片后覆盖。';
+  return state.sort;
+}
+
+function updateUi() {
+  hud.textContent =
+    `demo        transparent triangle sort\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `layers      ${state.triangles / 2} quads / ${state.triangles} triangles\n` +
+    `sorting     ${state.sort ? 'on' : 'off'}   draws ${state.triangleSorts}\n` +
+    `blended     ${state.transparent} draws   skips ${state.skips}\n` +
+    `draw        ${state.drawMs.toFixed(3)} ms\n` +
+    `frames      ${state.frames}`;
+}
+
+toggle.addEventListener('click', () => {
+  applySort(!state.sort);
+  updateUi();
+});
+
+function frame(now) {
+  engine.render(now);
+  state.frames += 1;
+  const stats = Array.from(engine.state_stats());
+  state.transparent = engine.transparent_draws();
+  state.triangleSorts = stats[4] ?? 0;
+  state.skips = stats[5] ?? 0;
+  state.drawMs = engine.last_draw_ms();
+  updateUi();
+  requestAnimationFrame(frame);
+}
+
+applySort(state.sort);
+updateUi();
+requestAnimationFrame(frame);
+
+// Debug/verification surface (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+window.__triangleSort = {
+  engine,
+  state,
+  setSort(value) {
+    const result = applySort(value);
+    updateUi();
+    return result;
+  },
+  report() {
+    const stats = Array.from(engine.state_stats());
+    return {
+      sort: engine.transparent_triangle_sort('stack'),
+      triangles: state.triangles,
+      transparent: engine.transparent_draws(),
+      triangleSorts: stats[4] ?? 0,
+      skips: stats[5] ?? 0,
+      drawMs: engine.last_draw_ms(),
+      frames: state.frames,
+    };
+  },
+};
+</script>
+</body>
+</html>

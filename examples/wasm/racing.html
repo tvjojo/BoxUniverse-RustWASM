@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 3D赛车竞速</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #000; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { 
+            display: block; 
+            width: 100vw; 
+            height: 100vh; 
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #speedometer {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            width: 150px;
+            height: 150px;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 50%;
+            border: 3px solid #0ff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        #speed {
+            font-size: 36px;
+            font-weight: bold;
+            color: #0ff;
+        }
+        #speedUnit {
+            font-size: 12px;
+            color: #aaa;
+        }
+        #stats {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+        }
+        #stats h3 { color: #f00; margin-bottom: 10px; }
+        .stat-row { 
+            display: flex; 
+            justify-content: space-between; 
+            margin: 5px 0;
+            min-width: 180px;
+        }
+        .stat-label { color: #aaa; }
+        .stat-value { color: #fff; font-weight: bold; }
+        #lapTimer {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+            text-align: center;
+        }
+        #lapTimer h3 { color: #ff0; margin-bottom: 10px; }
+        #lapTime {
+            font-size: 24px;
+            font-family: monospace;
+            color: #0f0;
+        }
+        #minimap {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            width: 150px;
+            height: 150px;
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #444;
+            border-radius: 10px;
+        }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-size: 12px;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui">
+        <div id="speedometer">
+            <div id="speed">0</div>
+            <div id="speedUnit">KM/H</div>
+        </div>
+        
+        <div id="stats">
+            <h3>3D赛车竞速</h3>
+            <div class="stat-row">
+                <span class="stat-label">圈数:</span>
+                <span class="stat-value" id="lap">1/3</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">时间:</span>
+                <span class="stat-value" id="time">00:00</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">最佳:</span>
+                <span class="stat-value" id="best">--:--</span>
+            </div>
+        </div>
+        
+        <div id="lapTimer">
+            <h3>当前圈</h3>
+            <div id="lapTime">00:00.00</div>
+        </div>
+        
+        <div id="minimap">
+            <canvas id="minimapCanvas" width="150" height="150"></canvas>
+        </div>
+        
+        <div id="controls">
+            ↑ 加速 | ↓ 刹车 | ← → 转向 | 空格 手刹 | R 重置
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-bundle.js"></script>
+    <script>
+        // Game State
+        const state = {
+            speed: 0,
+            maxSpeed: 2,
+            acceleration: 0.03,
+            braking: 0.05,
+            friction: 0.01,
+            turnSpeed: 0.03,
+            driftFactor: 0.95,
+            currentLap: 1,
+            totalLaps: 3,
+            lapTime: 0,
+            bestLapTime: Infinity,
+            totalTime: 0,
+            checkpointsPassed: 0,
+            totalCheckpoints: 4
+        };
+
+        // Input
+        const keys = {};
+
+        // Game objects
+        let engine, scene, camera, car;
+        let carRotation = 0;
+        let carVelocity = { x: 0, z: 0 };
+        let checkpoints = [];
+        let lastTime = 0;
+        let lapStartTime = 0;
+
+        // Track waypoints for the circuit
+        const trackPoints = [
+            { x: 0, z: 0 },
+            { x: 20, z: 0 },
+            { x: 30, z: -10 },
+            { x: 30, z: -30 },
+            { x: 20, z: -40 },
+            { x: 0, z: -40 },
+            { x: -10, z: -30 },
+            { x: -10, z: -10 }
+        ];
+
+        // Initialize
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', {
+                antialias: true,
+                alpha: false
+            });
+            
+            await engine.initialize();
+            scene = engine.createScene();
+            
+            // Create camera (3rd person)
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 10, 20);
+            camera.lookAt(0, 0, 0);
+            
+            // Lighting
+            const ambientLight = scene.createLight('ambient', 'ambient');
+            ambientLight.setColor(new BoxEngine.Color(0.4, 0.4, 0.5));
+            ambientLight.setIntensity(0.6);
+            
+            const directionalLight = scene.createLight('sun', 'directional');
+            directionalLight.setDirection(-1, -2, -1);
+            directionalLight.setColor(new BoxEngine.Color(1, 1, 0.9));
+            directionalLight.setIntensity(1);
+            
+            // Create track
+            createTrack();
+            
+            // Create car
+            createCar();
+            
+            // Create checkpoints
+            createCheckpoints();
+            
+            // Input
+            setupInput();
+            
+            // Start game loop
+            lapStartTime = performance.now();
+            engine.startRenderLoop(update);
+            
+            console.log('Racing game initialized');
+        }
+
+        function createTrack() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(10, -0.5, -20);
+            ground.setScale(80, 1, 80);
+            
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.3, 0.2));
+            ground.setMaterial(groundMat);
+            
+            // Track surface (simplified as rectangles)
+            const trackMat = new BoxEngine.Material('trackMat');
+            trackMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.3));
+            
+            // Create track segments
+            for (let i = 0; i < trackPoints.length; i++) {
+                const p1 = trackPoints[i];
+                const p2 = trackPoints[(i + 1) % trackPoints.length];
+                
+                const segment = scene.createMesh(`track${i}`);
+                const midX = (p1.x + p2.x) / 2;
+                const midZ = (p1.z + p2.z) / 2;
+                const length = Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.z - p1.z, 2));
+                const angle = Math.atan2(p2.x - p1.x, p2.z - p1.z);
+                
+                segment.setPosition(midX, 0, midZ);
+                segment.setScale(6, 0.1, length);
+                segment.setRotation(0, angle, 0);
+                segment.setMaterial(trackMat);
+            }
+            
+            // Barriers
+            const barrierMat = new BoxEngine.Material('barrierMat');
+            barrierMat.setColor(new BoxEngine.Color(1, 0, 0));
+            
+            trackPoints.forEach((p, i) => {
+                const next = trackPoints[(i + 1) % trackPoints.length];
+                const dx = next.x - p.x;
+                const dz = next.z - p.z;
+                const len = Math.sqrt(dx * dx + dz * dz);
+                
+                // Left barrier
+                const leftBarrier = scene.createMesh(`barrierL${i}`);
+                const perpX = -dz / len;
+                const perpZ = dx / len;
+                leftBarrier.setPosition(
+                    (p.x + next.x) / 2 + perpX * 3.5,
+                    0.5,
+                    (p.z + next.z) / 2 + perpZ * 3.5
+                );
+                leftBarrier.setScale(0.3, 1, len);
+                leftBarrier.setRotation(0, Math.atan2(dx, dz), 0);
+                leftBarrier.setMaterial(barrierMat);
+                
+                // Right barrier
+                const rightBarrier = scene.createMesh(`barrierR${i}`);
+                rightBarrier.setPosition(
+                    (p.x + next.x) / 2 - perpX * 3.5,
+                    0.5,
+                    (p.z + next.z) / 2 - perpZ * 3.5
+                );
+                rightBarrier.setScale(0.3, 1, len);
+                rightBarrier.setRotation(0, Math.atan2(dx, dz), 0);
+                rightBarrier.setMaterial(barrierMat);
+            });
+        }
+
+        function createCar() {
+            car = scene.createMesh('car');
+            car.setPosition(0, 0.5, 0);
+            car.setScale(1.5, 0.8, 3);
+            
+            const carMat = new BoxEngine.Material('carMat');
+            carMat.setColor(new BoxEngine.Color(1, 0, 0));
+            car.setMaterial(carMat);
+            
+            // Car body details
+            const roof = scene.createMesh('roof');
+            roof.setPosition(0, 0.5, -0.3);
+            roof.setScale(1.2, 0.6, 1.5);
+            
+            const roofMat = new BoxEngine.Material('roofMat');
+            roofMat.setColor(new BoxEngine.Color(0.8, 0, 0));
+            roof.setMaterial(roofMat);
+        }
+
+        function createCheckpoints() {
+            const checkpointMat = new BoxEngine.Material('checkpointMat');
+            checkpointMat.setColor(new BoxEngine.Color(0, 1, 1));
+            
+            // Create checkpoint gates at key positions
+            const checkpointPositions = [
+                { x: 10, z: 0 },
+                { x: 30, z: -20 },
+                { x: 10, z: -40 },
+                { x: -10, z: -20 }
+            ];
+            
+            checkpointPositions.forEach((pos, i) => {
+                const checkpoint = scene.createMesh(`checkpoint${i}`);
+                checkpoint.setPosition(pos.x, 2, pos.z);
+                checkpoint.setScale(0.3, 4, 6);
+                checkpoint.setMaterial(checkpointMat);
+                
+                checkpoints.push({
+                    mesh: checkpoint,
+                    position: pos,
+                    passed: false
+                });
+            });
+            
+            // Start/Finish line
+            const startLine = scene.createMesh('startLine');
+            startLine.setPosition(0, 0.1, 0);
+            startLine.setScale(6, 0.1, 1);
+            
+            const startMat = new BoxEngine.Material('startMat');
+            startMat.setColor(new BoxEngine.Color(1, 1, 1));
+            startLine.setMaterial(startMat);
+        }
+
+        function update(time) {
+            const deltaTime = Math.min(time - lastTime, 50);
+            lastTime = time;
+            
+            // Update timers
+            state.totalTime = (time - lapStartTime) / 1000;
+            state.lapTime = state.totalTime;
+            
+            // Car physics
+            const pos = car.getPosition();
+            
+            // Acceleration
+            if (keys['ArrowUp'] || keys['KeyW']) {
+                state.speed = Math.min(state.speed + state.acceleration, state.maxSpeed);
+            }
+            
+            // Braking
+            if (keys['ArrowDown'] || keys['KeyS']) {
+                state.speed = Math.max(state.speed - state.braking, 0);
+            }
+            
+            // Friction
+            if (!keys['ArrowUp'] && !keys['KeyW'] && !keys['ArrowDown'] && !keys['KeyS']) {
+                state.speed = Math.max(0, state.speed - state.friction);
+            }
+            
+            // Steering
+            if (keys['ArrowLeft'] || keys['KeyA']) {
+                carRotation += state.turnSpeed * (state.speed / state.maxSpeed);
+            }
+            if (keys['ArrowRight'] || keys['KeyD']) {
+                carRotation -= state.turnSpeed * (state.speed / state.maxSpeed);
+            }
+            
+            // Handbrake (drift)
+            if (keys['Space']) {
+                state.speed *= 0.98;
+                // Add drift effect
+                carVelocity.x *= state.driftFactor;
+                carVelocity.z *= state.driftFactor;
+            }
+            
+            // Update velocity based on rotation
+            carVelocity.x = Math.sin(carRotation) * state.speed;
+            carVelocity.z = Math.cos(carRotation) * state.speed;
+            
+            // Update position
+            pos.x += carVelocity.x;
+            pos.z += carVelocity.z;
+            
+            // Track boundaries (simple)
+            pos.x = Math.max(-15, Math.min(35, pos.x));
+            pos.z = Math.max(-45, Math.min(5, pos.z));
+            
+            // Reset position
+            if (keys['KeyR']) {
+                pos.x = 0;
+                pos.z = 0;
+                state.speed = 0;
+                carRotation = 0;
+            }
+            
+            car.setPosition(pos.x, pos.y, pos.z);
+            car.setRotation(0, carRotation, 0);
+            
+            // Also rotate roof
+            const roof = scene.getMesh('roof');
+            if (roof) {
+                roof.setPosition(pos.x, pos.y + 0.5, pos.z - 0.3 * Math.cos(carRotation));
+                roof.setRotation(0, carRotation, 0);
+            }
+            
+            // Check checkpoint collisions
+            checkpoints.forEach((cp, i) => {
+                if (!cp.passed) {
+                    const dist = Math.sqrt(
+                        Math.pow(pos.x - cp.position.x, 2) +
+                        Math.pow(pos.z - cp.position.z, 2)
+                    );
+                    
+                    if (dist < 4) {
+                        cp.passed = true;
+                        cp.mesh.getMaterial().setColor(new BoxEngine.Color(0, 1, 0));
+                        state.checkpointsPassed++;
+                    }
+                }
+            });
+            
+            // Check lap completion (crossing start line)
+            if (pos.z > -1 && pos.z < 1 && pos.x > -3 && pos.x < 3) {
+                if (state.checkpointsPassed >= state.totalCheckpoints && state.speed > 0.1) {
+                    completeLap();
+                }
+            }
+            
+            // Camera follow
+            const cameraOffset = {
+                x: -Math.sin(carRotation) * 12,
+                y: 8,
+                z: -Math.cos(carRotation) * 12
+            };
+            
+            camera.setPosition(
+                pos.x + cameraOffset.x,
+                pos.y + cameraOffset.y,
+                pos.z + cameraOffset.z
+            );
+            camera.lookAt(pos.x, pos.y + 1, pos.z);
+            
+            // Update UI
+            updateUI();
+            
+            // Update minimap
+            updateMinimap(pos);
+            
+            // Update FPS
+            if (time % 1000 < 20) {
+                document.getElementById('fps') && (document.getElementById('fps').textContent = Math.round(1000 / Math.max(deltaTime, 1)));
+            }
+        }
+
+        function completeLap() {
+            if (state.lapTime < state.bestLapTime) {
+                state.bestLapTime = state.lapTime;
+            }
+            
+            state.currentLap++;
+            
+            if (state.currentLap > state.totalLaps) {
+                // Race complete!
+                alert(`比赛完成!\n总时间: ${formatTime(state.totalTime)}\n最佳圈速: ${formatTime(state.bestLapTime)}`);
+                resetRace();
+            } else {
+                // Reset checkpoints
+                state.checkpointsPassed = 0;
+                checkpoints.forEach(cp => {
+                    cp.passed = false;
+                    cp.mesh.getMaterial().setColor(new BoxEngine.Color(0, 1, 1));
+                });
+                
+                lapStartTime = performance.now();
+            }
+        }
+
+        function resetRace() {
+            state.currentLap = 1;
+            state.totalTime = 0;
+            state.bestLapTime = Infinity;
+            state.checkpointsPassed = 0;
+            
+            checkpoints.forEach(cp => {
+                cp.passed = false;
+                cp.mesh.getMaterial().setColor(new BoxEngine.Color(0, 1, 1));
+            });
+            
+            car.setPosition(0, 0.5, 0);
+            state.speed = 0;
+            carRotation = 0;
+            
+            lapStartTime = performance.now();
+        }
+
+        function formatTime(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            const ms = Math.floor((seconds % 1) * 100);
+            return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}.${ms.toString().padStart(2, '0')}`;
+        }
+
+        function updateUI() {
+            document.getElementById('speed').textContent = Math.round(state.speed * 200);
+            document.getElementById('lap').textContent = `${state.currentLap}/${state.totalLaps}`;
+            document.getElementById('time').textContent = formatTime(state.totalTime);
+            document.getElementById('best').textContent = state.bestLapTime === Infinity ? '--:--' : formatTime(state.bestLapTime);
+            document.getElementById('lapTime').textContent = formatTime(state.lapTime);
+        }
+
+        function updateMinimap(playerPos) {
+            const canvas = document.getElementById('minimapCanvas');
+            if (!canvas) return;
+            
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, 150, 150);
+            
+            // Draw track
+            ctx.strokeStyle = '#666';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            
+            trackPoints.forEach((p, i) => {
+                const x = (p.x + 15) * 2;
+                const y = (p.z + 50) * 2;
+                
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+            ctx.closePath();
+            ctx.stroke();
+            
+            // Draw player
+            const playerX = (playerPos.x + 15) * 2;
+            const playerY = (playerPos.z + 50) * 2;
+            
+            ctx.fillStyle = '#f00';
+            ctx.beginPath();
+            ctx.arc(playerX, playerY, 4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function setupInput() {
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                e.preventDefault();
+            });
+            
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+        }
+
+        // Start game
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

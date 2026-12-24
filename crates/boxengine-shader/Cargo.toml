@@ -1,0 +1,19 @@
+[package]
+name = "boxengine-shader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine material shader library: WGSL source of truth, transpiled to GLSL ES 3.00"
+publish = false
+
+[dependencies]
+# None at runtime: the GLSL is produced by `build.rs` and embedded with
+# `include_str!`, so shipping the engine never carries a shader compiler.
+
+[build-dependencies]
+# WGSL in -> GLSL ES 3.00 out. Build-time only: zero WASM bytes.
+naga = { version = "23", features = ["wgsl-in", "glsl-out"] }
+
+[dev-dependencies]
+# Lets tests re-run the pipeline and assert on diagnostics.
+naga = { version = "23", features = ["wgsl-in", "glsl-out"] }

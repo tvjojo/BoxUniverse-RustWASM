@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="generator" content="boxengine-php/1.0" />
+<meta name="boxengine-gallery" content="php-samples" />
+<title>BoxEngine PHP SDK · 样例画廊</title>
+<link rel="icon" href="data:," />
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; padding: 48px 24px 64px;
+    background: radial-gradient(1200px 600px at 20% -10%, #16233d 0%, #05070c 62%);
+    color: #dbe6fb; font: 15px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; }
+  header { margin-bottom: 32px; }
+  .eyebrow { color: #6ea8ff; font: 600 12px/1.4 ui-monospace, monospace; letter-spacing: .12em;
+    text-transform: uppercase; }
+  h1 { margin: 8px 0 12px; font-size: clamp(28px, 4vw, 42px); line-height: 1.15; }
+  .lead { max-width: 760px; color: #9fb2d4; margin: 0; }
+  .start { margin-top: 22px; padding: 16px 18px; border: 1px solid #23324f; border-radius: 12px;
+    background: rgba(10, 17, 31, .78); }
+  .start strong { display: block; margin-bottom: 8px; color: #e8f0ff; }
+  pre { margin: 0; overflow-x: auto; color: #b9d4ff; font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .card { display: flex; flex-direction: column; padding: 20px; border: 1px solid #22304b;
+    border-radius: 14px; background: rgba(12, 19, 34, .88); }
+  .card h2 { margin: 0 0 8px; font-size: 19px; }
+  .card h2 a { color: #eef4ff; text-decoration: none; }
+  .card h2 a:hover { color: #7eb2ff; }
+  .card p { margin: 0 0 14px; color: #9fb2d4; font-size: 14px; }
+  dl { margin: 0 0 18px; display: grid; gap: 6px; font-size: 13px; }
+  dl div { display: grid; grid-template-columns: 72px 1fr; gap: 8px; }
+  dt { color: #7086ae; }
+  dd { margin: 0; color: #c7d8f7; overflow-wrap: anywhere; }
+  code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+  .open { margin-top: auto; align-self: flex-start; padding: 8px 13px; border-radius: 8px;
+    background: #2d6cdf; color: #fff; text-decoration: none; font-weight: 600; font-size: 13px; }
+  .open:hover { background: #3f7ff2; }
+  footer { margin-top: 34px; color: #7086ae; font-size: 13px; }
+  footer code { color: #a9c4ee; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">BoxEngine PHP SDK</div>
+    <h1>PHP 生成样例画廊</h1>
+    <p class="lead">以下 3 个样例页全部由 PHP 服务端使用 <code>SceneBuilder</code> 构建 .boxscene v1，再由
+    浏览器中的 Rust/WASM WebGL2 内核完成渲染。页面是提交到仓库的确定性产物，可同时通过动态路由或静态文件访问。</p>
+    <div class="start">
+      <strong>启动方式（在仓库根目录执行）</strong>
+      <pre>php -S 127.0.0.1:8080 php/examples/router.php   # 动态路由：/ /basic /boxscene /showcase /health /samples.json
+php -S 127.0.0.1:8000                         # 静态文件：/examples/php/index.html</pre>
+    </div>
+  </header>
+
+  <section class="grid" aria-label="PHP 样例">
+    <article class="card">
+      <h2><a href="basic.html">基础场景</a></h2>
+      <p>地面、台座、立方体、球体、圆柱与两盏灯的基础 .boxscene 场景。</p>
+      <dl>
+        <div><dt>页面</dt><dd><code>examples/php/basic.html</code></dd></div>
+        <div><dt>动态路由</dt><dd><code>/basic</code></dd></div>
+        <div><dt>生成器</dt><dd><code>php/examples/basic.php</code></dd></div>
+        <div><dt>场景规模</dt><dd>6 节点 · 2 灯 · 1 相机</dd></div>
+      </dl>
+      <a class="open" href="basic.html">打开样例 →</a>
+    </article>
+    <article class="card">
+      <h2><a href="boxscene.html">完整 .boxscene 样例</a></h2>
+      <p>与 Node SDK 完全一致的跨语言基准场景：Group 层级、PBR 材质、阴影与三盏灯。</p>
+      <dl>
+        <div><dt>页面</dt><dd><code>examples/php/boxscene.html</code></dd></div>
+        <div><dt>动态路由</dt><dd><code>/boxscene</code></dd></div>
+        <div><dt>生成器</dt><dd><code>php/examples/boxscene.php</code></dd></div>
+        <div><dt>场景规模</dt><dd>9 节点 · 3 灯 · 1 相机</dd></div>
+      </dl>
+      <a class="open" href="boxscene.html">打开样例 →</a>
+    </article>
+    <article class="card">
+      <h2><a href="showcase.html">Showcase 旋转展台</a></h2>
+      <p>全部六种图元、PBR 材质、三盏灯，以及 PHP 注入的内联旋转动画脚本。</p>
+      <dl>
+        <div><dt>页面</dt><dd><code>examples/php/showcase.html</code></dd></div>
+        <div><dt>动态路由</dt><dd><code>/showcase</code></dd></div>
+        <div><dt>生成器</dt><dd><code>php/examples/showcase.php</code></dd></div>
+        <div><dt>场景规模</dt><dd>9 节点 · 3 灯 · 1 相机</dd></div>
+      </dl>
+      <a class="open" href="showcase.html">打开样例 →</a>
+    </article>
+  </section>
+
+  <footer>
+    重新生成全部页面：<code>php php/examples/basic.php &amp;&amp; php php/examples/boxscene.php &amp;&amp;
+    php php/examples/showcase.php &amp;&amp; php php/examples/gallery.php</code> ·
+    校验：<code>php php/tests/run.php</code>
+  </footer>
+</main>
+</body>
+</html>

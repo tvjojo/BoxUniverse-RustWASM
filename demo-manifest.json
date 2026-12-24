@@ -1,0 +1,1754 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "tools/build-demo-manifest.mjs",
+  "note": "真实性徽章由构建脚本注入 dist-demos；本文件不修改 examples 源文件。",
+  "totals": {
+    "pages": 217,
+    "demos": 205,
+    "aux": 12,
+    "real": 86,
+    "partial": 120,
+    "canvas2d": 7,
+    "broken": 0,
+    "uiMock": 4,
+    "legacy": 0
+  },
+  "pages": [
+    {
+      "path": "examples/animation/index.html",
+      "kind": "aux",
+      "renderer": "unknown",
+      "status": "ui-mock",
+      "evidence": "no verified engine entry point",
+      "bytes": 14577
+    },
+    {
+      "path": "examples/basic/index.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 4097
+    },
+    {
+      "path": "examples/compare/pbr-shadows.html",
+      "kind": "demo",
+      "renderer": "dual-path-compare",
+      "status": "real",
+      "evidence": "side-by-side Rust WebGL2 and legacy TS WebGL2 PBR/shadow comparison with synchronized controls; verified by js/e2e/compare-pbr-shadows.spec.ts (pixel readback on both paths)",
+      "bytes": 13876
+    },
+    {
+      "path": "examples/compat/animation.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 5927
+    },
+    {
+      "path": "examples/compat/controls.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 6698
+    },
+    {
+      "path": "examples/compat/curves-lod-labels.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 9108
+    },
+    {
+      "path": "examples/compat/layers-events.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 6683
+    },
+    {
+      "path": "examples/compat/lights.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 3200
+    },
+    {
+      "path": "examples/compat/materials.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 3075
+    },
+    {
+      "path": "examples/compat/orbit.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 2776
+    },
+    {
+      "path": "examples/compat/pbr-maps.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 5865
+    },
+    {
+      "path": "examples/compat/pbr-room.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 6458
+    },
+    {
+      "path": "examples/compat/pick.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 3173
+    },
+    {
+      "path": "examples/compat/post-environment.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 7131
+    },
+    {
+      "path": "examples/compat/post.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 2584
+    },
+    {
+      "path": "examples/compat/shadows.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 2830
+    },
+    {
+      "path": "examples/compat/shapes.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 7174
+    },
+    {
+      "path": "examples/compat/texture-loader.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 7499
+    },
+    {
+      "path": "examples/compat/texture.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade over the Rust WebGL2 renderer; verified by js/tests/compat*.test.ts + js/e2e/compat-demos.spec.ts + js/e2e/compat-controls-animation.spec.ts + js/e2e/compat-curves-lod-css2d.spec.ts + js/e2e/compat-shapes.spec.ts + js/e2e/compat-layers-events.spec.ts + js/e2e/compat-texture-loaders.spec.ts + js/e2e/compat-post-environment.spec.ts",
+      "bytes": 5460
+    },
+    {
+      "path": "examples/complete/index.html",
+      "kind": "aux",
+      "renderer": "unknown",
+      "status": "ui-mock",
+      "evidence": "no verified engine entry point",
+      "bytes": 17101
+    },
+    {
+      "path": "examples/games/collect-quest.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade + game runtime over the Rust WebGL2 renderer; verified by js/tests/game.test.ts + js/tests/compat.test.ts + js/e2e/game-demos.spec.ts",
+      "bytes": 9681
+    },
+    {
+      "path": "examples/games/showcase-3d.html",
+      "kind": "demo",
+      "renderer": "three-compat-wasm",
+      "status": "real",
+      "evidence": "three.js-compatible façade + game runtime over the Rust WebGL2 renderer; verified by js/tests/game.test.ts + js/tests/compat.test.ts + js/e2e/game-demos.spec.ts",
+      "bytes": 7081
+    },
+    {
+      "path": "examples/php/basic.html",
+      "kind": "demo",
+      "renderer": "php-generated-wasm",
+      "status": "real",
+      "evidence": "PHP SDK generated .boxscene + Rust WebGL2 renderer; verified by php/tests/run.php + js/e2e/php-samples.spec.ts + sdk-demos.spec.ts",
+      "bytes": 5496
+    },
+    {
+      "path": "examples/php/boxscene.html",
+      "kind": "demo",
+      "renderer": "php-generated-wasm",
+      "status": "real",
+      "evidence": "PHP SDK generated .boxscene + Rust WebGL2 renderer; verified by php/tests/run.php + js/e2e/php-samples.spec.ts + sdk-demos.spec.ts",
+      "bytes": 6337
+    },
+    {
+      "path": "examples/php/index.html",
+      "kind": "aux",
+      "renderer": "php-gallery",
+      "status": "real",
+      "evidence": "PHP SDK sample gallery linking generated .boxscene pages; verified by php/tests/run.php + js/e2e/php-samples.spec.ts",
+      "bytes": 5371
+    },
+    {
+      "path": "examples/php/showcase.html",
+      "kind": "demo",
+      "renderer": "php-generated-wasm",
+      "status": "real",
+      "evidence": "PHP SDK generated .boxscene + Rust WebGL2 renderer; verified by php/tests/run.php + js/e2e/php-samples.spec.ts + sdk-demos.spec.ts",
+      "bytes": 6788
+    },
+    {
+      "path": "examples/physics/index.html",
+      "kind": "aux",
+      "renderer": "unknown",
+      "status": "ui-mock",
+      "evidence": "no verified engine entry point",
+      "bytes": 10672
+    },
+    {
+      "path": "examples/rust/alpha-cutout.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6109
+    },
+    {
+      "path": "examples/rust/animation-blend.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 7253
+    },
+    {
+      "path": "examples/rust/animation-crowd.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6708
+    },
+    {
+      "path": "examples/rust/animation-properties.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 7809
+    },
+    {
+      "path": "examples/rust/batched-mesh.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 11143
+    },
+    {
+      "path": "examples/rust/boxscene-texture.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 4159
+    },
+    {
+      "path": "examples/rust/boxscene.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6247
+    },
+    {
+      "path": "examples/rust/capabilities.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 11804
+    },
+    {
+      "path": "examples/rust/csm.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 4549
+    },
+    {
+      "path": "examples/rust/draco-model.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2717
+    },
+    {
+      "path": "examples/rust/flagship-arena.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 11117
+    },
+    {
+      "path": "examples/rust/flagship-city.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 11487
+    },
+    {
+      "path": "examples/rust/fxaa.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3920
+    },
+    {
+      "path": "examples/rust/gameplay.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 28336
+    },
+    {
+      "path": "examples/rust/gltf-alpha.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3284
+    },
+    {
+      "path": "examples/rust/gltf-animation.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2718
+    },
+    {
+      "path": "examples/rust/gltf-box.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2927
+    },
+    {
+      "path": "examples/rust/gltf-pbr-slots.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2902
+    },
+    {
+      "path": "examples/rust/hdr-env.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 9923
+    },
+    {
+      "path": "examples/rust/hierarchy.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3401
+    },
+    {
+      "path": "examples/rust/ibl.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 8489
+    },
+    {
+      "path": "examples/rust/inspector.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 4795
+    },
+    {
+      "path": "examples/rust/instanced-shadows.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 9980
+    },
+    {
+      "path": "examples/rust/instances.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 7024
+    },
+    {
+      "path": "examples/rust/ktx2-texture.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2660
+    },
+    {
+      "path": "examples/rust/lights.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3670
+    },
+    {
+      "path": "examples/rust/lit-cube.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 1662
+    },
+    {
+      "path": "examples/rust/loading-manager.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 7393
+    },
+    {
+      "path": "examples/rust/lod.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 5774
+    },
+    {
+      "path": "examples/rust/materials.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3177
+    },
+    {
+      "path": "examples/rust/meshopt-model.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2660
+    },
+    {
+      "path": "examples/rust/mobile.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 15227
+    },
+    {
+      "path": "examples/rust/morph-targets.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3583
+    },
+    {
+      "path": "examples/rust/particles.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 4719
+    },
+    {
+      "path": "examples/rust/pbr-shadows.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 8369
+    },
+    {
+      "path": "examples/rust/physics-character.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6267
+    },
+    {
+      "path": "examples/rust/physics-joints.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 8479
+    },
+    {
+      "path": "examples/rust/physics-stack.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3150
+    },
+    {
+      "path": "examples/rust/post-effects.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6772
+    },
+    {
+      "path": "examples/rust/post.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2978
+    },
+    {
+      "path": "examples/rust/primitives.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2524
+    },
+    {
+      "path": "examples/rust/rigged-bar.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3218
+    },
+    {
+      "path": "examples/rust/scene-grid.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 2558
+    },
+    {
+      "path": "examples/rust/shadows.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 5748
+    },
+    {
+      "path": "examples/rust/ssao.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 4922
+    },
+    {
+      "path": "examples/rust/state-stats.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 4251
+    },
+    {
+      "path": "examples/rust/texture-alpha.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6969
+    },
+    {
+      "path": "examples/rust/textured-cube.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 1678
+    },
+    {
+      "path": "examples/rust/textured-scene.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 3842
+    },
+    {
+      "path": "examples/rust/transparency.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 7053
+    },
+    {
+      "path": "examples/rust/triangle-sort.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6357
+    },
+    {
+      "path": "examples/rust/triangle.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 1965
+    },
+    {
+      "path": "examples/rust/worker-decode.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 6161
+    },
+    {
+      "path": "examples/rust/xr-ar.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 18585
+    },
+    {
+      "path": "examples/rust/xr.html",
+      "kind": "demo",
+      "renderer": "wasm-webgl2",
+      "status": "real",
+      "evidence": "Rust WebGL2 renderer; verified by crates/boxengine-wasm/tests + js/e2e/rust-demos.spec.ts",
+      "bytes": 20037
+    },
+    {
+      "path": "examples/standalone/01-geometry.html",
+      "kind": "aux",
+      "renderer": "inline-canvas2d",
+      "status": "canvas2d",
+      "evidence": "inline Canvas2D rendering",
+      "bytes": 25746
+    },
+    {
+      "path": "examples/standalone/02-materials-lighting.html",
+      "kind": "aux",
+      "renderer": "inline-canvas2d",
+      "status": "canvas2d",
+      "evidence": "inline Canvas2D rendering",
+      "bytes": 20662
+    },
+    {
+      "path": "examples/standalone/03-physics.html",
+      "kind": "aux",
+      "renderer": "inline-canvas2d",
+      "status": "canvas2d",
+      "evidence": "inline Canvas2D rendering",
+      "bytes": 18720
+    },
+    {
+      "path": "examples/standalone/04-particles.html",
+      "kind": "aux",
+      "renderer": "inline-canvas2d",
+      "status": "canvas2d",
+      "evidence": "inline Canvas2D rendering",
+      "bytes": 23729
+    },
+    {
+      "path": "examples/standalone/05-animation.html",
+      "kind": "aux",
+      "renderer": "inline-canvas2d",
+      "status": "canvas2d",
+      "evidence": "inline Canvas2D rendering",
+      "bytes": 20404
+    },
+    {
+      "path": "examples/standalone/06-scene-editor.html",
+      "kind": "aux",
+      "renderer": "inline-canvas2d",
+      "status": "canvas2d",
+      "evidence": "inline Canvas2D rendering",
+      "bytes": 28674
+    },
+    {
+      "path": "examples/standalone/07-complete-demo.html",
+      "kind": "aux",
+      "renderer": "inline-canvas2d",
+      "status": "canvas2d",
+      "evidence": "inline Canvas2D rendering",
+      "bytes": 30362
+    },
+    {
+      "path": "examples/standalone/index.html",
+      "kind": "aux",
+      "renderer": "unknown",
+      "status": "ui-mock",
+      "evidence": "no verified engine entry point",
+      "bytes": 16043
+    },
+    {
+      "path": "examples/wasm/advanced-animation.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 17908
+    },
+    {
+      "path": "examples/wasm/advanced-animation2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11507
+    },
+    {
+      "path": "examples/wasm/advanced-lighting.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13191
+    },
+    {
+      "path": "examples/wasm/advanced-lighting2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10424
+    },
+    {
+      "path": "examples/wasm/advanced-particles.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 17391
+    },
+    {
+      "path": "examples/wasm/advanced-particles2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15672
+    },
+    {
+      "path": "examples/wasm/advanced-postprocess.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 8915
+    },
+    {
+      "path": "examples/wasm/advanced-postprocess2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 8528
+    },
+    {
+      "path": "examples/wasm/advanced-shadows.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11504
+    },
+    {
+      "path": "examples/wasm/advanced-water.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12907
+    },
+    {
+      "path": "examples/wasm/animation.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 20719
+    },
+    {
+      "path": "examples/wasm/audio-synthesis.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9848
+    },
+    {
+      "path": "examples/wasm/audio-synthesis2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 8798
+    },
+    {
+      "path": "examples/wasm/audio-viz.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11535
+    },
+    {
+      "path": "examples/wasm/basic.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 15549
+    },
+    {
+      "path": "examples/wasm/basketball.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 20922
+    },
+    {
+      "path": "examples/wasm/benchmark.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 20666
+    },
+    {
+      "path": "examples/wasm/breakout.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10138
+    },
+    {
+      "path": "examples/wasm/camera.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 10829
+    },
+    {
+      "path": "examples/wasm/card-game.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12712
+    },
+    {
+      "path": "examples/wasm/chart3d.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 8184
+    },
+    {
+      "path": "examples/wasm/cinematic-camera.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 16842
+    },
+    {
+      "path": "examples/wasm/city-builder.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9899
+    },
+    {
+      "path": "examples/wasm/cloth-sim.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 17367
+    },
+    {
+      "path": "examples/wasm/complete.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 19329
+    },
+    {
+      "path": "examples/wasm/compute-shader.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11941
+    },
+    {
+      "path": "examples/wasm/dashboard.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 9461
+    },
+    {
+      "path": "examples/wasm/data-viz.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9384
+    },
+    {
+      "path": "examples/wasm/decals.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10860
+    },
+    {
+      "path": "examples/wasm/dynamic-resolution.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12178
+    },
+    {
+      "path": "examples/wasm/dynamic-resolution2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10012
+    },
+    {
+      "path": "examples/wasm/education.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9942
+    },
+    {
+      "path": "examples/wasm/features-demo.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 16571
+    },
+    {
+      "path": "examples/wasm/fps-game.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 19106
+    },
+    {
+      "path": "examples/wasm/gi-baking.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13782
+    },
+    {
+      "path": "examples/wasm/gi-baking2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9880
+    },
+    {
+      "path": "examples/wasm/gi-probes.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14122
+    },
+    {
+      "path": "examples/wasm/globe.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12761
+    },
+    {
+      "path": "examples/wasm/glow.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 8571
+    },
+    {
+      "path": "examples/wasm/gpu-compute.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11703
+    },
+    {
+      "path": "examples/wasm/gpu-driven.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10356
+    },
+    {
+      "path": "examples/wasm/gpu-particles.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14634
+    },
+    {
+      "path": "examples/wasm/instanced-bench.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 16233
+    },
+    {
+      "path": "examples/wasm/interaction.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 24219
+    },
+    {
+      "path": "examples/wasm/lighting-models.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 8802
+    },
+    {
+      "path": "examples/wasm/lightmap-baking.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11100
+    },
+    {
+      "path": "examples/wasm/lightmap-baking2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9521
+    },
+    {
+      "path": "examples/wasm/loading.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 11834
+    },
+    {
+      "path": "examples/wasm/lod-system.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15649
+    },
+    {
+      "path": "examples/wasm/match3.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15123
+    },
+    {
+      "path": "examples/wasm/material-editor.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14606
+    },
+    {
+      "path": "examples/wasm/material-editor2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11597
+    },
+    {
+      "path": "examples/wasm/material-system.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9661
+    },
+    {
+      "path": "examples/wasm/materials.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 19572
+    },
+    {
+      "path": "examples/wasm/maze.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11453
+    },
+    {
+      "path": "examples/wasm/model-loader.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15565
+    },
+    {
+      "path": "examples/wasm/model-viewer.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 21269
+    },
+    {
+      "path": "examples/wasm/morphing.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 10065
+    },
+    {
+      "path": "examples/wasm/multi-camera.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12646
+    },
+    {
+      "path": "examples/wasm/multi-pass.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13082
+    },
+    {
+      "path": "examples/wasm/multi-resolution.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10805
+    },
+    {
+      "path": "examples/wasm/multi-view-render.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 8245
+    },
+    {
+      "path": "examples/wasm/multi-view.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 8096
+    },
+    {
+      "path": "examples/wasm/multi-view2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 7697
+    },
+    {
+      "path": "examples/wasm/multipass-render.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9753
+    },
+    {
+      "path": "examples/wasm/multithreading.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10300
+    },
+    {
+      "path": "examples/wasm/nanite-lod.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13113
+    },
+    {
+      "path": "examples/wasm/occlusion-culling.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13585
+    },
+    {
+      "path": "examples/wasm/ocean.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13623
+    },
+    {
+      "path": "examples/wasm/particles.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13769
+    },
+    {
+      "path": "examples/wasm/pbr-maps.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "real",
+      "evidence": "legacy TypeScript WebGL2 PBR with all six material map slots (albedo/normal/roughness/metallic/emissive/occlusion), per-slot UV repeat/offset and directional shadows; verified by js/e2e/legacy-pbr-maps.spec.ts (pixel readback)",
+      "bytes": 14005
+    },
+    {
+      "path": "examples/wasm/pbr-shadows.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "real",
+      "evidence": "legacy TypeScript WebGL2 bundle with Cook-Torrance GGX PBR + 1024² directional shadow map (3×3 PCF); verified by js/e2e/legacy-pbr-shadows.spec.ts (pixel readback)",
+      "bytes": 7258
+    },
+    {
+      "path": "examples/wasm/performance.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 20690
+    },
+    {
+      "path": "examples/wasm/physics.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 16747
+    },
+    {
+      "path": "examples/wasm/platformer.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14669
+    },
+    {
+      "path": "examples/wasm/post-pipeline.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14419
+    },
+    {
+      "path": "examples/wasm/post-process.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 13763
+    },
+    {
+      "path": "examples/wasm/procedural-audio.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9875
+    },
+    {
+      "path": "examples/wasm/procedural-city.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14641
+    },
+    {
+      "path": "examples/wasm/procedural-geo.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12159
+    },
+    {
+      "path": "examples/wasm/procedural-sky.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12021
+    },
+    {
+      "path": "examples/wasm/procedural-sky2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12722
+    },
+    {
+      "path": "examples/wasm/procedural-sky3.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9550
+    },
+    {
+      "path": "examples/wasm/procedural-terrain.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15345
+    },
+    {
+      "path": "examples/wasm/procedural.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 17199
+    },
+    {
+      "path": "examples/wasm/product-config.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11332
+    },
+    {
+      "path": "examples/wasm/racing.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 19734
+    },
+    {
+      "path": "examples/wasm/ray-marching.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9673
+    },
+    {
+      "path": "examples/wasm/ray-tracing.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11864
+    },
+    {
+      "path": "examples/wasm/rhythm.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12852
+    },
+    {
+      "path": "examples/wasm/rpg-character.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 28310
+    },
+    {
+      "path": "examples/wasm/sandbox.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11008
+    },
+    {
+      "path": "examples/wasm/scroll3d.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 8999
+    },
+    {
+      "path": "examples/wasm/serialization.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 19158
+    },
+    {
+      "path": "examples/wasm/shader-effects.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14974
+    },
+    {
+      "path": "examples/wasm/shadows.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10722
+    },
+    {
+      "path": "examples/wasm/shmup.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12229
+    },
+    {
+      "path": "examples/wasm/skeletal-anim.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 23545
+    },
+    {
+      "path": "examples/wasm/sky-weather.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12631
+    },
+    {
+      "path": "examples/wasm/solar.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 9357
+    },
+    {
+      "path": "examples/wasm/strategy.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11881
+    },
+    {
+      "path": "examples/wasm/terrain.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15115
+    },
+    {
+      "path": "examples/wasm/test-simple.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 4728
+    },
+    {
+      "path": "examples/wasm/test.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 4499
+    },
+    {
+      "path": "examples/wasm/text3d.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 12312
+    },
+    {
+      "path": "examples/wasm/texture-pbr.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "real",
+      "evidence": "legacy TypeScript WebGL2 PBR with albedo texture binding, UV repeat/offset and directional shadows; verified by js/e2e/legacy-texture.spec.ts (pixel readback)",
+      "bytes": 9735
+    },
+    {
+      "path": "examples/wasm/texture-streaming.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12120
+    },
+    {
+      "path": "examples/wasm/texture.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 10619
+    },
+    {
+      "path": "examples/wasm/tower-defense.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 22848
+    },
+    {
+      "path": "examples/wasm/trail.html",
+      "kind": "demo",
+      "renderer": "legacy-ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-browser.js legacy global-class shim over the TypeScript WebGL2 PBR/shadow bundle (per-page visuals not individually verified; see README boundaries)",
+      "bytes": 10085
+    },
+    {
+      "path": "examples/wasm/tycoon.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9925
+    },
+    {
+      "path": "examples/wasm/vegetation.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15204
+    },
+    {
+      "path": "examples/wasm/virtual-texture-stream.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 11771
+    },
+    {
+      "path": "examples/wasm/virtual-texture.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12272
+    },
+    {
+      "path": "examples/wasm/virtual-texture2.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 9725
+    },
+    {
+      "path": "examples/wasm/virtual-tour.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 10101
+    },
+    {
+      "path": "examples/wasm/volumetric-effects.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14702
+    },
+    {
+      "path": "examples/wasm/volumetric-fog.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 12978
+    },
+    {
+      "path": "examples/wasm/water.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14533
+    },
+    {
+      "path": "examples/wasm/webgl2-demo.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 15928
+    },
+    {
+      "path": "examples/wasm/webgpu.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14199
+    },
+    {
+      "path": "examples/wasm/webxr.html",
+      "kind": "demo",
+      "renderer": "ts-bundle",
+      "status": "partial",
+      "evidence": "boxengine-bundle.js (TypeScript WebGL2 PBR/shadow bundle; per-page visuals not individually verified)",
+      "bytes": 14415
+    },
+    {
+      "path": "examples/webgpu/bloom.html",
+      "kind": "demo",
+      "renderer": "wasm-webgpu",
+      "status": "real",
+      "evidence": "Rust/wgpu WebGPU surface + triangle (preview backend); verified by js/e2e/rust-demos.spec.ts",
+      "bytes": 5439
+    },
+    {
+      "path": "examples/webgpu/particles.html",
+      "kind": "demo",
+      "renderer": "wasm-webgpu",
+      "status": "real",
+      "evidence": "Rust/wgpu WebGPU surface + triangle (preview backend); verified by js/e2e/rust-demos.spec.ts",
+      "bytes": 5226
+    },
+    {
+      "path": "examples/webgpu/pbr.html",
+      "kind": "demo",
+      "renderer": "wasm-webgpu",
+      "status": "real",
+      "evidence": "Rust/wgpu WebGPU surface + triangle (preview backend); verified by js/e2e/rust-demos.spec.ts",
+      "bytes": 3945
+    },
+    {
+      "path": "examples/webgpu/shadow.html",
+      "kind": "demo",
+      "renderer": "wasm-webgpu",
+      "status": "real",
+      "evidence": "Rust/wgpu WebGPU surface + triangle (preview backend); verified by js/e2e/rust-demos.spec.ts",
+      "bytes": 5369
+    },
+    {
+      "path": "examples/webgpu/triangle.html",
+      "kind": "demo",
+      "renderer": "wasm-webgpu",
+      "status": "real",
+      "evidence": "Rust/wgpu WebGPU surface + triangle (preview backend); verified by js/e2e/rust-demos.spec.ts",
+      "bytes": 3912
+    }
+  ]
+}

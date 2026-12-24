@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 体积雾/云系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #b0bec5;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #b0bec5; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #b0bec5; float: right; }
+        .fog-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(176,190,197,0.2);
+            border: 1px solid #b0bec5;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .fog-btn:hover { background: rgba(176,190,197,0.4); }
+        .fog-btn.active { background: rgba(176,190,197,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌫️ 体积雾/云系统</div>
+            
+            <div id="controls">
+                <h3>🎛️ 雾效参数</h3>
+                <div class="control-group">
+                    <label>雾密度 <span class="value" id="densityVal">0.1</span></label>
+                    <input type="range" min="0" max="1" step="0.01" value="0.1" id="densitySlider">
+                </div>
+                <div class="control-group">
+                    <label>雾起始距离 <span class="value" id="startVal">5</span></label>
+                    <input type="range" min="0" max="20" step="1" value="5" id="startSlider">
+                </div>
+                <div class="control-group">
+                    <label>雾结束距离 <span class="value" id="endVal">30</span></label>
+                    <input type="range" min="10" max="100" step="5" value="30" id="endSlider">
+                </div>
+                <div class="control-group">
+                    <label>雾高度 <span class="value" id="heightVal">5</span></label>
+                    <input type="range" min="0" max="20" step="1" value="5" id="heightSlider">
+                </div>
+                <div class="control-group">
+                    <label>风速 <span class="value" id="windVal">0.5</span></label>
+                    <input type="range" min="0" max="3" step="0.1" value="0.5" id="windSlider">
+                </div>
+                <button class="fog-btn" onclick="setFogType('linear')">线性雾</button>
+                <button class="fog-btn active" onclick="setFogType('exponential')">指数雾</button>
+                <button class="fog-btn" onclick="setFogType('volumetric')">体积雾</button>
+                <button class="fog-btn" onclick="toggleFog()">开关雾效</button>
+                <button class="fog-btn" onclick="toggleGodRays()">开关体积光</button>
+            </div>
+            
+            <div id="info">拖拽旋转视角 | 调节雾效参数 | 观察体积效果</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let fogDensity = 0.1;
+        let fogStart = 5;
+        let fogEnd = 30;
+        let fogHeight = 5;
+        let windSpeed = 0.5;
+        let fogType = 'exponential';
+        let fogEnabled = true;
+        let godRaysEnabled = false;
+        let time = 0;
+        let fogParticles = [];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 15);
+            cam.lookAt(0, 2, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -0.5, -0.5);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sun.setIntensity(1.5);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.35, 0.4));
+            ambient.setIntensity(0.3);
+
+            // Create scene
+            createScene();
+
+            // Create fog particles
+            createFogParticles();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001 * windSpeed;
+                
+                // Animate fog
+                if (fogEnabled) {
+                    animateFog();
+                }
+                
+                // Camera orbit
+                const camAngle = time * 0.05;
+                cam.setPosition(Math.sin(camAngle) * 15, 5, Math.cos(camAngle) * 15);
+                cam.lookAt(0, 2, 0);
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(100, 1, 100);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.25, 0.2));
+            ground.setMaterial(groundMat);
+
+            // Trees
+            for (let i = 0; i < 20; i++) {
+                const x = (Math.random() - 0.5) * 40;
+                const z = (Math.random() - 0.5) * 40;
+                
+                // Trunk
+                const trunk = scene.createMesh('trunk_' + i);
+                trunk.setPosition(x, 1, z);
+                trunk.setScale(0.3, 2, 0.3);
+                const trunkMat = new BoxEngine.Material('trunkMat_' + i);
+                trunkMat.setColor(new BoxEngine.Color(0.4, 0.25, 0.1));
+                trunk.setMaterial(trunkMat);
+
+                // Leaves
+                const leaves = scene.createMesh('leaves_' + i);
+                leaves.setPosition(x, 2.5, z);
+                leaves.setScale(1.5, 2, 1.5);
+                const leavesMat = new BoxEngine.Material('leavesMat_' + i);
+                leavesMat.setColor(new BoxEngine.Color(0.15, 0.4, 0.1));
+                leaves.setMaterial(leavesMat);
+            }
+
+            // Mountains
+            for (let i = 0; i < 5; i++) {
+                const mountain = scene.createMesh('mountain_' + i);
+                mountain.setPosition(
+                    (Math.random() - 0.5) * 60,
+                    5,
+                    -30 + Math.random() * 10
+                );
+                mountain.setScale(10 + Math.random() * 10, 10 + Math.random() * 10, 10 + Math.random() * 10);
+                const mountainMat = new BoxEngine.Material('mountainMat_' + i);
+                mountainMat.setColor(new BoxEngine.Color(0.3, 0.35, 0.3));
+                mountain.setMaterial(mountainMat);
+            }
+
+            // Light source (for god rays)
+            const lightSource = scene.createMesh('lightSource');
+            lightSource.setPosition(-10, 15, -20);
+            lightSource.setScale(2, 2, 2);
+            const lightMat = new BoxEngine.Material('lightMat');
+            lightMat.setColor(new BoxEngine.Color(2, 1.8, 1.5));
+            lightMat.setEmissive(new BoxEngine.Color(2, 1.8, 1.5));
+            lightSource.setMaterial(lightMat);
+        }
+
+        function createFogParticles() {
+            fogParticles = [];
+            
+            for (let i = 0; i < 50; i++) {
+                const particle = scene.createMesh('fog_' + i);
+                particle.setPosition(
+                    (Math.random() - 0.5) * 40,
+                    Math.random() * fogHeight,
+                    (Math.random() - 0.5) * 40
+                );
+                particle.setScale(
+                    2 + Math.random() * 4,
+                    1 + Math.random() * 2,
+                    2 + Math.random() * 4
+                );
+                const particleMat = new BoxEngine.Material('fogMat_' + i);
+                particleMat.setColor(new BoxEngine.Color(0.7, 0.75, 0.8));
+                particleMat.setOpacity(0.2 + Math.random() * 0.2);
+                particle.setMaterial(particleMat);
+                
+                fogParticles.push({
+                    mesh: particle,
+                    speed: 0.1 + Math.random() * 0.3,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        function animateFog() {
+            fogParticles.forEach((particle, i) => {
+                const p = particle.mesh.position;
+                p.x += Math.sin(time + particle.phase) * particle.speed * 0.1;
+                p.z += Math.cos(time * 0.7 + particle.phase) * particle.speed * 0.1;
+                
+                // Wrap around
+                if (p.x > 20) p.x = -20;
+                if (p.x < -20) p.x = 20;
+                if (p.z > 20) p.z = -20;
+                if (p.z < -20) p.z = 20;
+            });
+        }
+
+        function setFogType(type) {
+            fogType = type;
+            document.querySelectorAll('.fog-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function toggleFog() {
+            fogEnabled = !fogEnabled;
+            fogParticles.forEach(p => p.mesh.setVisible(fogEnabled));
+            event.target.classList.toggle('active', fogEnabled);
+        }
+
+        function toggleGodRays() {
+            godRaysEnabled = !godRaysEnabled;
+            event.target.classList.toggle('active', godRaysEnabled);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 2, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('densitySlider').addEventListener('input', (e) => {
+                fogDensity = parseFloat(e.target.value);
+                document.getElementById('densityVal').textContent = fogDensity.toFixed(2);
+            });
+
+            document.getElementById('startSlider').addEventListener('input', (e) => {
+                fogStart = parseInt(e.target.value);
+                document.getElementById('startVal').textContent = fogStart;
+            });
+
+            document.getElementById('endSlider').addEventListener('input', (e) => {
+                fogEnd = parseInt(e.target.value);
+                document.getElementById('endVal').textContent = fogEnd;
+            });
+
+            document.getElementById('heightSlider').addEventListener('input', (e) => {
+                fogHeight = parseInt(e.target.value);
+                document.getElementById('heightVal').textContent = fogHeight;
+            });
+
+            document.getElementById('windSlider').addEventListener('input', (e) => {
+                windSpeed = parseFloat(e.target.value);
+                document.getElementById('windVal').textContent = windSpeed.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

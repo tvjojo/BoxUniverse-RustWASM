@@ -1,0 +1,49 @@
+[package]
+name = "boxengine-loader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine loader: asset loading"
+
+[dependencies]
+boxengine-core = { path = "../boxengine-core" }
+boxengine-format = { path = "../boxengine-format" }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+glam = { workspace = true }
+png = "0.17"
+jpeg-decoder = "0.3"
+# Pure-Rust Draco decoder (P2-A6); encoder is a dev-dependency used only by
+# the fixture generator and round-trip tests, so it never enters the WASM build.
+draco-core = { version = "2.5", default-features = false, features = [
+    "decoder",
+    "edgebreaker_valence_decode",
+    "legacy_bitstream_decode",
+] }
+# Pure-Rust Basis Universal transcoder for KTX2 textures (P2-A7).
+basisu = "0.1"
+# Pure-Rust meshoptimizer codecs for EXT_meshopt_compression (P2-A8).
+meshopt-pure = "1.3"
+# Inflate backend for OpenEXR ZIP/ZIPS blocks (P3-11). png already pulls in
+# miniz_oxide 0.8, so this reuses the same compiled object in the WASM build.
+miniz_oxide = "0.8"
+thiserror = "1"
+
+[dev-dependencies]
+# Generates an in-memory JPEG so the decode path is covered without
+# vendoring a binary fixture.
+jpeg-encoder = "0.6"
+# Encoder half of the Draco fixture generator / round-trip tests.
+draco-core = { version = "2.5", default-features = false, features = [
+    "encoder",
+    "edgebreaker_valence_encode",
+    "legacy_bitstream_encode",
+] }
+# Encodes the repository's KTX2 fixture (Basis ETC1S + mip chain); dev-only.
+imgio = { version = "0.2", default-features = false }
+# Dev-only reference EXR encoder/decoder: generates P3-11 fixtures and
+# cross-checks the in-tree scanline decoder. Never part of the WASM build.
+# Rayon is disabled: the tests write small images sequentially.
+exr = { version = "1.7", default-features = false }

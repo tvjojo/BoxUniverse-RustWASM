@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 贴花系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff6600;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 200px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff6600; margin-bottom: 10px; font-size: 14px; }
+        .decal-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,102,0,0.2);
+            border: 1px solid #ff6600;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .decal-btn:hover { background: rgba(255,102,0,0.4); }
+        .decal-btn.active { background: rgba(255,102,0,0.6); }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ff6600; float: right; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🏷️ 贴花系统</div>
+            
+            <div id="controls">
+                <h3>🎨 贴花类型</h3>
+                <button class="decal-btn active" onclick="setDecalType('bullet')">💥 弹孔</button>
+                <button class="decal-btn" onclick="setDecalType('blood')">🩸 血迹</button>
+                <button class="decal-btn" onclick="setDecalType('scorch')">🔥 烧焦</button>
+                <button class="decal-btn" onclick="setDecalType('paint')">🎨 涂鸦</button>
+                <button class="decal-btn" onclick="setDecalType('logo')">🏷️ 标志</button>
+                
+                <div class="control-group" style="margin-top: 15px;">
+                    <label>贴花大小 <span class="value" id="sizeVal">1.0</span></label>
+                    <input type="range" min="0.1" max="2" step="0.1" value="1" id="sizeSlider">
+                </div>
+                <div class="control-group">
+                    <label>贴花透明度 <span class="value" id="opacityVal">0.8</span></label>
+                    <input type="range" min="0" max="1" step="0.1" value="0.8" id="opacitySlider">
+                </div>
+                <button class="decal-btn" onclick="clearDecals()">清除所有贴花</button>
+            </div>
+            
+            <div id="info">点击物体表面放置贴花 | 可叠加多个贴花</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let decals = [];
+        let currentDecalType = 'bullet';
+        let decalSize = 1.0;
+        let decalOpacity = 0.8;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 3, 6);
+            cam.lookAt(0, 1, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Create scene objects
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 6, 3, Math.cos(time) * 6);
+                cam.lookAt(0, 1, 0);
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(10, 0.2, 10);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.35, 0.3));
+            ground.setMaterial(groundMat);
+
+            // Wall
+            const wall = scene.createMesh('wall');
+            wall.setPosition(0, 2, -3);
+            wall.setScale(8, 4, 0.2);
+            const wallMat = new BoxEngine.Material('wallMat');
+            wallMat.setColor(new BoxEngine.Color(0.7, 0.7, 0.72));
+            wall.setMaterial(wallMat);
+
+            // Cube
+            const cube = scene.createMesh('cube');
+            cube.setPosition(-2, 0.5, 0);
+            cube.setScale(1, 1, 1);
+            const cubeMat = new BoxEngine.Material('cubeMat');
+            cubeMat.setColor(new BoxEngine.Color(0.6, 0.4, 0.2));
+            cube.setMaterial(cubeMat);
+
+            // Cylinder
+            const cylinder = scene.createMesh('cylinder');
+            cylinder.setPosition(2, 0.75, 0);
+            cylinder.setScale(0.5, 1.5, 0.5);
+            const cylinderMat = new BoxEngine.Material('cylinderMat');
+            cylinderMat.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            cylinder.setMaterial(cylinderMat);
+
+            // Sphere
+            const sphere = scene.createMesh('sphere');
+            sphere.setPosition(0, 0.75, 2);
+            sphere.setScale(1.5, 1.5, 1.5);
+            const sphereMat = new BoxEngine.Material('sphereMat');
+            sphereMat.setColor(new BoxEngine.Color(0.5, 0.3, 0.5));
+            sphere.setMaterial(sphereMat);
+        }
+
+        function setDecalType(type) {
+            currentDecalType = type;
+            document.querySelectorAll('.decal-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function addDecal(position, normal) {
+            const decal = scene.createMesh('decal_' + decals.length);
+            decal.setPosition(
+                position.x + normal.x * 0.01,
+                position.y + normal.y * 0.01,
+                position.z + normal.z * 0.01
+            );
+            decal.setScale(decalSize, decalSize, decalSize);
+
+            const mat = new BoxEngine.Material('decalMat_' + decals.length);
+            
+            switch (currentDecalType) {
+                case 'bullet':
+                    mat.setColor(new BoxEngine.Color(0.1, 0.1, 0.1));
+                    break;
+                case 'blood':
+                    mat.setColor(new BoxEngine.Color(0.7, 0.1, 0.1));
+                    break;
+                case 'scorch':
+                    mat.setColor(new BoxEngine.Color(0.2, 0.15, 0.1));
+                    break;
+                case 'paint':
+                    const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0]];
+                    const color = colors[decals.length % colors.length];
+                    mat.setColor(new BoxEngine.Color(...color));
+                    break;
+                case 'logo':
+                    mat.setColor(new BoxEngine.Color(1, 0.5, 0));
+                    break;
+            }
+            
+            mat.setOpacity(decalOpacity);
+            decal.setMaterial(mat);
+
+            decals.push({
+                mesh: decal,
+                type: currentDecalType,
+                lifetime: 30
+            });
+        }
+
+        function clearDecals() {
+            decals.forEach(d => d.mesh.setScale(0, 0, 0));
+            decals = [];
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { 
+                if (e.button === 0) {
+                    // Place decal at click position (simplified)
+                    const rect = canvas.getBoundingClientRect();
+                    const x = ((e.clientX - rect.left) / rect.width - 0.5) * 8;
+                    const z = ((e.clientY - rect.top) / rect.height - 0.5) * 8;
+                    
+                    // Find approximate surface position
+                    const position = { x, y: 0.5, z };
+                    const normal = { x: 0, y: 1, z: 0 };
+                    
+                    addDecal(position, normal);
+                } else {
+                    dragging = true;
+                    lastX = e.clientX;
+                }
+            });
+            
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('sizeSlider').addEventListener('input', (e) => {
+                decalSize = parseFloat(e.target.value);
+                document.getElementById('sizeVal').textContent = decalSize.toFixed(1);
+            });
+
+            document.getElementById('opacitySlider').addEventListener('input', (e) => {
+                decalOpacity = parseFloat(e.target.value);
+                document.getElementById('opacityVal').textContent = decalOpacity.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

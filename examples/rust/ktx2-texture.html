@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-A7 · Rust WebGL2 · KTX2 / Basis texture</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+
+// Repository-owned fixture: a cube whose base-colour texture is Basis
+// Universal ETC1S inside KTX2 with a full mip chain, referenced through
+// KHR_texture_basisu. The Rust loader transcodes it to RGBA8 at load time.
+const GLTF = '/examples/rust/assets/Ktx2Cube.glb';
+const response = await fetch(GLTF);
+const bytes = await response.arrayBuffer();
+const created = engine.load_gltf(new Uint8Array(bytes));
+
+engine.set_camera(1.8, 1.4, 3.4, 0, 0, 0);
+engine.set_camera_fov(45);
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.6, 0.5, 0);
+engine.set_color('sun', 1, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.95);
+
+engine.create_light('fill', 'point');
+engine.set_position('fill', 2.4, 1.8, 2.8);
+engine.set_color('fill', 0.6, 0.72, 1, 1);
+engine.set_light_intensity('fill', 6);
+engine.set_light_range('fill', 20);
+
+const textures = engine.texture_count();
+const ktx2 = engine.ktx2_count();
+const compressed = bytes.byteLength;
+
+let frames = 0;
+let last = performance.now();
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 500) {
+    const fps = (frames * 1000) / (now - last);
+    hud.textContent =
+      `KTX2 / Basis Universal (KHR_texture_basisu)\ncreated=${created} ` +
+      `textures=${textures} ktx2=${ktx2} file=${(compressed / 1024).toFixed(1)} KB` +
+      `\nETC1S 128² + 7 mips → RGBA8 · ${fps.toFixed(0)} fps`;
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Handles for the Playwright acceptance test (P2-A7).
+window.__boxengine = engine;
+window.__ktx2 = { created, textures, ktx2, compressed, url: GLTF };
+</script>
+</body>
+</html>

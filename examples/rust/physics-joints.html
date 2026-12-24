@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-C · Rust Joints · Distance 摆锤 / Slider 滑门 / 触发器</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 4.5, 15, 0, 3.0, 0);
+engine.set_camera_fov(55);
+engine.set_clear_color(0.02, 0.03, 0.05, 1);
+
+engine.init_physics(0, -9.81, 0);
+
+// --- 地面与灯光氛围 --------------------------------------------------------
+engine.create_mesh('floor', 'box');
+engine.set_position('floor', 0, -0.5, 0);
+engine.set_scale('floor', 22, 1, 12);
+engine.set_color('floor', 0.14, 0.17, 0.22, 1);
+engine.add_static_physics_body('floor');
+
+// --- Distance 摆锤 ---------------------------------------------------------
+const PIVOT = [-3, 5, 0];
+engine.create_mesh('pivot', 'sphere');
+engine.set_position('pivot', ...PIVOT);
+engine.set_scale('pivot', 0.3, 0.3, 0.3);
+engine.set_color('pivot', 0.75, 0.78, 0.85, 1);
+engine.add_static_physics_body('pivot');
+
+engine.create_mesh('bob', 'sphere');
+engine.set_position('bob', -1, 5, 0);
+engine.set_scale('bob', 0.5, 0.5, 0.5);
+engine.set_color('bob', 0.95, 0.55, 0.25, 1);
+engine.add_physics_body('bob', 1);
+
+engine.create_mesh('rope', 'box');
+engine.set_scale('rope', 0.05, 2, 0.05);
+engine.set_color('rope', 0.55, 0.60, 0.70, 1);
+
+const pendulum = engine.add_joint(
+  'distance', 'pivot', 'bob',
+  0, 0, 0, 0, 1, 0, 0, 0, 0,
+);
+
+// --- Slider 滑门 -----------------------------------------------------------
+const DOOR_START = [4, 1.4, 0];
+engine.create_mesh('door_frame', 'box');
+engine.set_position('door_frame', 4, 2.55, 0);
+engine.set_scale('door_frame', 4.4, 0.2, 0.25);
+engine.set_color('door_frame', 0.42, 0.46, 0.55, 1);
+engine.add_static_physics_body('door_frame');
+
+engine.create_mesh('door', 'box');
+engine.set_position('door', ...DOOR_START);
+engine.set_scale('door', 1.6, 2.0, 0.12);
+engine.set_color('door', 0.32, 0.58, 0.88, 1);
+engine.add_physics_body('door', 1);
+engine.set_physics_use_gravity('door', false);
+
+const slider = engine.add_joint(
+  'slider', 'door_frame', 'door',
+  ...DOOR_START, 1, 0, 0, -1.4, 1.4, 0,
+);
+
+// 滑门尽头的触发器：只发 Enter/Stay/Exit，不产生接触响应。
+engine.create_mesh('door_trigger', 'box');
+engine.set_position('door_trigger', 5.6, 1.4, 0);
+engine.set_scale('door_trigger', 1.0, 2.0, 1.0);
+engine.set_color('door_trigger', 0.30, 0.85, 0.45, 1);
+engine.add_static_physics_body('door_trigger');
+engine.set_physics_trigger('door_trigger', true);
+
+window.__boxengine = engine;
+
+let auto = true;
+let doorImpulseTimer = 0.9;
+let doorResetTimer = 0;
+let last = performance.now();
+let triggerLog = [];
+let rayLog = null;
+
+function stepAndCollect(frames, dt = 1 / 60) {
+  const triggers = [];
+  const breaks = [];
+  for (let i = 0; i < frames; i += 1) {
+    engine.physics_step(dt);
+    for (let j = 0; j < engine.trigger_event_count(); j += 1) {
+      triggers.push(engine.get_trigger_event(j));
+    }
+    for (let j = 0; j < engine.joint_break_event_count(); j += 1) {
+      breaks.push(engine.get_joint_break_event(j));
+    }
+  }
+  return { triggers, breaks };
+}
+
+function updateRope() {
+  const bob = engine.get_physics_position('bob');
+  if (!bob) return;
+  const dx = bob[0] - PIVOT[0];
+  const dy = bob[1] - PIVOT[1];
+  const length = Math.hypot(dx, dy) || 0.001;
+  engine.set_position('rope', (PIVOT[0] + bob[0]) * 0.5, (PIVOT[1] + bob[1]) * 0.5, 0);
+  engine.set_scale('rope', 0.05, length, 0.05);
+  engine.set_rotation('rope', 0, 0, Math.atan2(-dx, dy));
+}
+
+window.__physicsJoints = {
+  engine,
+  handles: { pendulum, slider },
+  setAuto(value) {
+    auto = Boolean(value);
+  },
+  step(frames, dt = 1 / 60) {
+    return stepAndCollect(frames, dt);
+  },
+  raycastDoor() {
+    // 从门前沿 -Z 射向门中心（初始 x=4）。
+    const hit = engine.raycast(4, 1.4, 6, 0, 0, -1, 20);
+    rayLog = hit
+      ? {
+          hit,
+          body: engine.raycast_hit_body(),
+          name: engine.raycast_hit_body_name(),
+        }
+      : null;
+    return rayLog;
+  },
+  pushDoor(impulse = 6) {
+    engine.apply_physics_impulse('door', impulse, 0, 0);
+  },
+  resetDoor() {
+    engine.set_physics_position('door', ...DOOR_START);
+    engine.set_physics_velocity('door', 0, 0, 0);
+  },
+  doorPosition() {
+    return engine.get_physics_position('door');
+  },
+  bobPosition() {
+    return engine.get_physics_position('bob');
+  },
+  triggerLog() {
+    return triggerLog;
+  },
+  breakTest() {
+    engine.create_mesh('break_anchor', 'sphere');
+    engine.set_position('break_anchor', 0, 8, -6);
+    engine.set_scale('break_anchor', 0.3, 0.3, 0.3);
+    engine.set_color('break_anchor', 0.85, 0.85, 0.9, 1);
+    engine.add_static_physics_body('break_anchor');
+
+    engine.create_mesh('break_bob', 'sphere');
+    engine.set_position('break_bob', 0, 6, -6);
+    engine.set_scale('break_bob', 0.4, 0.4, 0.4);
+    engine.set_color('break_bob', 0.92, 0.35, 0.30, 1);
+    engine.add_physics_body('break_bob', 1);
+
+    const handle = engine.add_joint(
+      'fixed_at', 'break_anchor', 'break_bob',
+      0, 8, -6, 0, 1, 0, 0, 0, 5,
+    );
+    const events = stepAndCollect(3).breaks;
+    return {
+      handle,
+      breakCount: events.length,
+      events,
+    };
+  },
+  hingeTest() {
+    engine.create_mesh('hinge_anchor', 'sphere');
+    engine.set_position('hinge_anchor', 7, 5, 0);
+    engine.set_scale('hinge_anchor', 0.3, 0.3, 0.3);
+    engine.set_color('hinge_anchor', 0.85, 0.85, 0.9, 1);
+    engine.add_static_physics_body('hinge_anchor');
+
+    engine.create_mesh('hinge_bob', 'sphere');
+    engine.set_position('hinge_bob', 8, 5, 0);
+    engine.set_scale('hinge_bob', 0.4, 0.4, 0.4);
+    engine.set_color('hinge_bob', 0.55, 0.85, 0.95, 1);
+    engine.add_physics_body('hinge_bob', 1);
+
+    const handle = engine.add_joint(
+      'hinge', 'hinge_anchor', 'hinge_bob',
+      7, 5, 0, 0, 1, 0, 0, 0, 0,
+    );
+    stepAndCollect(60);
+    return {
+      handle,
+      position: engine.get_physics_position('hinge_bob'),
+      reaction: engine.joint_reaction_force(handle),
+    };
+  },
+};
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 20);
+  last = now;
+
+  if (auto) {
+    engine.physics_step(dt);
+    for (let j = 0; j < engine.trigger_event_count(); j += 1) {
+      triggerLog.push(engine.get_trigger_event(j));
+    }
+    if (triggerLog.length > 40) {
+      triggerLog = triggerLog.slice(-40);
+    }
+
+    if (doorImpulseTimer > 0) {
+      doorImpulseTimer -= dt;
+      if (doorImpulseTimer <= 0) {
+        engine.apply_physics_impulse('door', 6, 0, 0);
+        doorResetTimer = 2.4;
+      }
+    } else if (doorResetTimer > 0) {
+      doorResetTimer -= dt;
+      if (doorResetTimer <= 0) {
+        engine.set_physics_position('door', ...DOOR_START);
+        engine.set_physics_velocity('door', 0, 0, 0);
+        doorImpulseTimer = 1.2;
+      }
+    }
+  }
+
+  updateRope();
+  engine.render(now);
+
+  const bob = engine.get_physics_position('bob') ?? [0, 0, 0];
+  const door = engine.get_physics_position('door') ?? [0, 0, 0];
+  const scene = engine.scene_stats();
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `bob         x ${bob[0].toFixed(2)}  y ${bob[1].toFixed(2)}\n` +
+    `door        x ${door[0].toFixed(2)}\n` +
+    `joints      ${engine.joint_count()}  reaction ${(
+      engine.joint_reaction_force(slider) ?? 0
+    ).toFixed(1)} N\n` +
+    `triggers    ${triggerLog.length ? triggerLog[triggerLog.length - 1][0] : '-'}\n` +
+    `ray name    ${rayLog?.name ?? '-'}\n` +
+    `draw calls  ${scene[0]}   culled ${scene[1]}\n` +
+    `fps         ${engine.fps().toFixed(1)}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

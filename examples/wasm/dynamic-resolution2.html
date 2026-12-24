@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 动态分辨率缩放</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00bcd4;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00bcd4; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #00bcd4; float: right; }
+        .drs-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,188,212,0.2);
+            border: 1px solid #00bcd4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .drs-btn:hover { background: rgba(0,188,212,0.4); }
+        .drs-btn.active { background: rgba(0,188,212,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #00bcd4; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">📐 动态分辨率缩放</div>
+            
+            <div id="controls">
+                <h3>🎛️ DRS设置</h3>
+                <div class="control-group">
+                    <label>目标FPS <span class="value" id="targetFpsVal">60</span></label>
+                    <input type="range" min="30" max="120" step="10" value="60" id="targetFpsSlider">
+                </div>
+                <div class="control-group">
+                    <label>最小分辨率 <span class="value" id="minResVal">0.5</span></label>
+                    <input type="range" min="0.25" max="1" step="0.05" value="0.5" id="minResSlider">
+                </div>
+                <div class="control-group">
+                    <label>最大分辨率 <span class="value" id="maxResVal">1.5</span></label>
+                    <input type="range" min="1" max="2" step="0.1" value="1.5" id="maxResSlider">
+                </div>
+                <button class="drs-btn active" onclick="toggleDRS()">启用DRS</button>
+                <button class="drs-btn" onclick="toggleDebug()">显示分辨率</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#00bcd4; margin-bottom:8px;">📊 DRS统计</h3>
+                <div class="stat-row"><span class="stat-label">当前FPS: </span><span class="stat-value" id="currentFps">60</span></div>
+                <div class="stat-row"><span class="stat-label">目标FPS: </span><span class="stat-value" id="targetFps">60</span></div>
+                <div class="stat-row"><span class="stat-label">分辨率缩放: </span><span class="stat-value" id="resScale">1.00</span></div>
+                <div class="stat-row"><span class="stat-label">渲染分辨率: </span><span class="stat-value" id="renderRes">1920x1080</span></div>
+                <div class="stat-row"><span class="stat-label">GPU负载: </span><span class="stat-value" id="gpuLoad">50%</span></div>
+            </div>
+            
+            <div id="info">动态调整渲染分辨率以维持目标帧率</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let drsEnabled = true;
+        let targetFps = 60;
+        let minResScale = 0.5;
+        let maxResScale = 1.5;
+        let currentResScale = 1.0;
+        let showDebug = false;
+        let frameCount = 0;
+        let lastFpsTime = performance.now();
+        let currentFps = 60;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(5, 5, 5);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Create scene
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                frameCount++;
+                const now = performance.now();
+                if (now - lastFpsTime >= 1000) {
+                    currentFps = frameCount;
+                    frameCount = 0;
+                    lastFpsTime = now;
+                    
+                    if (drsEnabled) updateDRS();
+                    updateStats();
+                }
+                
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 6, 4, Math.cos(time) * 6);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createScene() {
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 0.1, 20);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.22, 0.25));
+            ground.setMaterial(groundMat);
+
+            for (let i = 0; i < 100; i++) {
+                const obj = scene.createMesh('obj_' + i);
+                obj.setPosition((Math.random() - 0.5) * 20, Math.random() * 3, (Math.random() - 0.5) * 20);
+                obj.setScale(0.3 + Math.random() * 0.5, 0.3 + Math.random() * 0.5, 0.3 + Math.random() * 0.5);
+                const mat = new BoxEngine.Material('mat_' + i);
+                const hue = Math.random();
+                mat.setColor(new BoxEngine.Color(Math.sin(hue * Math.PI * 2) * 0.5 + 0.5, Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5, Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5));
+                obj.setMaterial(mat);
+            }
+        }
+
+        function updateDRS() {
+            const fpsDiff = currentFps - targetFps;
+            if (fpsDiff < -10) currentResScale = Math.max(minResScale, currentResScale - 0.05);
+            else if (fpsDiff > 10) currentResScale = Math.min(maxResScale, currentResScale + 0.05);
+        }
+
+        function toggleDRS() { drsEnabled = !drsEnabled; event.target.classList.toggle('active', drsEnabled); }
+        function toggleDebug() { showDebug = !showDebug; event.target.classList.toggle('active', showDebug); }
+
+        function updateStats() {
+            document.getElementById('currentFps').textContent = currentFps;
+            document.getElementById('targetFps').textContent = targetFps;
+            document.getElementById('resScale').textContent = currentResScale.toFixed(2);
+            document.getElementById('renderRes').textContent = `${Math.round(1920 * currentResScale)}x${Math.round(1080 * currentResScale)}`;
+            document.getElementById('gpuLoad').textContent = Math.round((currentFps / targetFps) * 100) + '%';
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => { if (dragging) { const dx = e.clientX - lastX; const pos = cam.getPosition(); const angle = Math.atan2(pos.x, pos.z) + dx * 0.01; const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z); cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius); cam.lookAt(0, 0, 0); lastX = e.clientX; } });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('targetFpsSlider').addEventListener('input', (e) => { targetFps = parseInt(e.target.value); document.getElementById('targetFpsVal').textContent = targetFps; });
+            document.getElementById('minResSlider').addEventListener('input', (e) => { minResScale = parseFloat(e.target.value); document.getElementById('minResVal').textContent = minResScale.toFixed(2); });
+            document.getElementById('maxResSlider').addEventListener('input', (e) => { maxResScale = parseFloat(e.target.value); document.getElementById('maxResVal').textContent = maxResScale.toFixed(1); });
+        }
+
+        init();
+    </script>
+</body>
+</html>

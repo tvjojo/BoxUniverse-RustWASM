@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>P3 · Rust WebGL2 · Mobile Quality</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #03050a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+  #hud { position: fixed; left: 10px; top: 10px; padding: 8px 10px; border-radius: 7px;
+    background: rgba(3,6,12,.7); color: #a9c1e8; font: 11px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; border: 1px solid rgba(90,130,190,.2); }
+  #panel { position: fixed; left: 10px; right: 10px; bottom: 10px; display: flex;
+    flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px;
+    border-radius: 8px; background: rgba(3,6,12,.78); color: #cfe0fa;
+    font: 11px ui-monospace, monospace; border: 1px solid rgba(90,130,190,.22); }
+  #panel button { border: 1px solid #31527d; background: #0d1a2d; color: #cfe0fa;
+    padding: 5px 9px; border-radius: 5px; font: 11px ui-monospace, monospace; }
+  #panel button.on { background: #1f4f7a; border-color: #4d9be0; color: #fff; }
+  #panel label { display: flex; align-items: center; gap: 5px; }
+  #panel input[type=range] { width: 90px; }
+  #panel select { background: #0d1a2d; color: #cfe0fa; border: 1px solid #31527d;
+    border-radius: 4px; padding: 3px 5px; font: 11px ui-monospace, monospace; }
+  #title { position: fixed; right: 12px; top: 12px; color: #e8eefc; text-align: right;
+    font: 600 16px/1.2 system-ui, sans-serif; text-shadow: 0 2px 10px #000; pointer-events: none; }
+  #title small { display: block; margin-top: 3px; color: #8fa6c8; font-size: 10px; font-weight: 400; }
+  /* The HUD already carries the title; avoid overlap on narrow screens. */
+  @media (max-width: 640px) { #title { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">Mobile Quality<small>presets · render scale · adaptive 30/60 fps</small></div>
+<div id="panel">
+  <button data-preset="high">High</button>
+  <button data-preset="balanced">Balanced</button>
+  <button data-preset="mobile">Mobile</button>
+  <button data-preset="low">Low</button>
+  <label>scale <input id="scale" type="range" min="40" max="100" value="70" /> <span id="scaleVal">0.70</span></label>
+  <label>target
+    <select id="target"><option value="30">30</option><option value="60" selected>60</option></select>
+  </label>
+  <label><input id="auto" type="checkbox" /> auto</label>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const params = new URLSearchParams(location.search);
+const isMobile =
+  (navigator.maxTouchPoints || 0) > 0 ||
+  /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+const initialPreset = params.get('preset') || (isMobile ? 'mobile' : 'balanced');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_clear_color(0.008, 0.012, 0.025, 1);
+engine.set_ambient_color(0.08, 0.1, 0.16);
+engine.set_tone_mapping('aces');
+engine.set_output_color_space('srgb');
+engine.set_exposure(1.15);
+
+// --- a compact courtyard so the preset difference is visible ------------
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.1, 0);
+engine.set_scale('ground', 90, 1, 90);
+engine.set_color('ground', 0.04, 0.05, 0.08, 1);
+engine.set_material('ground', 'standard');
+engine.set_material_roughness('ground', 0.5);
+engine.set_material_metallic('ground', 0.2);
+
+const COLS = 40;
+const ROWS = 50;
+const COUNT = COLS * ROWS;
+const SPACING = 1.5;
+const lot = engine.create_instanced('lot', 'box', COUNT);
+if (lot === 0) throw new Error(engine.instance_error());
+engine.set_material('lot', 'standard');
+engine.set_material_roughness('lot', 0.55);
+engine.set_material_metallic('lot', 0.15);
+
+function hslToRgb(h, s, l) {
+  const k = (n) => (n + h * 12) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0), f(8), f(4)];
+}
+const fract = (v) => v - Math.floor(v);
+const hash2 = (x, y) => fract(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453);
+
+const matrices = new Float32Array(COUNT * 16);
+const colors = new Float32Array(COUNT * 4);
+for (let row = 0; row < ROWS; row += 1) {
+  for (let col = 0; col < COLS; col += 1) {
+    const index = row * COLS + col;
+    const x = (col - (COLS - 1) / 2) * SPACING;
+    const z = (row - (ROWS - 1) / 2) * SPACING;
+    const street = col % 8 < 1 || row % 8 < 1;
+    const rnd = hash2(col, row);
+    const cluster = Math.max(0, 1 - Math.sqrt((x / 18) ** 2 + (z / 20) ** 2));
+    let height = 0.4 + rnd * rnd * 3.2 + cluster * 2.6;
+    if (rnd > 0.975) height += 4 + rnd * 3;
+    if (street) height = 0.001;
+    const width = 0.55 + 0.1 * hash2(col + 5, row + 9);
+    const o = index * 16;
+    matrices[o] = width;
+    matrices[o + 5] = height;
+    matrices[o + 10] = width;
+    matrices[o + 12] = x;
+    matrices[o + 13] = height * 0.5 - 0.1;
+    matrices[o + 14] = z;
+    matrices[o + 15] = 1;
+    const [r, g, b] = hslToRgb((0.54 + height * 0.02) % 1, 0.75, 0.24 + height * 0.025);
+    const c = index * 4;
+    colors[c] = r;
+    colors[c + 1] = g;
+    colors[c + 2] = b;
+    colors[c + 3] = street ? 0 : 1;
+  }
+}
+if (!engine.set_instance_matrices('lot', matrices)) throw new Error(engine.instance_error());
+engine.set_instance_colors('lot', colors);
+
+// Four emissive landmark towers and a reactor.
+for (let i = 0; i < 4; i += 1) {
+  const angle = (i / 4) * Math.PI * 2;
+  const name = `tower_${i}`;
+  const height = 12 + (i % 2) * 5;
+  engine.create_mesh(name, 'box');
+  engine.set_position(name, Math.cos(angle) * 15, height * 0.5, Math.sin(angle) * 15);
+  engine.set_scale(name, 1.8, height, 1.8);
+  const warm = i % 2 === 0;
+  engine.set_color(name, warm ? 1.0 : 0.3, warm ? 0.5 : 0.7, warm ? 0.18 : 1.0, 1);
+  engine.set_material_emissive(name, warm ? 0.5 : 0.08, warm ? 0.15 : 0.3, warm ? 0.04 : 0.55);
+}
+engine.create_mesh('reactor', 'box');
+engine.set_position('reactor', 0, 6, 0);
+engine.set_scale('reactor', 2.4, 12, 2.4);
+engine.set_color('reactor', 0.25, 0.9, 1.0, 1);
+engine.set_material_emissive('reactor', 0.15, 0.5, 0.75);
+
+engine.set_environment_preset('night', 256, 128);
+engine.set_environment_background(true);
+engine.set_environment_enabled(true);
+engine.set_environment_intensity(0.8);
+
+engine.create_light('moon', 'directional');
+engine.set_rotation('moon', -0.85, 0.5, 0);
+engine.set_color('moon', 0.65, 0.78, 1.0, 1);
+engine.set_light_intensity('moon', 0.8);
+
+engine.create_light('fill', 'point');
+engine.set_position('fill', -8, 8, 8);
+engine.set_color('fill', 1.0, 0.5, 0.3, 1);
+engine.set_light_intensity('fill', 20);
+engine.set_light_range('fill', 34);
+
+// Particles are scaled with the preset below.
+engine.set_particle_emitter(0, 12, 0, 0.8);
+engine.set_particle_gravity(1.0);
+engine.set_particle_speed(4.5);
+engine.set_particle_spread(0.16);
+engine.set_particle_lifetime(2.0);
+engine.set_particle_size(0.08);
+
+const particleCounts = { high: 12000, balanced: 8000, mobile: 5000, low: 3000 };
+function applyParticles(preset) {
+  engine.enable_particles(particleCounts[preset] ?? 5000);
+  engine.set_particles_enabled(true);
+}
+
+engine.set_shadows_enabled(true);
+engine.set_target_fps(Number(params.get('target')) || (isMobile ? 30 : 60));
+const presetOk = engine.set_quality_preset(initialPreset);
+if (!presetOk) engine.set_quality_preset(isMobile ? 'mobile' : 'balanced');
+const scaleOverride = Number(params.get('scale'));
+if (scaleOverride) engine.set_render_scale(scaleOverride);
+engine.set_auto_scale(params.get('auto') === '1');
+applyParticles(engine.quality_preset());
+
+// --- orbit / pinch ------------------------------------------------------
+const target = [0, 3, 0];
+let yaw = 0.62;
+let pitch = 0.32;
+let distance = 52;
+const pointers = new Map();
+let pinchStart = 0;
+let pinchDistance = distance;
+
+function applyCamera() {
+  const cp = Math.cos(pitch);
+  const x = target[0] + Math.sin(yaw) * cp * distance;
+  const y = target[1] + Math.sin(pitch) * distance;
+  const z = target[2] + Math.cos(yaw) * cp * distance;
+  engine.set_camera(x, y, z, target[0], target[1], target[2]);
+  engine.set_camera_fov(45);
+}
+applyCamera();
+
+const canvas = document.getElementById('stage');
+canvas.addEventListener('pointerdown', (event) => {
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  canvas.setPointerCapture(event.pointerId);
+  if (pointers.size === 1) {
+    canvas.dataset.lastX = String(event.clientX);
+    canvas.dataset.lastY = String(event.clientY);
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
+    pinchDistance = distance;
+  }
+});
+canvas.addEventListener('pointermove', (event) => {
+  if (!pointers.has(event.pointerId)) return;
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    const current = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    distance = Math.max(10, Math.min(90, pinchDistance * (pinchStart / current)));
+    applyCamera();
+    return;
+  }
+  const lastX = Number(canvas.dataset.lastX || event.clientX);
+  const lastY = Number(canvas.dataset.lastY || event.clientY);
+  yaw -= (event.clientX - lastX) * 0.006;
+  pitch = Math.max(0.02, Math.min(1.1, pitch + (event.clientY - lastY) * 0.004));
+  canvas.dataset.lastX = String(event.clientX);
+  canvas.dataset.lastY = String(event.clientY);
+  applyCamera();
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  canvas.addEventListener(type, (event) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinchStart = 0;
+  });
+}
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  distance = Math.max(10, Math.min(90, distance + Math.sign(event.deltaY) * 2.5));
+  applyCamera();
+}, { passive: false });
+
+// --- controls -----------------------------------------------------------
+const panel = document.getElementById('panel');
+const scaleInput = document.getElementById('scale');
+const scaleVal = document.getElementById('scaleVal');
+const targetSelect = document.getElementById('target');
+const autoInput = document.getElementById('auto');
+
+function markPreset(name) {
+  for (const button of panel.querySelectorAll('button[data-preset]')) {
+    button.classList.toggle('on', button.dataset.preset === name);
+  }
+}
+markPreset(engine.quality_preset());
+
+for (const button of panel.querySelectorAll('button[data-preset]')) {
+  button.addEventListener('click', () => {
+    const name = button.dataset.preset;
+    if (!engine.set_quality_preset(name)) return;
+    applyParticles(name);
+    markPreset(name);
+    scaleInput.value = String(Math.round(engine.render_scale() * 100));
+    scaleVal.textContent = engine.render_scale().toFixed(2);
+    autoInput.checked = false;
+    engine.set_auto_scale(false);
+  });
+}
+scaleInput.addEventListener('input', () => {
+  const value = engine.set_render_scale(Number(scaleInput.value) / 100);
+  scaleVal.textContent = value.toFixed(2);
+});
+targetSelect.addEventListener('change', () => {
+  engine.set_target_fps(Number(targetSelect.value));
+});
+autoInput.addEventListener('change', () => {
+  engine.set_auto_scale(autoInput.checked);
+});
+
+// --- frame loop / telemetry ---------------------------------------------
+const samples = [];
+let last = 0;
+let frames = 0;
+let paused = false;
+
+function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function report() {
+  const performance = Array.from(engine.performance_info());
+  const stats = Array.from(engine.scene_stats());
+  const cssWidth = canvas.clientWidth || canvas.width;
+  const cssHeight = canvas.clientHeight || canvas.height;
+  return {
+    preset: engine.quality_preset(),
+    scale: engine.render_scale(),
+    target: engine.target_fps(),
+    auto: engine.auto_scale_enabled(),
+    msaa: performance[3],
+    cascades: performance[4],
+    ssao: performance[5] === 1,
+    bloom: performance[6] === 1,
+    dof: performance[7] === 1,
+    fxaa: performance[8] === 1,
+    canvasWidth: canvas.width,
+    canvasHeight: canvas.height,
+    cssWidth,
+    cssHeight,
+    dpr: window.devicePixelRatio || 1,
+    frameMs: median(samples),
+    fps: median(samples) > 0 ? 1000 / median(samples) : 0,
+    drawn: stats[0],
+    culled: stats[1],
+    particles: engine.particle_count(),
+    particlesEnabled: engine.particles_enabled(),
+    info: Array.from(engine.renderer_info()),
+  };
+}
+
+function updateHud() {
+  const r = report();
+  hud.textContent =
+    `P3-19  Mobile Quality\n` +
+    `preset ${r.preset}   scale ${r.scale.toFixed(2)}   target ${r.target.toFixed(0)}\n` +
+    `canvas ${r.canvasWidth}×${r.canvasHeight}  css ${r.cssWidth}×${r.cssHeight} dpr ${r.dpr}\n` +
+    `frame ${r.frameMs.toFixed(2)} ms  ${r.fps.toFixed(0)} fps\n` +
+    `msaa ${r.msaa}  csm ${r.cascades}  AO ${r.ssao ? 'on' : 'off'}\n` +
+    `bloom ${r.bloom ? 'on' : 'off'}  dof ${r.dof ? 'on' : 'off'}  ` +
+      `fxaa ${r.fxaa ? 'on' : 'off'}\n` +
+    `particles ${r.particles}  drawn ${r.drawn}  culled ${r.culled}`;
+}
+
+engine.render(performance.now());
+
+function frame(now) {
+  if (!paused) {
+    if (last > 0 && now - last < 250) {
+      samples.push(now - last);
+      if (samples.length > 180) samples.shift();
+    }
+    last = now;
+    engine.render(now);
+    frames += 1;
+    if (frames % 10 === 0) updateHud();
+  }
+  requestAnimationFrame(frame);
+}
+
+window.__boxengine = engine;
+window.__mobile = {
+  setPreset(name) {
+    const ok = engine.set_quality_preset(name);
+    if (ok) {
+      applyParticles(name);
+      markPreset(name);
+    }
+    return ok ? report() : null;
+  },
+  setRenderScale(value) {
+    const applied = engine.set_render_scale(value);
+    scaleInput.value = String(Math.round(applied * 100));
+    scaleVal.textContent = applied.toFixed(2);
+    return applied;
+  },
+  setTargetFps(value) {
+    return engine.set_target_fps(value);
+  },
+  setAuto(value) {
+    autoInput.checked = Boolean(value);
+    return engine.set_auto_scale(Boolean(value));
+  },
+  feedFrame(ms) {
+    return engine.adapt_resolution(ms);
+  },
+  pause(value) {
+    paused = Boolean(value);
+    return paused;
+  },
+  setCamera(px, py, pz, tx, ty, tz) {
+    const dx = px - tx;
+    const dy = py - ty;
+    const dz = pz - tz;
+    distance = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz));
+    yaw = Math.atan2(dx, dz);
+    pitch = Math.atan2(dy, Math.sqrt(dx * dx + dz * dz));
+    target[0] = tx;
+    target[1] = ty;
+    target[2] = tz;
+    applyCamera();
+  },
+  report,
+  engine,
+};
+scaleInput.value = String(Math.round(engine.render_scale() * 100));
+scaleVal.textContent = engine.render_scale().toFixed(2);
+targetSelect.value = String(Math.round(engine.target_fps()));
+autoInput.checked = engine.auto_scale_enabled();
+updateHud();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

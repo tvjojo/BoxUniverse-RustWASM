@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BoxUniverse-RustWASM 完整示例</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: #0a0a0f;
+            color: #e0e0e0;
+        }
+        
+        #app {
+            display: flex;
+            width: 100%;
+            height: 100%;
+        }
+        
+        #sidebar {
+            width: 280px;
+            background: rgba(20, 20, 30, 0.95);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 20px;
+            overflow-y: auto;
+            z-index: 10;
+        }
+        
+        #viewport {
+            flex: 1;
+            position: relative;
+        }
+        
+        #canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        h1 {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: #4CAF50;
+        }
+        
+        h2 {
+            font-size: 14px;
+            font-weight: 500;
+            margin: 15px 0 10px;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .control-group {
+            margin-bottom: 15px;
+        }
+        
+        label {
+            display: block;
+            font-size: 12px;
+            margin-bottom: 5px;
+            color: #aaa;
+        }
+        
+        input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+            accent-color: #4CAF50;
+        }
+        
+        input[type="color"] {
+            width: 40px;
+            height: 30px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        button {
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(76, 175, 80, 0.2);
+            color: #4CAF50;
+            border: 1px solid rgba(76, 175, 80, 0.3);
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        
+        button:hover {
+            background: rgba(76, 175, 80, 0.3);
+            border-color: rgba(76, 175, 80, 0.5);
+        }
+        
+        button.active {
+            background: rgba(76, 175, 80, 0.4);
+            border-color: #4CAF50;
+        }
+        
+        .stats {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #4CAF50;
+        }
+        
+        .info {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #888;
+        }
+        
+        .separator {
+            height: 1px;
+            background: rgba(255, 255, 255, 0.1);
+            margin: 15px 0;
+        }
+        
+        select {
+            width: 100%;
+            padding: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            color: #e0e0e0;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            font-size: 13px;
+        }
+    </style>
+</head>
+<body>
+    <div style="position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9999;background:rgba(120,70,10,.94);color:#fff;padding:6px 12px;border-radius:6px;font:12px/1.4 system-ui;box-shadow:0 2px 8px rgba(0,0,0,.4)">历史 UI 模拟页（非真实引擎渲染）· 请查看 <a href="../../gallery.html?status=real" style="color:#9fd0ff">已验证真实样例</a></div>
+    <div id="app">
+        <div id="sidebar">
+            <h1>BoxUniverse 3D</h1>
+            
+            <h2>Scene</h2>
+            <div class="control-group">
+                <button id="btn-add-cube">Add Cube</button>
+                <button id="btn-add-sphere">Add Sphere</button>
+                <button id="btn-add-plane">Add Plane</button>
+                <button id="btn-add-cylinder">Add Cylinder</button>
+                <button id="btn-add-cone">Add Cone</button>
+                <button id="btn-add-torus">Add Torus</button>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>Lighting</h2>
+            <div class="control-group">
+                <label>Ambient Intensity</label>
+                <input type="range" id="ambient-intensity" min="0" max="1" step="0.1" value="0.3">
+            </div>
+            <div class="control-group">
+                <label>Directional Intensity</label>
+                <input type="range" id="directional-intensity" min="0" max="3" step="0.1" value="1.5">
+            </div>
+            <div class="control-group">
+                <label>Light Color</label>
+                <input type="color" id="light-color" value="#ffffff">
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>Camera</h2>
+            <div class="control-group">
+                <label>Field of View</label>
+                <input type="range" id="camera-fov" min="20" max="120" step="1" value="45">
+            </div>
+            <div class="control-group">
+                <button id="btn-camera-reset">Reset Camera</button>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>Rendering</h2>
+            <div class="control-group">
+                <label>Backend</label>
+                <select id="backend-select">
+                    <option value="auto">Auto</option>
+                    <option value="webgpu">WebGPU</option>
+                    <option value="webgl">WebGL2</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <button id="btn-toggle-wireframe">Toggle Wireframe</button>
+                <button id="btn-toggle-grid">Toggle Grid</button>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>Actions</h2>
+            <div class="control-group">
+                <button id="btn-clear-scene">Clear Scene</button>
+                <button id="btn-reset-scene">Reset Scene</button>
+            </div>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">FPS: 0 | Objects: 0</div>
+            <div class="info">Drag to rotate • Scroll to zoom • Right-click to pan</div>
+        </div>
+    </div>
+
+    <script type="module">
+        // BoxEngine API (JavaScript version for demo)
+        // In production, this would be imported from the WASM module
+        
+        class Vec3 {
+            constructor(x = 0, y = 0, z = 0) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+            }
+            
+            set(x, y, z) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                return this;
+            }
+            
+            clone() {
+                return new Vec3(this.x, this.y, this.z);
+            }
+            
+            add(v) {
+                this.x += v.x;
+                this.y += v.y;
+                this.z += v.z;
+                return this;
+            }
+            
+            sub(v) {
+                this.x -= v.x;
+                this.y -= v.y;
+                this.z -= v.z;
+                return this;
+            }
+            
+            mul(s) {
+                this.x *= s;
+                this.y *= s;
+                this.z *= s;
+                return this;
+            }
+            
+            length() {
+                return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
+            }
+            
+            normalize() {
+                const len = this.length();
+                if (len > 0) {
+                    this.mul(1 / len);
+                }
+                return this;
+            }
+        }
+        
+        class SceneObject {
+            constructor(name) {
+                this.name = name;
+                this.position = new Vec3();
+                this.rotation = new Vec3();
+                this.scale = new Vec3(1, 1, 1);
+                this.visible = true;
+            }
+            
+            setPosition(x, y, z) {
+                this.position.set(x, y, z);
+                return this;
+            }
+            
+            setRotation(x, y, z) {
+                this.rotation.set(x, y, z);
+                return this;
+            }
+            
+            setScale(x, y, z) {
+                this.scale.set(x, y, z);
+                return this;
+            }
+        }
+        
+        class Scene {
+            constructor(name) {
+                this.name = name;
+                this.objects = new Map();
+                this.lights = [];
+                this.camera = null;
+            }
+            
+            addObject(name) {
+                const obj = new SceneObject(name);
+                this.objects.set(name, obj);
+                return obj;
+            }
+            
+            removeObject(name) {
+                this.objects.delete(name);
+            }
+            
+            getObject(name) {
+                return this.objects.get(name);
+            }
+            
+            clear() {
+                this.objects.clear();
+            }
+        }
+        
+        // Application State
+        const state = {
+            scene: new Scene('main'),
+            objectCount: 0,
+            showGrid: true,
+            showWireframe: false,
+            ambientIntensity: 0.3,
+            directionalIntensity: 1.5,
+            lightColor: '#ffffff',
+            cameraFov: 45,
+            fps: 0,
+            frameCount: 0,
+            lastTime: performance.now(),
+        };
+        
+        // Initialize scene
+        function initScene() {
+            // Add ground plane
+            const ground = state.scene.addObject('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 0.1, 20);
+            
+            // Add some default objects
+            const cube = state.scene.addObject('cube1');
+            cube.setPosition(0, 0.5, 0);
+            
+            const sphere = state.scene.addObject('sphere1');
+            sphere.setPosition(3, 0.5, 0);
+            
+            state.objectCount = 3;
+        }
+        
+        // Render loop
+        function render() {
+            // Update FPS counter
+            state.frameCount++;
+            const currentTime = performance.now();
+            if (currentTime - state.lastTime >= 1000) {
+                state.fps = state.frameCount;
+                state.frameCount = 0;
+                state.lastTime = currentTime;
+                updateStats();
+            }
+            
+            // In production, this would call the WASM renderer
+            // For demo, we just update the UI
+            
+            requestAnimationFrame(render);
+        }
+        
+        // Update stats display
+        function updateStats() {
+            const stats = document.getElementById('stats');
+            stats.textContent = `FPS: ${state.fps} | Objects: ${state.objectCount}`;
+        }
+        
+        // UI Event Handlers
+        function setupUI() {
+            // Add object buttons
+            document.getElementById('btn-add-cube').addEventListener('click', () => {
+                state.objectCount++;
+                const name = `cube_${state.objectCount}`;
+                const obj = state.scene.addObject(name);
+                obj.setPosition(
+                    Math.random() * 6 - 3,
+                    Math.random() * 3 + 0.5,
+                    Math.random() * 6 - 3
+                );
+                updateStats();
+            });
+            
+            document.getElementById('btn-add-sphere').addEventListener('click', () => {
+                state.objectCount++;
+                const name = `sphere_${state.objectCount}`;
+                const obj = state.scene.addObject(name);
+                obj.setPosition(
+                    Math.random() * 6 - 3,
+                    Math.random() * 3 + 0.5,
+                    Math.random() * 6 - 3
+                );
+                updateStats();
+            });
+            
+            document.getElementById('btn-add-plane').addEventListener('click', () => {
+                state.objectCount++;
+                const name = `plane_${state.objectCount}`;
+                const obj = state.scene.addObject(name);
+                obj.setPosition(
+                    Math.random() * 6 - 3,
+                    Math.random() * 3,
+                    Math.random() * 6 - 3
+                );
+                updateStats();
+            });
+            
+            document.getElementById('btn-add-cylinder').addEventListener('click', () => {
+                state.objectCount++;
+                const name = `cylinder_${state.objectCount}`;
+                const obj = state.scene.addObject(name);
+                obj.setPosition(
+                    Math.random() * 6 - 3,
+                    Math.random() * 3 + 0.5,
+                    Math.random() * 6 - 3
+                );
+                updateStats();
+            });
+            
+            document.getElementById('btn-add-cone').addEventListener('click', () => {
+                state.objectCount++;
+                const name = `cone_${state.objectCount}`;
+                const obj = state.scene.addObject(name);
+                obj.setPosition(
+                    Math.random() * 6 - 3,
+                    Math.random() * 3 + 0.5,
+                    Math.random() * 6 - 3
+                );
+                updateStats();
+            });
+            
+            document.getElementById('btn-add-torus').addEventListener('click', () => {
+                state.objectCount++;
+                const name = `torus_${state.objectCount}`;
+                const obj = state.scene.addObject(name);
+                obj.setPosition(
+                    Math.random() * 6 - 3,
+                    Math.random() * 3 + 1,
+                    Math.random() * 6 - 3
+                );
+                updateStats();
+            });
+            
+            // Lighting controls
+            document.getElementById('ambient-intensity').addEventListener('input', (e) => {
+                state.ambientIntensity = parseFloat(e.target.value);
+            });
+            
+            document.getElementById('directional-intensity').addEventListener('input', (e) => {
+                state.directionalIntensity = parseFloat(e.target.value);
+            });
+            
+            document.getElementById('light-color').addEventListener('input', (e) => {
+                state.lightColor = e.target.value;
+            });
+            
+            // Camera controls
+            document.getElementById('camera-fov').addEventListener('input', (e) => {
+                state.cameraFov = parseInt(e.target.value);
+            });
+            
+            document.getElementById('btn-camera-reset').addEventListener('click', () => {
+                state.cameraFov = 45;
+                document.getElementById('camera-fov').value = 45;
+            });
+            
+            // Rendering controls
+            document.getElementById('btn-toggle-wireframe').addEventListener('click', () => {
+                state.showWireframe = !state.showWireframe;
+                document.getElementById('btn-toggle-wireframe').classList.toggle('active');
+            });
+            
+            document.getElementById('btn-toggle-grid').addEventListener('click', () => {
+                state.showGrid = !state.showGrid;
+                document.getElementById('btn-toggle-grid').classList.toggle('active');
+            });
+            
+            // Scene actions
+            document.getElementById('btn-clear-scene').addEventListener('click', () => {
+                state.scene.clear();
+                state.objectCount = 0;
+                updateStats();
+            });
+            
+            document.getElementById('btn-reset-scene').addEventListener('click', () => {
+                state.scene.clear();
+                state.objectCount = 0;
+                initScene();
+                updateStats();
+            });
+        }
+        
+        // Initialize
+        initScene();
+        setupUI();
+        updateStats();
+        render();
+        
+        console.log('BoxUniverse-RustWASM Demo initialized');
+        console.log('Scene objects:', state.scene.objects.size);
+    </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+[package]
+name = "boxengine-ecs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine ECS subset for wasm: generational Entity + entity/typed pools (ported from BoxUniverse)"
+
+[dependencies]

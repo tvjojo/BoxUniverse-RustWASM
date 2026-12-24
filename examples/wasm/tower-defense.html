@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 3D塔防游戏</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { 
+            display: block; 
+            width: 100vw; 
+            height: 100vh; 
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #stats {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+        }
+        #stats h3 { color: #f90; margin-bottom: 10px; }
+        .stat-row { 
+            display: flex; 
+            justify-content: space-between; 
+            margin: 5px 0;
+            min-width: 180px;
+        }
+        .stat-label { color: #aaa; }
+        .stat-value { color: #fff; font-weight: bold; }
+        #towerPanel {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+            pointer-events: auto;
+        }
+        #towerPanel h3 { color: #0ff; margin-bottom: 10px; }
+        .tower-btn {
+            display: inline-block;
+            padding: 10px 15px;
+            margin: 5px;
+            background: #333;
+            border: 2px solid #555;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .tower-btn:hover {
+            background: #444;
+            border-color: #0ff;
+        }
+        .tower-btn.selected {
+            background: #004;
+            border-color: #0ff;
+        }
+        .tower-btn .cost {
+            color: #ff0;
+            font-size: 12px;
+        }
+        #waveInfo {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+        }
+        #waveInfo h3 { color: #f00; margin-bottom: 10px; }
+        #startWave {
+            padding: 10px 20px;
+            background: #0a0;
+            border: none;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+            pointer-events: auto;
+        }
+        #startWave:hover {
+            background: #0c0;
+        }
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 36px;
+            color: #f00;
+            text-shadow: 3px 3px 6px #000;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui">
+        <div id="stats">
+            <h3>3D塔防游戏</h3>
+            <div class="stat-row">
+                <span class="stat-label">金币:</span>
+                <span class="stat-value" id="gold">100</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">生命:</span>
+                <span class="stat-value" id="lives">20</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">波次:</span>
+                <span class="stat-value" id="wave">0/10</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">击杀:</span>
+                <span class="stat-value" id="kills">0</span>
+            </div>
+        </div>
+        
+        <div id="towerPanel">
+            <h3>防御塔</h3>
+            <div class="tower-btn" data-type="basic" onclick="selectTower('basic')">
+                🔵 基础塔<br><span class="cost">💰 25</span>
+            </div>
+            <div class="tower-btn" data-type="sniper" onclick="selectTower('sniper')">
+                🎯 狙击塔<br><span class="cost">💰 50</span>
+            </div>
+            <div class="tower-btn" data-type="splash" onclick="selectTower('splash')">
+                💥 溅射塔<br><span class="cost">💰 75</span>
+            </div>
+            <div class="tower-btn" data-type="slow" onclick="selectTower('slow')">
+                ❄️ 减速塔<br><span class="cost">💰 40</span>
+            </div>
+        </div>
+        
+        <div id="waveInfo">
+            <h3>敌袭信息</h3>
+            <div class="stat-row">
+                <span class="stat-label">敌人:</span>
+                <span class="stat-value" id="enemiesLeft">0</span>
+            </div>
+            <button id="startWave" onclick="startWave()">开始波次</button>
+        </div>
+        
+        <div id="message"></div>
+    </div>
+
+    <script src="../../js/dist/boxengine-bundle.js"></script>
+    <script>
+        // Game State
+        const state = {
+            gold: 100,
+            lives: 20,
+            wave: 0,
+            maxWaves: 10,
+            kills: 0,
+            selectedTower: 'basic',
+            isWaveActive: false,
+            enemiesRemaining: 0
+        };
+
+        // Tower definitions
+        const towerDefs = {
+            basic: { cost: 25, range: 5, damage: 10, fireRate: 1000, color: [0.2, 0.5, 1] },
+            sniper: { cost: 50, range: 10, damage: 50, fireRate: 2000, color: [1, 0.2, 0.2] },
+            splash: { cost: 75, range: 4, damage: 20, fireRate: 1500, color: [1, 0.5, 0], splashRadius: 3 },
+            slow: { cost: 40, range: 5, damage: 5, fireRate: 1000, color: [0.5, 0.8, 1], slowFactor: 0.5 }
+        };
+
+        // Game objects
+        let engine, scene, camera;
+        let towers = [];
+        let enemies = [];
+        let projectiles = [];
+        let lastTime = 0;
+
+        // Enemy path (waypoints)
+        const pathWaypoints = [
+            { x: -15, z: 0 },
+            { x: -8, z: 0 },
+            { x: -8, z: -8 },
+            { x: 8, z: -8 },
+            { x: 8, z: 8 },
+            { x: -8, z: 8 },
+            { x: -8, z: 0 },
+            { x: 15, z: 0 }
+        ];
+
+        // Initialize
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', {
+                antialias: true,
+                alpha: false
+            });
+            
+            await engine.initialize();
+            scene = engine.createScene();
+            
+            // Camera (top-down view)
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 25, 15);
+            camera.lookAt(0, 0, 0);
+            
+            // Lighting
+            const ambientLight = scene.createLight('ambient', 'ambient');
+            ambientLight.setColor(new BoxEngine.Color(0.4, 0.4, 0.5));
+            ambientLight.setIntensity(0.6);
+            
+            const directionalLight = scene.createLight('sun', 'directional');
+            directionalLight.setDirection(-1, -2, -1);
+            directionalLight.setColor(new BoxEngine.Color(1, 1, 0.9));
+            directionalLight.setIntensity(1);
+            
+            // Create map
+            createMap();
+            
+            // Input
+            setupInput();
+            
+            // Start game loop
+            engine.startRenderLoop(update);
+            
+            console.log('Tower Defense initialized');
+        }
+
+        function createMap() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(40, 0.2, 40);
+            
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.3, 0.2));
+            ground.setMaterial(groundMat);
+            
+            // Create path
+            const pathMat = new BoxEngine.Material('pathMat');
+            pathMat.setColor(new BoxEngine.Color(0.4, 0.4, 0.3));
+            
+            for (let i = 0; i < pathWaypoints.length - 1; i++) {
+                const p1 = pathWaypoints[i];
+                const p2 = pathWaypoints[i + 1];
+                
+                const pathSegment = scene.createMesh(`path${i}`);
+                const midX = (p1.x + p2.x) / 2;
+                const midZ = (p1.z + p2.z) / 2;
+                const length = Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.z - p1.z, 2));
+                const angle = Math.atan2(p2.x - p1.x, p2.z - p1.z);
+                
+                pathSegment.setPosition(midX, 0, midZ);
+                pathSegment.setScale(3, 0.1, length);
+                pathSegment.setRotation(0, angle, 0);
+                pathSegment.setMaterial(pathMat);
+            }
+            
+            // Start and end markers
+            const startMarker = scene.createMesh('start');
+            startMarker.setPosition(-15, 0.5, 0);
+            startMarker.setScale(2, 1, 2);
+            
+            const startMat = new BoxEngine.Material('startMat');
+            startMat.setColor(new BoxEngine.Color(0, 1, 0));
+            startMarker.setMaterial(startMat);
+            
+            const endMarker = scene.createMesh('end');
+            endMarker.setPosition(15, 0.5, 0);
+            endMarker.setScale(2, 1, 2);
+            
+            const endMat = new BoxEngine.Material('endMat');
+            endMat.setColor(new BoxEngine.Color(1, 0, 0));
+            endMarker.setMaterial(endMat);
+        }
+
+        function selectTower(type) {
+            state.selectedTower = type;
+            
+            // Update UI
+            document.querySelectorAll('.tower-btn').forEach(btn => {
+                btn.classList.remove('selected');
+            });
+            document.querySelector(`[data-type="${type}"]`).classList.add('selected');
+        }
+
+        function placeTower(x, z) {
+            const def = towerDefs[state.selectedTower];
+            
+            if (state.gold < def.cost) {
+                showMessage('金币不足!', 1000);
+                return;
+            }
+            
+            // Check if too close to path
+            for (const wp of pathWaypoints) {
+                const dist = Math.sqrt(Math.pow(x - wp.x, 2) + Math.pow(z - wp.z, 2));
+                if (dist < 3) {
+                    showMessage('不能放在路径上!', 1000);
+                    return;
+                }
+            }
+            
+            // Check if too close to other towers
+            for (const tower of towers) {
+                const dist = Math.sqrt(Math.pow(x - tower.position.x, 2) + Math.pow(z - tower.position.z, 2));
+                if (dist < 2) {
+                    showMessage('太靠近其他防御塔!', 1000);
+                    return;
+                }
+            }
+            
+            state.gold -= def.cost;
+            
+            const tower = scene.createMesh(`tower${towers.length}`);
+            tower.setPosition(x, 1, z);
+            tower.setScale(1.5, 2, 1.5);
+            
+            const towerMat = new BoxEngine.Material(`towerMat${towers.length}`);
+            towerMat.setColor(new BoxEngine.Color(def.color[0], def.color[1], def.color[2]));
+            tower.setMaterial(towerMat);
+            
+            // Tower base
+            const base = scene.createMesh(`base${towers.length}`);
+            base.setPosition(x, 0.3, z);
+            base.setScale(2, 0.6, 2);
+            
+            const baseMat = new BoxEngine.Material(`baseMat${towers.length}`);
+            baseMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.3));
+            base.setMaterial(baseMat);
+            
+            towers.push({
+                mesh: tower,
+                base: base,
+                position: { x, z },
+                type: state.selectedTower,
+                lastFire: 0,
+                ...def
+            });
+            
+            updateUI();
+        }
+
+        function startWave() {
+            if (state.isWaveActive) return;
+            
+            state.wave++;
+            state.isWaveActive = true;
+            
+            const enemyCount = 5 + state.wave * 2;
+            state.enemiesRemaining = enemyCount;
+            
+            for (let i = 0; i < enemyCount; i++) {
+                setTimeout(() => spawnEnemy(), i * 500);
+            }
+            
+            updateUI();
+        }
+
+        function spawnEnemy() {
+            const enemy = scene.createMesh(`enemy${enemies.length}`);
+            const startPos = pathWaypoints[0];
+            enemy.setPosition(startPos.x, 0.8, startPos.z);
+            enemy.setScale(1, 1.5, 1);
+            
+            const enemyMat = new BoxEngine.Material(`enemyMat${enemies.length}`);
+            enemyMat.setColor(new BoxEngine.Color(1, 0.3, 0.3));
+            enemy.setMaterial(enemyMat);
+            
+            enemies.push({
+                mesh: enemy,
+                health: 30 + state.wave * 10,
+                maxHealth: 30 + state.wave * 10,
+                speed: 0.03 + Math.random() * 0.02,
+                waypointIndex: 0,
+                slowTimer: 0
+            });
+        }
+
+        function updateEnemies(deltaTime) {
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const enemy = enemies[i];
+                const pos = enemy.mesh.getPosition();
+                
+                // Move toward next waypoint
+                const target = pathWaypoints[enemy.waypointIndex + 1];
+                if (!target) {
+                    // Enemy reached the end
+                    state.lives--;
+                    scene.removeMesh(enemy.mesh.getName());
+                    enemies.splice(i, 1);
+                    state.enemiesRemaining--;
+                    
+                    if (state.lives <= 0) {
+                        gameOver();
+                    }
+                    updateUI();
+                    continue;
+                }
+                
+                const dx = target.x - pos.x;
+                const dz = target.z - pos.z;
+                const dist = Math.sqrt(dx * dx + dz * dz);
+                
+                let speed = enemy.speed;
+                if (enemy.slowTimer > 0) {
+                    speed *= 0.5;
+                    enemy.slowTimer -= deltaTime;
+                }
+                
+                if (dist < 0.5) {
+                    enemy.waypointIndex++;
+                } else {
+                    pos.x += (dx / dist) * speed;
+                    pos.z += (dz / dist) * speed;
+                    enemy.mesh.setPosition(pos.x, pos.y, pos.z);
+                    
+                    // Rotate to face movement direction
+                    enemy.mesh.setRotation(0, Math.atan2(dx, dz), 0);
+                }
+                
+                // Health bar (scale based on health)
+                const healthPercent = enemy.health / enemy.maxHealth;
+                enemy.mesh.setScale(1 * healthPercent, 1.5, 1);
+            }
+        }
+
+        function updateTowers(time) {
+            towers.forEach(tower => {
+                if (time - tower.lastFire < tower.fireRate) return;
+                
+                // Find nearest enemy in range
+                let nearestEnemy = null;
+                let nearestDist = Infinity;
+                
+                enemies.forEach(enemy => {
+                    const pos = enemy.mesh.getPosition();
+                    const dist = Math.sqrt(
+                        Math.pow(pos.x - tower.position.x, 2) +
+                        Math.pow(pos.z - tower.position.z, 2)
+                    );
+                    
+                    if (dist <= tower.range && dist < nearestDist) {
+                        nearestDist = dist;
+                        nearestEnemy = enemy;
+                    }
+                });
+                
+                if (nearestEnemy) {
+                    tower.lastFire = time;
+                    fireProjectile(tower, nearestEnemy);
+                }
+            });
+        }
+
+        function fireProjectile(tower, target) {
+            const projectile = scene.createMesh(`proj${projectiles.length}`);
+            projectile.setPosition(tower.position.x, 2, tower.position.z);
+            projectile.setScale(0.3, 0.3, 0.3);
+            
+            const projMat = new BoxEngine.Material(`projMat${projectiles.length}`);
+            projMat.setColor(new BoxEngine.Color(tower.color[0], tower.color[1], tower.color[2]));
+            projectile.setMaterial(projMat);
+            
+            projectiles.push({
+                mesh: projectile,
+                target: target,
+                speed: 0.2,
+                damage: tower.damage,
+                splash: tower.splashRadius || 0,
+                slow: tower.slowFactor || 0
+            });
+        }
+
+        function updateProjectiles() {
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const proj = projectiles[i];
+                const pos = proj.mesh.getPosition();
+                const targetPos = proj.target.mesh.getPosition();
+                
+                const dx = targetPos.x - pos.x;
+                const dy = targetPos.y - pos.y;
+                const dz = targetPos.z - pos.z;
+                const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                
+                if (dist < 0.5) {
+                    // Hit target
+                    proj.target.health -= proj.damage;
+                    
+                    // Apply slow
+                    if (proj.slow > 0) {
+                        proj.target.slowTimer = 2000;
+                    }
+                    
+                    // Splash damage
+                    if (proj.splash > 0) {
+                        enemies.forEach(enemy => {
+                            if (enemy !== proj.target) {
+                                const ePos = enemy.mesh.getPosition();
+                                const splashDist = Math.sqrt(
+                                    Math.pow(ePos.x - targetPos.x, 2) +
+                                    Math.pow(ePos.z - targetPos.z, 2)
+                                );
+                                
+                                if (splashDist <= proj.splash) {
+                                    enemy.health -= proj.damage * 0.5;
+                                }
+                            }
+                        });
+                    }
+                    
+                    // Check if enemy dead
+                    if (proj.target.health <= 0) {
+                        const idx = enemies.indexOf(proj.target);
+                        if (idx > -1) {
+                            scene.removeMesh(proj.target.mesh.getName());
+                            enemies.splice(idx, 1);
+                            state.kills++;
+                            state.gold += 10 + state.wave * 2;
+                            state.enemiesRemaining--;
+                            
+                            if (state.enemiesRemaining <= 0 && enemies.length === 0) {
+                                waveComplete();
+                            }
+                        }
+                    }
+                    
+                    // Remove projectile
+                    scene.removeMesh(proj.mesh.getName());
+                    projectiles.splice(i, 1);
+                } else {
+                    // Move toward target
+                    pos.x += (dx / dist) * proj.speed;
+                    pos.y += (dy / dist) * proj.speed;
+                    pos.z += (dz / dist) * proj.speed;
+                    proj.mesh.setPosition(pos.x, pos.y, pos.z);
+                }
+            }
+        }
+
+        function waveComplete() {
+            state.isWaveActive = false;
+            state.gold += 25 + state.wave * 5;
+            
+            if (state.wave >= state.maxWaves) {
+                showMessage('恭喜通关!', 3000);
+            } else {
+                showMessage(`波次 ${state.wave} 完成!`, 2000);
+            }
+            
+            updateUI();
+        }
+
+        function gameOver() {
+            showMessage('游戏结束!', 3000);
+            state.lives = 20;
+            state.gold = 100;
+            state.wave = 0;
+            state.kills = 0;
+            
+            // Clear towers and enemies
+            towers.forEach(t => {
+                scene.removeMesh(t.mesh.getName());
+                scene.removeMesh(t.base.getName());
+            });
+            enemies.forEach(e => scene.removeMesh(e.mesh.getName()));
+            projectiles.forEach(p => scene.removeMesh(p.mesh.getName()));
+            
+            towers = [];
+            enemies = [];
+            projectiles = [];
+            
+            updateUI();
+        }
+
+        function showMessage(text, duration) {
+            const msg = document.getElementById('message');
+            msg.textContent = text;
+            msg.style.display = 'block';
+            setTimeout(() => {
+                msg.style.display = 'none';
+            }, duration);
+        }
+
+        function updateUI() {
+            document.getElementById('gold').textContent = state.gold;
+            document.getElementById('lives').textContent = state.lives;
+            document.getElementById('wave').textContent = `${state.wave}/${state.maxWaves}`;
+            document.getElementById('kills').textContent = state.kills;
+            document.getElementById('enemiesLeft').textContent = state.enemiesRemaining;
+        }
+
+        function setupInput() {
+            const canvas = document.getElementById('gameCanvas');
+            
+            canvas.addEventListener('click', (e) => {
+                // Calculate world position from click
+                const rect = canvas.getBoundingClientRect();
+                const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                const z = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+                
+                // Convert to world coordinates (approximate)
+                const worldX = x * 20;
+                const worldZ = z * 20 - 5;
+                
+                placeTower(worldX, worldZ);
+            });
+        }
+
+        let lastFrameTime = 0;
+        function update(time) {
+            const deltaTime = lastFrameTime ? Math.min((time - lastFrameTime) / 1000, 0.1) : 0.016;
+            lastFrameTime = time;
+            updateEnemies(deltaTime);
+            updateTowers(time);
+            updateProjectiles();
+            updateUI();
+        }
+
+        // Start game
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

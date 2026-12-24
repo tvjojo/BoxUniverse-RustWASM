@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 光线步进</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #000; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00bcd4;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00bcd4; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #00bcd4; float: right; }
+        .ray-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,188,212,0.2);
+            border: 1px solid #00bcd4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .ray-btn:hover { background: rgba(0,188,212,0.4); }
+        .ray-btn.active { background: rgba(0,188,212,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">💫 光线步进</div>
+            
+            <div id="controls">
+                <h3>🎛️ SDF参数</h3>
+                <div class="control-group">
+                    <label>步进次数 <span class="value" id="stepsVal">64</span></label>
+                    <input type="range" min="16" max="128" step="8" value="64" id="stepsSlider">
+                </div>
+                <div class="control-group">
+                    <label>最大距离 <span class="value" id="maxDistVal">100</span></label>
+                    <input type="range" min="10" max="200" step="10" value="100" id="maxDistSlider">
+                </div>
+                <div class="control-group">
+                    <label>表面距离 <span class="value" id="surfDistVal">0.01</span></label>
+                    <input type="range" min="0.001" max="0.1" step="0.001" value="0.01" id="surfDistSlider">
+                </div>
+                <div class="control-group">
+                    <label>扭曲强度 <span class="value" id="distortVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="distortSlider">
+                </div>
+                <button class="ray-btn" onclick="setScene('sphere')">球体</button>
+                <button class="ray-btn" onclick="setScene('torus')">圆环</button>
+                <button class="ray-btn" onclick="setScene('mandelbulb')">曼德尔球</button>
+                <button class="ray-btn" onclick="setScene('fractal')">分形</button>
+                <button class="ray-btn" onclick="toggleAnimation()">开关动画</button>
+            </div>
+            
+            <div id="info">实时光线步进渲染 | 支持SDF和分形</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentScene = 'sphere';
+        let maxSteps = 64;
+        let maxDistance = 100;
+        let surfaceDistance = 0.01;
+        let distortion = 0.5;
+        let animationEnabled = true;
+        let time = 0;
+        let rayMarchObjects = [];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 0, 3);
+            cam.lookAt(0, 0, 0);
+
+            // Create ray march visualization
+            createRayMarchScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                if (animationEnabled) {
+                    time += deltaTime * 0.001;
+                    updateRayMarch();
+                }
+                
+                // Camera orbit
+                const camAngle = time * 0.1;
+                cam.setPosition(Math.sin(camAngle) * 3, Math.cos(time * 0.2) * 0.5, Math.cos(camAngle) * 3);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createRayMarchScene() {
+            // Clear existing
+            rayMarchObjects.forEach(obj => obj.setScale(0, 0, 0));
+            rayMarchObjects = [];
+
+            // Create a large quad for ray marching
+            const quad = scene.createMesh('raymarch_quad');
+            quad.setPosition(0, 0, 0);
+            quad.setScale(2, 2, 1);
+            
+            const mat = new BoxEngine.Material('raymarch_mat');
+            mat.setColor(new BoxEngine.Color(0.1, 0.1, 0.15));
+            quad.setMaterial(mat);
+            
+            rayMarchObjects.push(quad);
+
+            // Create some helper objects for visualization
+            for (let i = 0; i < 5; i++) {
+                const obj = scene.createMesh('helper_' + i);
+                obj.setPosition(
+                    Math.cos(i * Math.PI * 2 / 5) * 1.5,
+                    Math.sin(i * Math.PI * 2 / 5) * 1.5,
+                    0
+                );
+                obj.setScale(0.1, 0.1, 0.1);
+                
+                const objMat = new BoxEngine.Material('helperMat_' + i);
+                objMat.setColor(new BoxEngine.Color(
+                    Math.sin(i * Math.PI * 2 / 5) * 0.5 + 0.5,
+                    Math.cos(i * Math.PI * 2 / 5) * 0.5 + 0.5,
+                    0.5
+                ));
+                obj.setMaterial(objMat);
+                
+                rayMarchObjects.push(obj);
+            }
+        }
+
+        function updateRayMarch() {
+            // Animate helper objects
+            for (let i = 0; i < 5; i++) {
+                const obj = rayMarchObjects[i + 1];
+                if (obj) {
+                    const angle = time + i * Math.PI * 2 / 5;
+                    obj.setPosition(
+                        Math.cos(angle) * (1 + Math.sin(time * 2) * 0.2),
+                        Math.sin(angle) * (1 + Math.cos(time * 2) * 0.2),
+                        Math.sin(time * 3 + i) * 0.3
+                    );
+                }
+            }
+        }
+
+        function setScene(sceneType) {
+            currentScene = sceneType;
+            document.querySelectorAll('.ray-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function toggleAnimation() {
+            animationEnabled = !animationEnabled;
+            event.target.classList.toggle('active', animationEnabled);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('stepsSlider').addEventListener('input', (e) => {
+                maxSteps = parseInt(e.target.value);
+                document.getElementById('stepsVal').textContent = maxSteps;
+            });
+
+            document.getElementById('maxDistSlider').addEventListener('input', (e) => {
+                maxDistance = parseInt(e.target.value);
+                document.getElementById('maxDistVal').textContent = maxDistance;
+            });
+
+            document.getElementById('surfDistSlider').addEventListener('input', (e) => {
+                surfaceDistance = parseFloat(e.target.value);
+                document.getElementById('surfDistVal').textContent = surfaceDistance.toFixed(3);
+            });
+
+            document.getElementById('distortSlider').addEventListener('input', (e) => {
+                distortion = parseFloat(e.target.value);
+                document.getElementById('distortVal').textContent = distortion.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

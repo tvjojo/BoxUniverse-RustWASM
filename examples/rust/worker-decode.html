@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-A10 · Worker glTF decode · no main-thread long task</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 10px 12px; border-radius: 8px;
+    background: rgba(8, 12, 22, .86); color: #9fb4d8; border: 1px solid rgba(120, 150, 200, .18);
+    font: 12px/1.55 ui-monospace, monospace; white-space: pre; pointer-events: none; }
+  #hud b { color: #cfe0ff; font-weight: 600; }
+  #hud .ok { color: #3ad0c0; }
+  #hud .warn { color: #ffb454; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+import { GltfWorkerClient } from '../../js/dist/GltfWorkerClient.js';
+
+const hud = document.getElementById('hud');
+const state = {
+  supported: typeof Worker !== 'undefined',
+  phase: 'idle',
+  workerMs: 0,
+  maxLoadMs: 0,
+  totalLoadMs: 0,
+  sourceBytes: 0,
+  preparedBytes: 0,
+  files: 0,
+  loaded: 0,
+  longTasks: [],
+  error: '',
+};
+
+const assets = [
+  { url: '/examples/rust/assets/Ktx2Cube.glb', name: 'Ktx2Cube', x: -1.5 },
+  { url: '/examples/rust/assets/MeshoptSphere.glb', name: 'MeshoptSphere', x: 0 },
+  { url: '/examples/rust/assets/DracoSphere.glb', name: 'DracoSphere', x: 1.5 },
+  { url: '/examples/rust/assets/RiggedBar.glb', name: 'Bar', x: 0, hidden: true },
+];
+
+await init();
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 0.35, 5.4, 0, 0, 0);
+engine.set_camera_fov(45);
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.55, 0.4, 0);
+engine.set_color('sun', 1, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.95);
+engine.create_light('fill', 'point');
+engine.set_position('fill', 3.2, 2.2, 4.2);
+engine.set_color('fill', 0.55, 0.72, 1, 1);
+engine.set_light_intensity('fill', 8);
+engine.set_light_range('fill', 24);
+
+const longTasks = [];
+if (typeof PerformanceObserver !== 'undefined') {
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        longTasks.push({ start: entry.startTime, duration: entry.duration });
+      }
+    }).observe({ entryTypes: ['longtask'] });
+  } catch {
+    // longtask is Chromium-only; the demo still works elsewhere.
+  }
+}
+
+function renderHud() {
+  const supported = state.supported ? '<span class="ok">Worker active</span>' : '<span class="warn">Worker unavailable</span>';
+  const status =
+    state.phase === 'ready'
+      ? '<span class="ok">ready</span>'
+      : state.phase === 'failed'
+        ? `<span class="warn">${state.error}</span>`
+        : state.phase;
+  hud.innerHTML =
+    `<b>P2-A10 · Worker glTF decode</b>\n` +
+    `${supported} · ${status}\n` +
+    `worker decode ${state.workerMs.toFixed(1)} ms · files ${state.loaded}/${state.files}\n` +
+    `main-thread load ${state.totalLoadMs.toFixed(1)} ms · max ${state.maxLoadMs.toFixed(1)} ms\n` +
+    `source ${(state.sourceBytes / 1024).toFixed(1)} KB → prepared ${(state.preparedBytes / 1024).toFixed(1)} KB\n` +
+    `long tasks ≥50ms during load: ${state.longTasks.length}`;
+}
+
+async function runWorker(client) {
+  const prepared = await Promise.all(assets.map((asset) => client.prepare(asset.url)));
+  state.files = prepared.length;
+  state.workerMs = prepared.reduce((sum, item) => sum + item.decodeMs, 0);
+  state.sourceBytes = prepared.reduce((sum, item) => sum + item.sourceBytes, 0);
+  state.preparedBytes = prepared.reduce((sum, item) => sum + item.bytes.byteLength, 0);
+
+  const loadStart = performance.now();
+  for (let index = 0; index < prepared.length; index += 1) {
+    const asset = assets[index];
+    if (asset.hidden) continue;
+    const started = performance.now();
+    engine.load_gltf_prepared(new Uint8Array(prepared[index].bytes));
+    const elapsed = performance.now() - started;
+    state.totalLoadMs += elapsed;
+    state.maxLoadMs = Math.max(state.maxLoadMs, elapsed);
+    state.loaded += 1;
+    engine.set_position(`gltf${index}_${asset.name}`, asset.x, 0, 0);
+  }
+  const loadEnd = performance.now();
+  state.longTasks = longTasks.filter(
+    (task) => task.start + task.duration > loadStart && task.start < loadEnd,
+  );
+  state.phase = 'ready';
+}
+
+async function runFallback() {
+  state.files = assets.length;
+  const loadStart = performance.now();
+  for (let index = 0; index < assets.length; index += 1) {
+    const asset = assets[index];
+    if (asset.hidden) continue;
+    const bytes = await (await fetch(asset.url)).arrayBuffer();
+    state.sourceBytes += bytes.byteLength;
+    const started = performance.now();
+    engine.load_gltf(new Uint8Array(bytes));
+    const elapsed = performance.now() - started;
+    state.totalLoadMs += elapsed;
+    state.maxLoadMs = Math.max(state.maxLoadMs, elapsed);
+    state.loaded += 1;
+    engine.set_position(`gltf${index}_${asset.name}`, asset.x, 0, 0);
+  }
+  const loadEnd = performance.now();
+  state.longTasks = longTasks.filter(
+    (task) => task.start + task.duration > loadStart && task.start < loadEnd,
+  );
+  state.phase = 'ready';
+}
+
+let client = null;
+try {
+  if (state.supported) {
+    client = new GltfWorkerClient(new Worker('/js/gltf-worker.js', { type: 'module' }));
+    await runWorker(client);
+  } else {
+    await runFallback();
+  }
+} catch (error) {
+  state.phase = 'failed';
+  state.error = String(error?.message ?? error);
+  console.error(error);
+}
+renderHud();
+
+let frames = 0;
+let last = performance.now();
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 500) {
+    renderHud();
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+window.__boxengine = engine;
+window.__workerDecode = {
+  state,
+  engine,
+  dispose: () => client?.dispose(),
+  ready: () => state.phase === 'ready',
+};
+</script>
+</body>
+</html>

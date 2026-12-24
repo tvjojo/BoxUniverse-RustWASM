@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 3D平台跳跃</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { 
+            display: block; 
+            width: 100vw; 
+            height: 100vh; 
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #stats {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+        }
+        #stats h3 { color: #0f0; margin-bottom: 10px; }
+        .stat-row { 
+            display: flex; 
+            justify-content: space-between; 
+            margin: 5px 0;
+            min-width: 180px;
+        }
+        .stat-label { color: #aaa; }
+        .stat-value { color: #fff; font-weight: bold; }
+        #lives {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-size: 24px;
+        }
+        #colections {
+            position: absolute;
+            top: 60px;
+            right: 20px;
+            font-size: 18px;
+            color: #ff0;
+        }
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 36px;
+            color: #0f0;
+            text-shadow: 3px 3px 6px #000;
+            display: none;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-size: 12px;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui">
+        <div id="stats">
+            <h3>3D平台跳跃</h3>
+            <div class="stat-row">
+                <span class="stat-label">关卡:</span>
+                <span class="stat-value" id="level">1</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">得分:</span>
+                <span class="stat-value" id="score">0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">帧率:</span>
+                <span class="stat-value" id="fps">0</span>
+            </div>
+        </div>
+        
+        <div id="lives">❤️❤️❤️</div>
+        <div id="colections">⭐ 0/10</div>
+        
+        <div id="message"></div>
+        
+        <div id="instructions">
+            ← → 移动 | 空格 跳跃 | 收集星星通关 | 小心掉落!
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-bundle.js"></script>
+    <script>
+        // Game State
+        const state = {
+            lives: 3,
+            score: 0,
+            level: 1,
+            starsCollected: 0,
+            starsNeeded: 5,
+            isGrounded: false,
+            velocityY: 0,
+            jumpForce: 0.15,
+            gravity: 0.008,
+            moveSpeed: 0.08
+        };
+
+        // Input
+        const keys = {};
+
+        // Game objects
+        let engine, scene, camera, player;
+        let platforms = [];
+        let stars = [];
+        let lastTime = 0;
+
+        // Initialize
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', {
+                antialias: true,
+                alpha: false
+            });
+            
+            await engine.initialize();
+            scene = engine.createScene();
+            
+            // Create camera (3rd person)
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 8, 15);
+            camera.lookAt(0, 0, 0);
+            
+            // Lighting
+            const ambientLight = scene.createLight('ambient', 'ambient');
+            ambientLight.setColor(new BoxEngine.Color(0.4, 0.4, 0.5));
+            ambientLight.setIntensity(0.6);
+            
+            const directionalLight = scene.createLight('sun', 'directional');
+            directionalLight.setDirection(-1, -2, -1);
+            directionalLight.setColor(new BoxEngine.Color(1, 1, 0.9));
+            directionalLight.setIntensity(1);
+            
+            // Create level
+            createLevel();
+            
+            // Input
+            setupInput();
+            
+            // Start game loop
+            engine.startRenderLoop(update);
+            
+            console.log('Platformer initialized');
+        }
+
+        function createLevel() {
+            // Clear existing
+            platforms.forEach(p => scene.removeMesh(p.mesh.getName()));
+            stars.forEach(s => scene.removeMesh(s.mesh.getName()));
+            platforms = [];
+            stars = [];
+            
+            // Create player
+            player = scene.createMesh('player');
+            player.setPosition(0, 2, 0);
+            player.setScale(0.8, 1, 0.8);
+            
+            const playerMat = new BoxEngine.Material('playerMat');
+            playerMat.setColor(new BoxEngine.Color(0.2, 0.8, 0.2));
+            player.setMaterial(playerMat);
+            
+            // Create ground
+            createPlatform(0, 0, 0, 4, 0.5, 4, [0.3, 0.4, 0.3]);
+            
+            // Create platforms
+            const platformData = [
+                { x: 3, y: 1, z: 0 },
+                { x: 6, y: 2, z: 0 },
+                { x: 9, y: 3, z: 0 },
+                { x: 12, y: 2, z: 0 },
+                { x: 12, y: 4, z: -3 },
+                { x: 9, y: 5, z: -3 },
+                { x: 6, y: 6, z: -3 },
+                { x: 3, y: 5, z: -3 },
+                { x: 0, y: 4, z: -3 },
+                { x: -3, y: 5, z: -3 },
+                { x: -6, y: 6, z: -3 },
+                { x: -6, y: 4, z: 0 },
+                { x: -3, y: 2, z: 0 }
+            ];
+            
+            platformData.forEach((p, i) => {
+                createPlatform(p.x, p.y, p.z, 2, 0.5, 2, [0.4, 0.3 + i * 0.02, 0.5]);
+            });
+            
+            // Create stars
+            for (let i = 0; i < state.starsNeeded; i++) {
+                createStar(
+                    platformData[i].x,
+                    platformData[i].y + 1.5,
+                    platformData[i].z
+                );
+            }
+            
+            // Create goal (at the end)
+            createGoal(0, 6, -3);
+        }
+
+        function createPlatform(x, y, z, w, h, d, color) {
+            const platform = scene.createMesh(`platform${platforms.length}`);
+            platform.setPosition(x, y, z);
+            platform.setScale(w, h, d);
+            
+            const mat = new BoxEngine.Material(`platMat${platforms.length}`);
+            mat.setColor(new BoxEngine.Color(color[0], color[1], color[2]));
+            platform.setMaterial(mat);
+            
+            platforms.push({
+                mesh: platform,
+                bounds: {
+                    minX: x - w/2,
+                    maxX: x + w/2,
+                    minY: y - h/2,
+                    maxY: y + h/2,
+                    minZ: z - d/2,
+                    maxZ: z + d/2
+                }
+            });
+        }
+
+        function createStar(x, y, z) {
+            const star = scene.createMesh(`star${stars.length}`);
+            star.setPosition(x, y, z);
+            star.setScale(0.5, 0.5, 0.5);
+            
+            const mat = new BoxEngine.Material(`starMat${stars.length}`);
+            mat.setColor(new BoxEngine.Color(1, 1, 0));
+            star.setMaterial(mat);
+            
+            stars.push({
+                mesh: star,
+                collected: false,
+                originalY: y
+            });
+        }
+
+        function createGoal(x, y, z) {
+            const goal = scene.createMesh('goal');
+            goal.setPosition(x, y + 1, z);
+            goal.setScale(1, 2, 1);
+            
+            const mat = new BoxEngine.Material('goalMat');
+            mat.setColor(new BoxEngine.Color(0, 1, 1));
+            goal.setMaterial(mat);
+        }
+
+        function update(time) {
+            const deltaTime = Math.min(time - lastTime, 50);
+            lastTime = time;
+            
+            // Apply gravity
+            state.velocityY -= state.gravity;
+            
+            // Movement
+            const pos = player.getPosition();
+            
+            if (keys['ArrowLeft'] || keys['KeyA']) {
+                pos.x -= state.moveSpeed;
+            }
+            if (keys['ArrowRight'] || keys['KeyD']) {
+                pos.x += state.moveSpeed;
+            }
+            
+            // Jump
+            if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && state.isGrounded) {
+                state.velocityY = state.jumpForce;
+                state.isGrounded = false;
+            }
+            
+            // Apply vertical velocity
+            pos.y += state.velocityY;
+            
+            // Platform collision
+            state.isGrounded = false;
+            
+            for (const platform of platforms) {
+                const b = platform.bounds;
+                
+                // Check if player is within platform bounds
+                if (pos.x >= b.minX - 0.4 && pos.x <= b.maxX + 0.4 &&
+                    pos.z >= b.minZ - 0.4 && pos.z <= b.maxZ + 0.4) {
+                    
+                    // Top collision (landing)
+                    if (pos.y <= b.maxY + 0.5 && pos.y >= b.maxY && state.velocityY <= 0) {
+                        pos.y = b.maxY + 0.5;
+                        state.velocityY = 0;
+                        state.isGrounded = true;
+                    }
+                }
+            }
+            
+            player.setPosition(pos.x, pos.y, pos.z);
+            
+            // Star collection
+            stars.forEach(star => {
+                if (!star.collected) {
+                    const sPos = star.mesh.getPosition();
+                    const dist = Math.sqrt(
+                        Math.pow(pos.x - sPos.x, 2) +
+                        Math.pow(pos.y - sPos.y, 2) +
+                        Math.pow(pos.z - sPos.z, 2)
+                    );
+                    
+                    if (dist < 1.2) {
+                        star.collected = true;
+                        scene.removeMesh(star.mesh.getName());
+                        state.starsCollected++;
+                        state.score += 100;
+                        updateUI();
+                    }
+                }
+                
+                // Animate stars
+                if (!star.collected) {
+                    const sPos = star.mesh.getPosition();
+                    star.mesh.setPosition(sPos.x, star.originalY + Math.sin(time * 0.003) * 0.2, sPos.z);
+                    star.mesh.setRotation(0, time * 0.002, 0);
+                }
+            });
+            
+            // Check win condition
+            const goal = scene.getMesh('goal');
+            if (goal) {
+                const gPos = goal.getPosition();
+                const dist = Math.sqrt(
+                    Math.pow(pos.x - gPos.x, 2) +
+                    Math.pow(pos.y - gPos.y, 2) +
+                    Math.pow(pos.z - gPos.z, 2)
+                );
+                
+                if (dist < 1.5 && state.starsCollected >= state.starsNeeded) {
+                    levelComplete();
+                }
+            }
+            
+            // Check death (falling)
+            if (pos.y < -10) {
+                playerDied();
+            }
+            
+            // Camera follow
+            camera.setPosition(pos.x, pos.y + 5, pos.z + 12);
+            camera.lookAt(pos.x, pos.y, pos.z);
+            
+            // Update FPS
+            if (time % 1000 < 20) {
+                document.getElementById('fps').textContent = Math.round(1000 / Math.max(deltaTime, 1));
+            }
+        }
+
+        function levelComplete() {
+            state.level++;
+            state.starsCollected = 0;
+            state.starsNeeded = Math.min(10, state.starsNeeded + 2);
+            state.score += 500;
+            
+            showMessage('关卡完成!', 2000);
+            
+            setTimeout(() => {
+                createLevel();
+                updateUI();
+            }, 2000);
+        }
+
+        function playerDied() {
+            state.lives--;
+            updateLivesDisplay();
+            
+            if (state.lives <= 0) {
+                gameOver();
+            } else {
+                showMessage('掉落了!', 1500);
+                // Respawn
+                player.setPosition(0, 2, 0);
+                state.velocityY = 0;
+            }
+        }
+
+        function gameOver() {
+            showMessage('游戏结束!', 3000);
+            state.lives = 3;
+            state.score = 0;
+            state.level = 1;
+            state.starsCollected = 0;
+            state.starsNeeded = 5;
+            
+            setTimeout(() => {
+                createLevel();
+                updateUI();
+            }, 3000);
+        }
+
+        function showMessage(text, duration) {
+            const msg = document.getElementById('message');
+            msg.textContent = text;
+            msg.style.display = 'block';
+            setTimeout(() => {
+                msg.style.display = 'none';
+            }, duration);
+        }
+
+        function updateUI() {
+            document.getElementById('score').textContent = state.score;
+            document.getElementById('level').textContent = state.level;
+            document.getElementById('colections').textContent = `⭐ ${state.starsCollected}/${state.starsNeeded}`;
+            updateLivesDisplay();
+        }
+
+        function updateLivesDisplay() {
+            document.getElementById('lives').textContent = '❤️'.repeat(state.lives);
+        }
+
+        function setupInput() {
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                e.preventDefault();
+            });
+            
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+        }
+
+        // Start game
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

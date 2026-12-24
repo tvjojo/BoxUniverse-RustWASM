@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Curves / LOD / CSS2D</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+<style>
+  #labels {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+  }
+  #labels .tag {
+    padding: 4px 9px;
+    border-radius: 999px;
+    font: 12px/1.4 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    color: #eaf2ff;
+    background: rgba(8, 16, 28, 0.82);
+    border: 1px solid rgba(126, 180, 255, 0.45);
+    white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  #labels .tag.near { border-color: rgba(255, 176, 32, 0.8); color: #ffd98a; }
+  #labels .tag.mid { border-color: rgba(58, 123, 255, 0.85); color: #a9c6ff; }
+  #labels .tag.far { border-color: rgba(57, 255, 136, 0.75); color: #a9ffc9; }
+  #labels .tag.orb { border-color: rgba(94, 242, 255, 0.8); color: #bff8ff; }
+  #labels .tag.behind { border-color: rgba(120, 136, 160, 0.7); color: #aebbd0; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="labels"></div>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>CatmullRomCurve3 · EllipseCurve · LOD · CSS2D labels</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  CatmullRomCurve3,
+  Color,
+  CSS2DObject,
+  CSS2DRenderer,
+  DirectionalLight,
+  EllipseCurve,
+  Group,
+  LOD,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const scene = new Scene();
+scene.background = new Color(0x060b14);
+
+const camera = new PerspectiveCamera(50, 1, 0.1, 300);
+
+scene.add(new AmbientLight(0xbfd0ff, 0.75));
+
+const sun = new DirectionalLight(0xfff1d6, 1.9);
+sun.name = 'sun';
+sun.position.set(9, 16, 11);
+sun.target.position.set(0, 1, 0);
+scene.add(sun);
+
+const floor = new Mesh('plane', new MeshLambertMaterial({ color: 0x162033 }));
+floor.name = 'floor';
+floor.position.y = -0.02;
+floor.scale.set(90, 1, 90);
+scene.add(floor);
+
+// ---------------------------------------------------------------------------
+// LOD tower: near = sphere + ring, mid = box, far = single box.
+// ---------------------------------------------------------------------------
+const lod = new LOD();
+lod.name = 'detail_lod';
+lod.position.set(0, 1.6, 0);
+scene.add(lod);
+
+function makeTag(text, className) {
+  const element = document.createElement('div');
+  element.className = `tag ${className}`;
+  element.textContent = text;
+  return element;
+}
+
+const nearGroup = new Group();
+nearGroup.name = 'lod_near';
+const nearCore = new Mesh('sphere', new MeshBasicMaterial({ color: 0xffb020 }));
+nearCore.name = 'lod_near_core';
+nearCore.scale.set(1.35, 1.35, 1.35);
+nearGroup.add(nearCore);
+const nearRing = new Mesh('torus', new MeshBasicMaterial({ color: 0xffe08a }));
+nearRing.name = 'lod_near_ring';
+nearRing.rotation.x = Math.PI / 2;
+nearRing.scale.set(1.7, 1.7, 1.7);
+nearGroup.add(nearRing);
+const nearLabel = new CSS2DObject(makeTag('NEAR · sphere + ring', 'near'));
+nearLabel.position.set(0, 2.4, 0);
+nearGroup.add(nearLabel);
+
+const midGroup = new Group();
+midGroup.name = 'lod_mid';
+const midCore = new Mesh('box', new MeshBasicMaterial({ color: 0x3a7bff }));
+midCore.name = 'lod_mid_core';
+midCore.scale.set(2.1, 2.1, 2.1);
+midGroup.add(midCore);
+const midLabel = new CSS2DObject(makeTag('MID · box', 'mid'));
+midLabel.position.set(0, 2.4, 0);
+midGroup.add(midLabel);
+
+const farGroup = new Group();
+farGroup.name = 'lod_far';
+const farCore = new Mesh('box', new MeshBasicMaterial({ color: 0x39ff88 }));
+farCore.name = 'lod_far_core';
+farCore.scale.set(2.2, 2.2, 2.2);
+farCore.rotation.y = 0.55;
+farGroup.add(farCore);
+const farLabel = new CSS2DObject(makeTag('FAR · box', 'far'));
+farLabel.position.set(0, 2.4, 0);
+farGroup.add(farLabel);
+
+lod.addLevel(nearGroup, 0, 0.5);
+lod.addLevel(midGroup, 12, 1);
+lod.addLevel(farGroup, 26, 2);
+
+// ---------------------------------------------------------------------------
+// Curves: the orb follows a closed CatmullRomCurve3 at constant arc length.
+// Markers use getSpacedPoints(), the live camera orbits on an EllipseCurve.
+// ---------------------------------------------------------------------------
+const orbCurve = new CatmullRomCurve3(
+  [
+    new Vector3(7.5, 2.0, 0),
+    new Vector3(3.5, 4.2, 6.2),
+    new Vector3(-4.2, 2.6, 6.0),
+    new Vector3(-7.5, 3.4, 0),
+    new Vector3(-3.5, 2.0, -6.2),
+    new Vector3(4.2, 4.0, -6.0),
+  ],
+  true,
+  'centripetal',
+);
+
+const orb = new Mesh('sphere', new MeshBasicMaterial({ color: 0x5ef2ff }));
+orb.name = 'curve_orb';
+orb.scale.set(0.55, 0.55, 0.55);
+scene.add(orb);
+
+const orbLabel = new CSS2DObject(makeTag('Curve orb · getPointAt(u)', 'orb'));
+orbLabel.position.set(0, 1.4, 0);
+orb.add(orbLabel);
+
+const markers = orbCurve.getSpacedPoints(10).slice(0, 10);
+for (let i = 0; i < markers.length; i += 1) {
+  const marker = new Mesh('sphere', new MeshBasicMaterial({ color: 0x2b4f78 }));
+  marker.name = `curve_marker_${i}`;
+  marker.scale.set(0.16, 0.16, 0.16);
+  marker.position.copy(markers[i]);
+  scene.add(marker);
+}
+
+const cameraCurve = new EllipseCurve(0, 0, 30, 18);
+
+const behind = new Mesh('sphere', new MeshBasicMaterial({ color: 0x223044 }));
+behind.name = 'behind_marker';
+behind.position.set(0, 2, 90);
+behind.scale.set(0.4, 0.4, 0.4);
+scene.add(behind);
+const behindLabel = new CSS2DObject(makeTag('behind camera', 'behind'));
+behindLabel.position.set(0, 1, 0);
+behind.add(behindLabel);
+
+// ---------------------------------------------------------------------------
+// CSS2D overlay + deterministic hooks.
+// ---------------------------------------------------------------------------
+const labelLayer = document.getElementById('labels');
+const css2d = new CSS2DRenderer({ element: labelLayer });
+
+bindResize(renderer, camera);
+const syncOverlaySize = () => css2d.setSize(window.innerWidth, window.innerHeight);
+window.addEventListener('resize', syncOverlaySize);
+syncOverlaySize();
+
+const LEVEL_NAMES = ['near (sphere + ring)', 'mid (box)', 'far (box)'];
+const hud = document.getElementById('hud');
+const state = {
+  paused: false,
+  elapsed: 0,
+  u: 0,
+  overlayDisposed: false,
+};
+let overlayDisposed = false;
+
+function updateHud() {
+  const level = lod.getCurrentLevel();
+  hud.textContent =
+    `compat curves · LOD · CSS2D${state.paused ? ' · paused' : ''}\n` +
+    `curve ${orbCurve.getLength().toFixed(1)} · u=${state.u.toFixed(2)}\n` +
+    `LOD ${level}: ${LEVEL_NAMES[level] ?? '—'} · calls ${renderer.info.render.calls}`;
+}
+
+function applyOrb(u) {
+  state.u = ((u % 1) + 1) % 1;
+  orb.position.copy(orbCurve.getPointAt(state.u));
+}
+
+function setCameraAt(distance, height = 3) {
+  camera.position.set(0, height, distance);
+  camera.lookAt(new Vector3(0, 1.6, 0));
+  camera.updateMatrixWorld();
+}
+
+function renderFrame() {
+  renderer.render(scene, camera);
+  css2d.render(scene, camera);
+  updateHud();
+}
+
+function setPaused(value) {
+  state.paused = Boolean(value);
+}
+
+function sampleCurve() {
+  const p25 = orbCurve.getPointAt(0.25);
+  const p50 = orbCurve.getPointAt(0.5);
+  const t25 = orbCurve.getTangentAt(0.25);
+  return {
+    type: orbCurve.type,
+    closed: orbCurve.closed,
+    curveType: orbCurve.curveType,
+    length: orbCurve.getLength(),
+    arcLengthDivisions: orbCurve.arcLengthDivisions,
+    p25: [p25.x, p25.y, p25.z],
+    p50: [p50.x, p50.y, p50.z],
+    t25: [t25.x, t25.y, t25.z],
+    spaced: orbCurve.getSpacedPoints(8).map((p) => [p.x, p.y, p.z]),
+  };
+}
+
+function disposeOverlay() {
+  if (overlayDisposed) return;
+  overlayDisposed = true;
+  state.overlayDisposed = true;
+  css2d.dispose();
+  nearLabel.dispose();
+  midLabel.dispose();
+  farLabel.dispose();
+  orbLabel.dispose();
+  behindLabel.dispose();
+}
+
+const compat = {
+  renderer,
+  css2d,
+  scene,
+  camera,
+  lod,
+  orbCurve,
+  cameraCurve,
+  orb,
+  markers,
+  labels: {
+    near: nearLabel,
+    mid: midLabel,
+    far: farLabel,
+    orb: orbLabel,
+    behind: behindLabel,
+  },
+  state,
+  setPaused,
+  isPaused: () => state.paused,
+  applyOrb,
+  setCameraAt,
+  renderFrame,
+  sampleCurve,
+  disposeOverlay,
+};
+window.__compat = compat;
+
+// Initial frame: far camera on the ellipse, orb at u = 0.
+applyOrb(0);
+{
+  const start = cameraCurve.getPoint(0);
+  camera.position.set(start.x, 6, start.y);
+  camera.lookAt(new Vector3(0, 1.6, 0));
+}
+renderFrame();
+
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+
+  if (!state.paused) {
+    state.elapsed += dt;
+    applyOrb(state.elapsed * 0.075);
+    const orbit = cameraCurve.getPoint((state.elapsed * 0.03) % 1);
+    camera.position.set(orbit.x, 6, orbit.y);
+    camera.lookAt(new Vector3(0, 1.6, 0));
+  }
+
+  renderFrame();
+});
+</script>
+</body>
+</html>

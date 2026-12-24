@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3-3 · BatchedMesh · 多几何合批</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #badge { position: fixed; right: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace;
+    pointer-events: none; }
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px;
+    background: rgba(8, 12, 22, .8); color: #cfe0ff; font: 13px/1.4 system-ui, sans-serif;
+    border: 1px solid rgba(120, 160, 230, .25); }
+  #bar button { appearance: none; border: 1px solid rgba(130, 175, 255, .45); border-radius: 7px;
+    background: linear-gradient(180deg, rgba(64,110,220,.9), rgba(38,70,160,.9)); color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; padding: 9px 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="badge">Rust/WASM · WebGL2 · BatchedMesh</div>
+<div id="bar">
+  <button id="toggle">切换到独立对象</button>
+  <span id="hint">256 个多几何对象 → 4 个合批对象（1 draw call/批）</span>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const toggle = document.getElementById('toggle');
+const hint = document.getElementById('hint');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 10.5, 17.5, 0, -0.2, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.02, 0.03, 0.05, 1);
+engine.set_ambient_color(0.18, 0.2, 0.26);
+engine.create_light('sun', 'directional');
+engine.set_light_direction('sun', -0.45, -0.8, -0.35);
+engine.set_light_intensity('sun', 2.0);
+
+// --- Scene definition: 16 × 16 mixed-shape grid split into 4 batches -------
+const COLS = 16;
+const ROWS = 16;
+const SPACING = 1.45;
+
+// Four batches with distinct materials/colours. Two batches carry more than
+// one geometry kind, proving that different geometries share a single draw.
+const GROUPS = [
+  {
+    batchName: 'batch_boxes',
+    shade: 'standard', roughness: 0.55, metalness: 0.15,
+    colour: [0.95, 0.38, 0.25],
+    geometries: ['box'],
+  },
+  {
+    batchName: 'batch_spheres',
+    shade: 'phong', shininess: 80,
+    colour: [0.28, 0.62, 0.95],
+    geometries: ['sphere', 'cylinder'],
+  },
+  {
+    batchName: 'batch_rings',
+    shade: 'standard', roughness: 0.35, metalness: 0.1,
+    colour: [0.32, 0.86, 0.46],
+    geometries: ['torus', 'cone'],
+  },
+  {
+    batchName: 'batch_pills',
+    shade: 'lambert',
+    colour: [0.86, 0.68, 0.25],
+    geometries: ['capsule'],
+  },
+];
+
+function applyMaterial(name, group) {
+  if (!engine.set_material(name, group.shade)) {
+    throw new Error(`set_material failed for ${name}: ${engine.batch_error()}`);
+  }
+  if (group.shade === 'standard') {
+    engine.set_material_roughness(name, group.roughness);
+    engine.set_material_metallic(name, group.metalness);
+  } else if (group.shade === 'phong') {
+    engine.set_material_shininess(name, group.shininess);
+  }
+  engine.set_color(name, group.colour[0], group.colour[1], group.colour[2], 1);
+}
+
+// Column-major `T * R * S` matching the engine's XYZ Euler convention.
+function trsMatrix(tx, ty, tz, rx, ry, rz, sx, sy, sz) {
+  const cx = Math.cos(rx), snx = Math.sin(rx);
+  const cy = Math.cos(ry), sny = Math.sin(ry);
+  const cz = Math.cos(rz), snz = Math.sin(rz);
+  const r00 = cy * cz,            r01 = -cy * snz,           r02 = sny;
+  const r10 = cx * snz + snx * sny * cz, r11 = cx * cz - snx * sny * snz, r12 = -snx * cy;
+  const r20 = snx * snz - cx * sny * cz, r21 = snx * cz + cx * sny * snz, r22 = cx * cy;
+  return new Float32Array([
+    r00 * sx, r10 * sx, r20 * sx, 0,
+    r01 * sy, r11 * sy, r21 * sy, 0,
+    r02 * sz, r12 * sz, r22 * sz, 0,
+    tx, ty, tz, 1,
+  ]);
+}
+
+// Ground (stays visible in both modes).
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.9, 0);
+engine.set_scale('ground', 30, 1, 30);
+engine.set_color('ground', 0.12, 0.14, 0.18, 1);
+engine.set_material('ground', 'lambert');
+
+for (const group of GROUPS) {
+  const id = engine.create_batched_mesh(group.batchName, 128);
+  if (!id) {
+    hud.textContent = 'create_batched_mesh failed: ' + engine.batch_error();
+    throw new Error(engine.batch_error());
+  }
+  applyMaterial(group.batchName, group);
+  group.geometryIds = new Map();
+  for (const geometry of group.geometries) {
+    const geometryId = engine.batch_add_geometry(group.batchName, geometry);
+    if (geometryId < 0) {
+      throw new Error(`batch_add_geometry(${geometry}) failed: ${engine.batch_error()}`);
+    }
+    group.geometryIds.set(geometry, geometryId);
+  }
+  group.items = [];
+}
+
+for (let row = 0; row < ROWS; row += 1) {
+  for (let col = 0; col < COLS; col += 1) {
+    const index = row * COLS + col;
+    const groupIndex = ((row & 1) << 1) | ((col + (row >> 1)) & 1);
+    const group = GROUPS[groupIndex];
+    const shape = group.geometries[(row + col) % group.geometries.length];
+
+    const x = (col - (COLS - 1) / 2) * SPACING;
+    const z = (row - (ROWS - 1) / 2) * SPACING;
+    const y = 0.1 + 0.22 * Math.sin(x * 0.45) * Math.cos(z * 0.45);
+    const scale = 0.66 + 0.16 * Math.sin(index * 0.71);
+    const sx = scale;
+    const sy = scale * 1.25;
+    const sz = scale;
+    const rx = 0.35 * Math.sin(index * 0.37);
+    const ry = index * 0.41;
+    const rz = 0.25 * Math.cos(index * 0.53);
+
+    // Independent object mode.
+    const name = `cell_${index}`;
+    engine.create_mesh(name, shape);
+    engine.set_position(name, x, y, z);
+    engine.set_rotation(name, rx, ry, rz);
+    engine.set_scale(name, sx, sy, sz);
+    applyMaterial(name, group);
+    engine.set_visible(name, false);
+    group.items.push({ name, shape, matrix: trsMatrix(x, y, z, rx, ry, rz, sx, sy, sz) });
+  }
+}
+
+// Batched mode: register each cell as an instance of its geometry in the
+// group's batch. Reuses the exact same transforms as the independent objects.
+for (const group of GROUPS) {
+  for (const item of group.items) {
+    const geometryId = group.geometryIds.get(item.shape);
+    const instance = engine.batch_add_instance(group.batchName, geometryId, item.matrix);
+    if (instance < 0) {
+      throw new Error(`batch_add_instance failed: ${engine.batch_error()}`);
+    }
+  }
+}
+
+let mode = 'batched';
+function setMode(next) {
+  mode = next === 'separate' ? 'separate' : 'batched';
+  const batched = mode === 'batched';
+  for (const group of GROUPS) {
+    engine.set_visible(group.batchName, batched);
+    for (const item of group.items) engine.set_visible(item.name, !batched);
+  }
+  toggle.textContent = batched ? '切换到独立对象' : '切换到 BatchedMesh';
+  return report();
+}
+
+function batchDetails(name) {
+  return {
+    instances: engine.batch_instance_count(name),
+    visible: engine.batch_visible_count(name),
+    geometries: engine.batch_geometry_count(name),
+    vertices: engine.batch_vertex_count(name),
+    triangles: engine.batch_triangle_count(name),
+    buildCount: engine.batch_build_count(name),
+    bounds: Array.from(engine.batch_bounds(name)),
+  };
+}
+
+function report() {
+  engine.render(performance.now());
+  const stats = Array.from(engine.scene_stats());
+  const state = Array.from(engine.state_stats());
+  return {
+    mode,
+    draws: state[3],
+    programSwitches: state[0],
+    meshSwitches: state[1],
+    drawn: stats[0],
+    culled: stats[1],
+    instances: stats[2],
+    objects: engine.object_count(),
+    batchCount: engine.batch_count(),
+    details: Object.fromEntries(GROUPS.map((g) => [g.batchName, batchDetails(g.batchName)])),
+    error: engine.batch_error(),
+    fps: engine.fps(),
+    drawMs: engine.last_draw_ms(),
+  };
+}
+
+toggle.addEventListener('click', () => {
+  setMode(mode === 'batched' ? 'separate' : 'batched');
+});
+
+// --- Test hooks (js/e2e/rust-demos.spec.ts) -------------------------------
+window.__boxengine = engine;
+window.__batched = {
+  engine,
+  groupNames: () => GROUPS.map((g) => g.batchName),
+  mode: () => mode,
+  setMode,
+  report,
+  details: (name) => batchDetails(name),
+  hideOne(batch, index) {
+    const ok = engine.batch_set_instance_visible(batch, index, false);
+    return { ok, error: engine.batch_error(), visible: engine.batch_visible_count(batch) };
+  },
+  showOne(batch, index) {
+    const ok = engine.batch_set_instance_visible(batch, index, true);
+    return { ok, error: engine.batch_error(), visible: engine.batch_visible_count(batch) };
+  },
+  hideAll(batch) {
+    const count = engine.batch_instance_count(batch);
+    for (let i = 0; i < count; i += 1) engine.batch_set_instance_visible(batch, i, false);
+    return { count, visible: engine.batch_visible_count(batch), error: engine.batch_error() };
+  },
+  showAll(batch) {
+    const count = engine.batch_instance_count(batch);
+    for (let i = 0; i < count; i += 1) engine.batch_set_instance_visible(batch, i, true);
+    return { count, visible: engine.batch_visible_count(batch), error: engine.batch_error() };
+  },
+  moveInstance(batch, index, x, y, z) {
+    const matrix = new Float32Array([
+      0.8, 0, 0, 0,
+      0, 0.8, 0, 0,
+      0, 0, 0.8, 0,
+      x, y, z, 1,
+    ]);
+    const ok = engine.batch_set_instance_matrix(batch, index, matrix);
+    return {
+      ok,
+      error: engine.batch_error(),
+      matrix: Array.from(engine.batch_instance_matrix(batch, index)),
+    };
+  },
+  instanceMatrix: (batch, index) => Array.from(engine.batch_instance_matrix(batch, index)),
+  instanceVisible: (batch, index) => engine.batch_instance_visible(batch, index),
+  build: (batch) => ({ ok: engine.batch_build(batch), error: engine.batch_error() }),
+};
+
+setMode('batched');
+
+let lastHud = 0;
+function frame(now) {
+  engine.render(now);
+  if (now - lastHud > 150) {
+    lastHud = now;
+    const r = report();
+    const boxes = r.details.batch_boxes;
+    const rings = r.details.batch_rings;
+    hud.textContent =
+      `mode        ${r.mode}\n` +
+      `renderer    ${engine.renderer_name()}\n` +
+      `objects     ${r.objects}   draw calls ${r.draws}   drawn ${r.drawn}\n` +
+      `batches     ${r.batchCount}   instances 256   geoms 6\n` +
+      `boxes       ${boxes.vertices} verts / ${boxes.triangles} tris   builds ${boxes.buildCount}\n` +
+      `rings(2geo) ${rings.vertices} verts / ${rings.triangles} tris   builds ${rings.buildCount}\n` +
+      `draw time   ${r.drawMs.toFixed(3)} ms   fps ${r.fps.toFixed(1)}`;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

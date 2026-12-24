@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2 · Rust WebGL2 · glTF alpha modes</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+
+// The fixture contains three triangles sharing geometry:
+//   Masked  -> alphaMode MASK, alphaCutoff 0.25, baseColor.a 0.8
+//   Blended -> alphaMode BLEND, baseColor.a 0.6
+//   Solid   -> alphaMode OPAQUE, baseColor.a 0.4 (alpha must be ignored)
+const GLTF = '/crates/boxengine-loader/tests/fixtures/gltf/alpha-modes.gltf';
+const bytes = await (await fetch(GLTF)).arrayBuffer();
+const created = engine.load_gltf(new Uint8Array(bytes));
+
+engine.set_camera(0, 0.6, 4.2, 0, 0.35, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.012, 0.016, 0.024, 1);
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.7, 0.6, 0);
+engine.set_color('sun', 1, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.9);
+
+const names = engine.object_names();
+const pick = (suffix) => names.find((name) => name.endsWith(`_${suffix}`));
+const entries = {
+  Masked: pick('Masked'),
+  Blended: pick('Blended'),
+  Solid: pick('Solid'),
+};
+
+let frames = 0;
+let last = performance.now();
+
+function report() {
+  const values = {};
+  for (const [label, name] of Object.entries(entries)) {
+    if (!name) continue;
+    values[label] = {
+      cutoff: engine.alpha_cutoff(name) ?? 0,
+      opacity: engine.opacity(name) ?? 1,
+    };
+  }
+  return {
+    created,
+    entries: values,
+    stats: Array.from(engine.scene_stats()),
+    transparent: engine.transparent_draws(),
+    programs: engine.shader_program_count(),
+    frames,
+  };
+}
+
+function updateUi() {
+  const r = report();
+  const line = (label) => {
+    const value = r.entries[label];
+    return value ? `${label.padEnd(8)} cutoff ${value.cutoff.toFixed(2)}  opacity ${value.opacity.toFixed(2)}` : '';
+  };
+  hud.textContent =
+    `gltf alpha modes\n` +
+    `created ${r.created}  drawn ${r.stats[0]}  blended ${r.transparent}\n` +
+    `${line('Masked')}\n${line('Blended')}\n${line('Solid')}\n` +
+    `programs ${r.programs}  frames ${r.frames}`;
+}
+
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 250) {
+    last = now;
+    updateUi();
+  }
+  requestAnimationFrame(frame);
+}
+
+engine.render(performance.now());
+updateUi();
+requestAnimationFrame(frame);
+
+// Debug/verification surface (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+window.__gltfAlpha = { engine, entries, report };
+</script>
+</body>
+</html>

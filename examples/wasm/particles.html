@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 粒子系统演示</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #000; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff6600;
+            text-shadow: 0 0 20px rgba(255,102,0,0.5);
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 200px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff6600; margin-bottom: 10px; font-size: 14px; }
+        .effect-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 4px 0;
+            background: rgba(255,102,0,0.2);
+            border: 1px solid #ff6600;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+        .effect-btn:hover { background: rgba(255,102,0,0.4); }
+        .effect-btn.active { background: rgba(255,102,0,0.6); border-color: #fff; }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 180px;
+        }
+        #stats h3 { color: #00ff88; margin-bottom: 10px; font-size: 14px; }
+        .stat-row { display: flex; justify-content: space-between; font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #00ff88; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🎆 粒子系统演示</div>
+            
+            <div id="controls">
+                <h3>✨ 粒子效果</h3>
+                <button class="effect-btn active" onclick="switchEffect('fire')">🔥 火焰</button>
+                <button class="effect-btn" onclick="switchEffect('smoke')">💨 烟雾</button>
+                <button class="effect-btn" onclick="switchEffect('spark')">✨ 火花</button>
+                <button class="effect-btn" onclick="switchEffect('snow')">❄️ 雪花</button>
+                <button class="effect-btn" onclick="switchEffect('fountain')">💧 喷泉</button>
+                <button class="effect-btn" onclick="switchEffect('galaxy')">🌌 星系</button>
+            </div>
+            
+            <div id="stats">
+                <h3>📊 粒子统计</h3>
+                <div class="stat-row"><span class="stat-label">活跃粒子</span><span class="stat-value" id="activeCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">发射器</span><span class="stat-value" id="emitterCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">FPS</span><span class="stat-value" id="fps">60</span></div>
+            </div>
+            
+            <div id="info">点击按钮切换粒子效果 | 拖拽旋转视角</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let particleSystem = null;
+        let currentEffect = 'fire';
+        let emitters = [];
+        
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 3, 8);
+            cam.lookAt(0, 1, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setIntensity(0.5);
+
+            const point = scene.createLight('point', 'point');
+            point.setPosition(0, 3, 0);
+            point.setColor(new BoxEngine.Color(1, 0.6, 0.2));
+            point.setIntensity(2);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 1, 20);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.1, 0.1, 0.15));
+            ground.setMaterial(groundMat);
+
+            // Initialize particle system
+            particleSystem = new BoxEngine.ParticleSystem();
+
+            // Create initial effect
+            switchEffect('fire');
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((time) => {
+                // Update particles
+                particleSystem.update(1/60);
+
+                // Camera orbit
+                const angle = time * 0.0003;
+                cam.setPosition(Math.sin(angle) * 8, 4, Math.cos(angle) * 8);
+                cam.lookAt(0, 1, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+        }
+
+        function switchEffect(effectName) {
+            // Clear previous emitters
+            for (const emitter of emitters) {
+                particleSystem.removeEmitter(emitter);
+            }
+            emitters = [];
+
+            // Create new effect
+            currentEffect = effectName;
+
+            switch (effectName) {
+                case 'fire':
+                    emitters.push(particleSystem.addEmitter({
+                        position: new BoxEngine.Vec3(0, 0, 0),
+                        count: 200,
+                        lifetime: 1.5,
+                        speed: { min: 2, max: 4 },
+                        size: { min: 0.2, max: 0.6 },
+                        color: {
+                            start: new Float32Array([1, 0.8, 0.2]),
+                            end: new Float32Array([1, 0.1, 0])
+                        },
+                        gravity: new BoxEngine.Vec3(0, 2, 0),
+                        emissionRate: 100,
+                        spread: 0.5,
+                        shape: 'cone',
+                        additive: true,
+                        fadeOut: true
+                    }));
+                    break;
+
+                case 'smoke':
+                    emitters.push(particleSystem.addEmitter({
+                        position: new BoxEngine.Vec3(0, 0, 0),
+                        count: 100,
+                        lifetime: 3,
+                        speed: { min: 0.5, max: 2 },
+                        size: { min: 0.3, max: 1 },
+                        color: {
+                            start: new Float32Array([0.5, 0.5, 0.5]),
+                            end: new Float32Array([0.3, 0.3, 0.3])
+                        },
+                        gravity: new BoxEngine.Vec3(0, 1, 0),
+                        emissionRate: 30,
+                        spread: 0.3,
+                        shape: 'cone',
+                        additive: false,
+                        fadeOut: true
+                    }));
+                    break;
+
+                case 'spark':
+                    emitters.push(particleSystem.addEmitter({
+                        position: new BoxEngine.Vec3(0, 0, 0),
+                        count: 50,
+                        lifetime: 0.5,
+                        speed: { min: 5, max: 10 },
+                        size: { min: 0.05, max: 0.15 },
+                        color: {
+                            start: new Float32Array([1, 1, 0.8]),
+                            end: new Float32Array([1, 0.5, 0])
+                        },
+                        gravity: new BoxEngine.Vec3(0, -10, 0),
+                        emissionRate: 200,
+                        spread: Math.PI * 2,
+                        shape: 'sphere',
+                        additive: true,
+                        fadeOut: true
+                    }));
+                    break;
+
+                case 'snow':
+                    emitters.push(particleSystem.addEmitter({
+                        position: new BoxEngine.Vec3(0, 8, 0),
+                        count: 500,
+                        lifetime: 10,
+                        speed: { min: 0.1, max: 0.5 },
+                        size: { min: 0.05, max: 0.15 },
+                        color: {
+                            start: new Float32Array([1, 1, 1]),
+                            end: new Float32Array([0.9, 0.95, 1])
+                        },
+                        gravity: new BoxEngine.Vec3(0, -1, 0),
+                        emissionRate: 50,
+                        spread: 10,
+                        shape: 'box',
+                        shapeSize: new BoxEngine.Vec3(10, 0, 10),
+                        additive: false,
+                        fadeOut: false
+                    }));
+                    break;
+
+                case 'fountain':
+                    emitters.push(particleSystem.addEmitter({
+                        position: new BoxEngine.Vec3(0, 0, 0),
+                        count: 300,
+                        lifetime: 2,
+                        speed: { min: 5, max: 8 },
+                        size: { min: 0.05, max: 0.1 },
+                        color: {
+                            start: new Float32Array([0.3, 0.6, 1]),
+                            end: new Float32Array([0.1, 0.3, 0.8])
+                        },
+                        gravity: new BoxEngine.Vec3(0, -9.8, 0),
+                        emissionRate: 150,
+                        spread: 0.2,
+                        shape: 'cone',
+                        additive: true,
+                        fadeOut: true
+                    }));
+                    break;
+
+                case 'galaxy':
+                    // Multiple emitters for galaxy effect
+                    for (let i = 0; i < 3; i++) {
+                        const angle = (i / 3) * Math.PI * 2;
+                        emitters.push(particleSystem.addEmitter({
+                            position: new BoxEngine.Vec3(
+                                Math.cos(angle) * 0.5,
+                                0,
+                                Math.sin(angle) * 0.5
+                            ),
+                            count: 200,
+                            lifetime: 5,
+                            speed: { min: 0.5, max: 2 },
+                            size: { min: 0.02, max: 0.08 },
+                            color: {
+                                start: new Float32Array([0.5, 0.7, 1]),
+                                end: new Float32Array([0.8, 0.3, 1])
+                            },
+                            gravity: new BoxEngine.Vec3(0, 0, 0),
+                            emissionRate: 40,
+                            spread: 0.1,
+                            shape: 'sphere',
+                            additive: true,
+                            fadeOut: true
+                        }));
+                    }
+                    break;
+            }
+
+            // Update UI
+            document.querySelectorAll('.effect-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.toLowerCase().includes(effectName)) {
+                    btn.classList.add('active');
+                }
+            });
+        }
+
+        function updateStats() {
+            frameCount++;
+            const now = performance.now();
+            const delta = now - lastTime;
+
+            if (delta >= 1000) {
+                const fps = Math.round(frameCount * 1000 / delta);
+                frameCount = 0;
+                lastTime = now;
+
+                document.getElementById('fps').textContent = fps;
+                document.getElementById('activeCount').textContent = particleSystem.getTotalActiveParticles();
+                document.getElementById('emitterCount').textContent = emitters.length;
+            }
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

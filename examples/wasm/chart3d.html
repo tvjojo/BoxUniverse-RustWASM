@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine - 3D柱状图</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a14; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        canvas { width: 100vw; height: 100vh; display: block; }
+        .controls {
+            position: fixed; top: 20px; right: 20px;
+            background: rgba(0,0,0,0.8); padding: 20px; border-radius: 12px;
+            border: 1px solid rgba(100,200,255,0.2); min-width: 280px;
+        }
+        .controls h2 { font-size: 16px; color: #64c8ff; margin-bottom: 15px; }
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+        .control-group input[type="range"] { width: 100%; }
+        .data-table {
+            position: fixed; bottom: 20px; left: 20px;
+            background: rgba(0,0,0,0.8); padding: 15px; border-radius: 10px;
+            border: 1px solid rgba(100,200,255,0.2); max-height: 200px; overflow-y: auto;
+        }
+        .data-table h3 { color: #64c8ff; margin-bottom: 10px; font-size: 14px; }
+        .data-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 12px; }
+        .data-row .label { color: #888; }
+        .data-row .value { color: #64c8ff; font-weight: bold; }
+        .stats {
+            position: fixed; top: 20px; left: 20px;
+            background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px;
+            font-family: monospace; font-size: 12px; color: #64c8ff;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas3d"></canvas>
+    
+    <div class="stats" id="stats">FPS: 0 | Bars: 12</div>
+    
+    <div class="controls">
+        <h2>图表控制</h2>
+        <div class="control-group">
+            <label>动画速度: <span id="speedValue">1.0</span></label>
+            <input type="range" id="animSpeed" min="0.1" max="5" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>柱子宽度: <span id="widthValue">0.8</span></label>
+            <input type="range" id="barWidth" min="0.3" max="1.5" step="0.1" value="0.8">
+        </div>
+        <div class="control-group">
+            <label>颜色模式</label>
+            <select id="colorMode" style="width:100%;padding:5px;background:#222;color:#fff;border:1px solid #444;border-radius:4px;">
+                <option value="gradient">渐变 Gradient</option>
+                <option value="rainbow">彩虹 Rainbow</option>
+                <option value="mono">单色 Mono</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <button onclick="randomizeData()" style="width:100%;padding:10px;background:rgba(100,200,255,0.2);color:#64c8ff;border:1px solid rgba(100,200,255,0.3);border-radius:6px;cursor:pointer;">随机数据</button>
+        </div>
+    </div>
+    
+    <div class="data-table" id="dataTable">
+        <h3>月度销售数据</h3>
+    </div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        let engine, scene, camera;
+        let bars = [];
+        let data = [65, 45, 80, 55, 90, 70, 85, 60, 75, 50, 95, 40];
+        let targetData = [...data];
+        let time = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        const months = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+        
+        async function init() {
+            engine = new BoxEngine('canvas3d');
+            await engine.initialize();
+            
+            scene = engine.createScene('chart');
+            camera = scene.createCamera('main');
+            camera.setPosition(12, 10, 12);
+            camera.setTarget(0, 2, 0);
+            
+            scene.createLight('ambient', 'ambient').setColor(0.3, 0.3, 0.35);
+            scene.createLight('sun', 'directional').setDirection(0.5, 1, 0.3).setColor(1, 0.95, 0.9);
+            
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(16, 0.1, 10);
+            ground.setColor(0.1, 0.1, 0.15, 1);
+            
+            // Create bars
+            for (let i = 0; i < 12; i++) {
+                const bar = scene.createMesh('bar_' + i);
+                const x = (i - 5.5) * 1.2;
+                bar.setPosition(x, 0, 0);
+                bar.setScale(0.8, 0.1, 0.8);
+                bar.setColor(0.3, 0.7, 1, 1);
+                bars.push({ mesh: bar, currentHeight: 0.1, targetHeight: data[i] / 100 * 6 });
+            }
+            
+            updateDataTable();
+            
+            document.getElementById('animSpeed').addEventListener('input', (e) => {
+                document.getElementById('speedValue').textContent = e.target.value;
+            });
+            document.getElementById('barWidth').addEventListener('input', (e) => {
+                document.getElementById('widthValue').textContent = e.target.value;
+            });
+            
+            animate(performance.now());
+        }
+        
+        function randomizeData() {
+            for (let i = 0; i < 12; i++) {
+                targetData[i] = 20 + Math.random() * 80;
+            }
+            data = [...targetData];
+            updateDataTable();
+        }
+        
+        function updateDataTable() {
+            const table = document.getElementById('dataTable');
+            let html = '<h3>月度销售数据</h3>';
+            for (let i = 0; i < 12; i++) {
+                html += `<div class="data-row"><span class="label">${months[i]}</span><span class="value">¥${Math.round(data[i] * 1000)}</span></div>`;
+            }
+            table.innerHTML = html;
+        }
+        
+        function animate(timestamp) {
+            const deltaTime = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            const speed = parseFloat(document.getElementById('animSpeed').value);
+            const barWidth = parseFloat(document.getElementById('barWidth').value);
+            const colorMode = document.getElementById('colorMode').value;
+            
+            for (let i = 0; i < bars.length; i++) {
+                const bar = bars[i];
+                bar.targetHeight = data[i] / 100 * 6;
+                bar.currentHeight += (bar.targetHeight - bar.currentHeight) * 0.05 * speed;
+                
+                const h = bar.currentHeight;
+                bar.mesh.setPosition(bar.mesh.position.x, h / 2, 0);
+                bar.mesh.setScale(barWidth, h, barWidth);
+                
+                // Color
+                const normalizedH = h / 6;
+                let r, g, b;
+                switch (colorMode) {
+                    case 'gradient':
+                        r = 0.2 + normalizedH * 0.3;
+                        g = 0.5 + normalizedH * 0.4;
+                        b = 0.8 + normalizedH * 0.2;
+                        break;
+                    case 'rainbow':
+                        const hue = i / 12;
+                        [r, g, b] = BoxEngineUtils.Color.hslToRgb(hue, 0.7, 0.6);
+                        break;
+                    case 'mono':
+                        r = g = b = 0.3 + normalizedH * 0.5;
+                        break;
+                }
+                bar.mesh.setColor(r, g, b, 1);
+            }
+            
+            // Camera orbit
+            camera.setPosition(Math.sin(time * 0.2) * 14, 10, Math.cos(time * 0.2) * 14);
+            camera.setTarget(0, 2, 0);
+            
+            engine.render();
+            
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = `FPS: ${fps} | Bars: ${bars.length}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

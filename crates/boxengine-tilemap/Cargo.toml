@@ -1,0 +1,16 @@
+[package]
+name = "boxengine-tilemap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tilemap system for BoxEngine (ported from BoxUniverse)"
+
+[dependencies]
+# serde support for the Vec2 serialization surface.
+glam = { workspace = true, features = ["serde"] }
+serde = { workspace = true }
+thiserror = "1"
+tracing = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

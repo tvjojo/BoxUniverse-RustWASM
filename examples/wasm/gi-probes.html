@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 全局光照与探针</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ffaa00;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ffaa00; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ffaa00; float: right; }
+        .gi-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,170,0,0.2);
+            border: 1px solid #ffaa00;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .gi-btn:hover { background: rgba(255,170,0,0.4); }
+        .gi-btn.active { background: rgba(255,170,0,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">💡 全局光照与探针</div>
+            
+            <div id="controls">
+                <h3>🎛️ GI设置</h3>
+                <div class="control-group">
+                    <label>环境光强度 <span class="value" id="envStrVal">0.3</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.3" id="envStrSlider">
+                </div>
+                <div class="control-group">
+                    <label>间接光强度 <span class="value" id="indirectStrVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="indirectStrSlider">
+                </div>
+                <div class="control-group">
+                    <label>探针数量 <span class="value" id="probeCountVal">4</span></label>
+                    <input type="range" min="1" max="8" step="1" value="4" id="probeCountSlider">
+                </div>
+                <div class="control-group">
+                    <label>光照模式</label>
+                    <button class="gi-btn active" onclick="setGIMode('realtime')">实时GI</button>
+                    <button class="gi-btn" onclick="setGIMode('baked')">烘焙GI</button>
+                    <button class="gi-btn" onclick="setGIMode('hybrid')">混合模式</button>
+                </div>
+                <div class="control-group">
+                    <label>显示选项</label>
+                    <button class="gi-btn" onclick="toggleProbes()">显示探针</button>
+                    <button class="gi-btn" onclick="toggleLightmaps()">显示光照贴图</button>
+                </div>
+            </div>
+            
+            <div id="info">全局光照模拟光线多次反弹 | 探针提供局部光照信息</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let probes = [];
+        let giMode = 'realtime';
+        let envStrength = 0.3;
+        let indirectStrength = 0.5;
+        let probeCount = 4;
+        let showProbes = true;
+        let showLightmaps = false;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(8, 6, 8);
+            cam.lookAt(0, 0, 0);
+
+            // Main directional light (sun)
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.8));
+            sun.setIntensity(1);
+
+            // Ambient light (sky)
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.7));
+            ambient.setIntensity(envStrength);
+
+            // Create indoor scene
+            createScene();
+
+            // Create light probes
+            createProbes();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Animate point lights
+                const time = performance.now() * 0.001;
+                pointLights.forEach((light, i) => {
+                    const pos = light.getPosition();
+                    light.setPosition(
+                        Math.sin(time + i * 2) * 3,
+                        2 + Math.sin(time * 0.5 + i),
+                        Math.cos(time + i * 2) * 3
+                    );
+                });
+                
+                // Camera orbit
+                const camAngle = time * 0.1;
+                cam.setPosition(Math.sin(camAngle) * 10, 6, Math.cos(camAngle) * 10);
+                cam.lookAt(0, 1, 0);
+            });
+        }
+
+        let pointLights = [];
+
+        function createScene() {
+            // Room walls
+            // Back wall
+            const backWall = scene.createMesh('backWall');
+            backWall.setPosition(0, 2, -5);
+            backWall.setScale(12, 5, 0.2);
+            const wallMat = new BoxEngine.Material('wallMat');
+            wallMat.setColor(new BoxEngine.Color(0.8, 0.75, 0.7));
+            backWall.setMaterial(wallMat);
+
+            // Floor
+            const floor = scene.createMesh('floor');
+            floor.setPosition(0, -0.1, 0);
+            floor.setScale(12, 0.2, 12);
+            const floorMat = new BoxEngine.Material('floorMat');
+            floorMat.setColor(new BoxEngine.Color(0.4, 0.35, 0.3));
+            floor.setMaterial(floorMat);
+
+            // Ceiling
+            const ceiling = scene.createMesh('ceiling');
+            ceiling.setPosition(0, 4, 0);
+            ceiling.setScale(12, 0.2, 12);
+            const ceilingMat = new BoxEngine.Material('ceilingMat');
+            ceilingMat.setColor(new BoxEngine.Color(0.9, 0.85, 0.8));
+            ceiling.setMaterial(ceilingMat);
+
+            // Objects in room
+            // Table
+            const table = scene.createMesh('table');
+            table.setPosition(0, 0.5, 0);
+            table.setScale(3, 0.1, 2);
+            const tableMat = new BoxEngine.Material('tableMat');
+            tableMat.setColor(new BoxEngine.Color(0.5, 0.3, 0.15));
+            table.setMaterial(tableMat);
+
+            // Table legs
+            [[-1.2, 0, -0.8], [1.2, 0, -0.8], [-1.2, 0, 0.8], [1.2, 0, 0.8]].forEach((pos, i) => {
+                const leg = scene.createMesh('leg_' + i);
+                leg.setPosition(pos[0], 0.25, pos[2]);
+                leg.setScale(0.15, 0.5, 0.15);
+                const legMat = new BoxEngine.Material('legMat_' + i);
+                legMat.setColor(new BoxEngine.Color(0.4, 0.25, 0.12));
+                leg.setMaterial(legMat);
+            });
+
+            // Boxes on table
+            [[-0.8, 0.8, 0], [0, 0.8, 0], [0.8, 0.8, 0]].forEach((pos, i) => {
+                const box = scene.createMesh('box_' + i);
+                box.setPosition(pos[0], pos[1], pos[2]);
+                box.setScale(0.5, 0.5, 0.5);
+                const boxMat = new BoxEngine.Material('boxMat_' + i);
+                const colors = [[0.8, 0.2, 0.2], [0.2, 0.8, 0.2], [0.2, 0.2, 0.8]];
+                boxMat.setColor(new BoxEngine.Color(...colors[i]));
+                box.setMaterial(boxMat);
+            });
+
+            // Vases
+            [[-4, 0.5, -3], [4, 0.5, -3]].forEach((pos, i) => {
+                const vase = scene.createMesh('vase_' + i);
+                vase.setPosition(pos[0], pos[1], pos[2]);
+                vase.setScale(0.4, 1, 0.4);
+                const vaseMat = new BoxEngine.Material('vaseMat_' + i);
+                vaseMat.setColor(new BoxEngine.Color(0.9, 0.8, 0.6));
+                vase.setMaterial(vaseMat);
+            });
+
+            // Point lights for indirect illumination
+            [[-3, 2, 0], [3, 2, 0], [0, 2, -3], [0, 2, 3]].forEach((pos, i) => {
+                const light = scene.createLight('point_' + i, 'point');
+                light.setPosition(pos[0], pos[1], pos[2]);
+                light.setColor(new BoxEngine.Color(1, 0.8, 0.6));
+                light.setIntensity(0.5);
+                pointLights.push(light);
+
+                // Light bulb visualization
+                const bulb = scene.createMesh('bulb_' + i);
+                bulb.setPosition(pos[0], pos[1], pos[2]);
+                bulb.setScale(0.15, 0.15, 0.15);
+                const bulbMat = new BoxEngine.Material('bulbMat_' + i);
+                bulbMat.setColor(new BoxEngine.Color(1, 0.9, 0.7));
+                bulb.setMaterial(bulbMat);
+            });
+        }
+
+        function createProbes() {
+            // Clear existing probes
+            probes.forEach(p => p.mesh.setScale(0, 0, 0));
+            probes = [];
+
+            // Create probes in a grid
+            const gridSize = Math.ceil(Math.sqrt(probeCount));
+            const spacing = 4;
+
+            for (let i = 0; i < probeCount; i++) {
+                const row = Math.floor(i / gridSize);
+                const col = i % gridSize;
+
+                const probe = scene.createMesh('probe_' + i);
+                probe.setPosition(
+                    (col - gridSize / 2 + 0.5) * spacing,
+                    2,
+                    (row - gridSize / 2 + 0.5) * spacing
+                );
+                probe.setScale(0.3, 0.3, 0.3);
+
+                const probeMat = new BoxEngine.Material('probeMat_' + i);
+                probeMat.setColor(new BoxEngine.Color(1, 0.8, 0));
+                probe.setMaterial(probeMat);
+
+                probes.push({
+                    mesh: probe,
+                    position: probe.getPosition(),
+                    samples: generateProbeSamples()
+                });
+            }
+
+            document.getElementById('probeCountVal').textContent = probeCount;
+        }
+
+        function generateProbeSamples() {
+            // Generate spherical harmonics samples (simplified)
+            const samples = [];
+            for (let i = 0; i < 9; i++) {
+                samples.push({
+                    direction: {
+                        x: Math.random() * 2 - 1,
+                        y: Math.random() * 2 - 1,
+                        z: Math.random() * 2 - 1
+                        },
+                    color: {
+                        r: 0.5 + Math.random() * 0.5,
+                        g: 0.5 + Math.random() * 0.5,
+                        b: 0.5 + Math.random() * 0.5
+                    }
+                });
+            }
+            return samples;
+        }
+
+        function setGIMode(mode) {
+            giMode = mode;
+            document.querySelectorAll('.gi-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function toggleProbes() {
+            showProbes = !showProbes;
+            probes.forEach(p => p.mesh.setVisible(showProbes));
+            event.target.classList.toggle('active', showProbes);
+        }
+
+        function toggleLightmaps() {
+            showLightmaps = !showLightmaps;
+            event.target.classList.toggle('active', showLightmaps);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('envStrSlider').addEventListener('input', (e) => {
+                envStrength = parseFloat(e.target.value);
+                document.getElementById('envStrVal').textContent = envStrength.toFixed(2);
+            });
+
+            document.getElementById('indirectStrSlider').addEventListener('input', (e) => {
+                indirectStrength = parseFloat(e.target.value);
+                document.getElementById('indirectStrVal').textContent = indirectStrength.toFixed(2);
+            });
+
+            document.getElementById('probeCountSlider').addEventListener('input', (e) => {
+                probeCount = parseInt(e.target.value);
+                createProbes();
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

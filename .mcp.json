@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "boxengine-mcp": {
+      "command": "E:\\C\\BoxUniverse-RustWASM\\target\\release\\boxengine-mcp.exe",
+      "args": [],
+      "env": {
+        "BOXENGINE_ROOT": "E:\\C\\BoxUniverse-RustWASM"
+      }
+    }
+  }
+}

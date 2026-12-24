@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 3D迷宫探索</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #000; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+        }
+        #hud h2 { color: #00ff88; font-size: 16px; margin-bottom: 8px; }
+        .stat { font-size: 13px; margin: 3px 0; }
+        .stat span { color: #ffcc00; }
+        #minimap {
+            position: absolute;
+            bottom: 15px;
+            right: 15px;
+            width: 150px;
+            height: 150px;
+            background: rgba(0,0,0,0.8);
+            border: 2px solid #444;
+            border-radius: 8px;
+        }
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            font-weight: bold;
+            color: #00ff88;
+            text-shadow: 0 0 30px #00ff88;
+            display: none;
+        }
+        #controls {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <h2>🏃 3D迷宫探索</h2>
+                <div class="stat">用时: <span id="time">0</span>秒</div>
+                <div class="stat">步数: <span id="steps">0</span></div>
+                <div class="stat">关卡: <span id="level">1</span></div>
+            </div>
+            <canvas id="minimap"></canvas>
+            <div id="message">🎉 迷宫通关!</div>
+            <div id="controls">WASD/方向键 移动 | 空格 生成新迷宫</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const MAZE_SIZE = 10;
+        const CELL_SIZE = 2;
+        const WALL_HEIGHT = 2;
+
+        let maze = [];
+        let player = { x: 0, z: 0 };
+        let exit = { x: MAZE_SIZE - 1, z: MAZE_SIZE - 1 };
+        let steps = 0, startTime = 0, level = 1;
+        let engine, scene;
+        let wallMeshes = [];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(5, 15, 5);
+            cam.lookAt(0, 0, 0);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -2, -1);
+
+            generateMaze();
+            renderMaze();
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function generateMaze() {
+            // Initialize maze with walls
+            maze = [];
+            for (let r = 0; r < MAZE_SIZE * 2 + 1; r++) {
+                maze[r] = [];
+                for (let c = 0; c < MAZE_SIZE * 2 + 1; c++) {
+                    maze[r][c] = 1; // 1 = wall
+                }
+            }
+
+            // Carve paths using recursive backtracking
+            function carve(r, c) {
+                maze[r * 2 + 1][c * 2 + 1] = 0; // Mark cell as path
+
+                // Random directions
+                const dirs = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+                for (let i = dirs.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [dirs[i], dirs[j]] = [dirs[j], dirs[i]];
+                }
+
+                for (const [dr, dc] of dirs) {
+                    const nr = r + dr;
+                    const nc = c + dc;
+                    if (nr >= 0 && nr < MAZE_SIZE && nc >= 0 && nc < MAZE_SIZE && maze[nr * 2 + 1][nc * 2 + 1] === 1) {
+                        maze[r * 2 + 1 + dr][c * 2 + 1 + dc] = 0; // Remove wall between
+                        carve(nr, nc);
+                    }
+                }
+            }
+
+            carve(0, 0);
+
+            // Set player and exit positions
+            player = { x: 1, z: 1 };
+            exit = { x: MAZE_SIZE * 2 - 1, z: MAZE_SIZE * 2 - 1 };
+        }
+
+        function renderMaze() {
+            // Clear old meshes
+            wallMeshes.forEach(m => m.setScale(0, 0, 0));
+            wallMeshes = [];
+
+            // Remove floor if exists
+            const oldFloor = scene.getMesh('floor');
+            if (oldFloor) oldFloor.setScale(0, 0, 0);
+            const oldExit = scene.getMesh('exit');
+            if (oldExit) oldExit.setScale(0, 0, 0);
+            const oldPlayer = scene.getMesh('player');
+            if (oldPlayer) oldPlayer.setScale(0, 0, 0);
+
+            // Floor
+            const floor = scene.createMesh('floor');
+            floor.setPosition(MAZE_SIZE * CELL_SIZE, -0.1, MAZE_SIZE * CELL_SIZE);
+            floor.setScale(MAZE_SIZE * 2 * CELL_SIZE + 2, 0.2, MAZE_SIZE * 2 * CELL_SIZE + 2);
+            const floorMat = new BoxEngine.Material('floorMat');
+            floorMat.setColor(new BoxEngine.Color(0.2, 0.3, 0.2));
+            floor.setMaterial(floorMat);
+
+            // Walls
+            for (let r = 0; r < maze.length; r++) {
+                for (let c = 0; c < maze[r].length; c++) {
+                    if (maze[r][c] === 1) {
+                        const wall = scene.createMesh('wall_' + r + '_' + c);
+                        wall.setPosition(c * CELL_SIZE, WALL_HEIGHT / 2, r * CELL_SIZE);
+                        wall.setScale(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+                        const wallMat = new BoxEngine.Material('wallMat_' + r + '_' + c);
+                        wallMat.setColor(new BoxEngine.Color(0.4, 0.3, 0.5));
+                        wall.setMaterial(wallMat);
+                        wallMeshes.push(wall);
+                    }
+                }
+            }
+
+            // Exit marker
+            const exitMesh = scene.createMesh('exit');
+            exitMesh.setPosition(exit.x * CELL_SIZE, 0.5, exit.z * CELL_SIZE);
+            exitMesh.setScale(CELL_SIZE * 0.8, 0.3, CELL_SIZE * 0.8);
+            const exitMat = new BoxEngine.Material('exitMat');
+            exitMat.setColor(new BoxEngine.Color(0, 1, 0));
+            exitMesh.setMaterial(exitMat);
+
+            // Player
+            const playerMesh = scene.createMesh('player');
+            playerMesh.setPosition(player.x * CELL_SIZE, 0.5, player.z * CELL_SIZE);
+            playerMesh.setScale(0.6, 1, 0.6);
+            const playerMat = new BoxEngine.Material('playerMat');
+            playerMat.setColor(new BoxEngine.Color(0.2, 0.6, 1));
+            playerMesh.setMaterial(playerMat);
+
+            // Camera
+            const cam = scene.getActiveCamera();
+            if (cam) {
+                cam.setPosition(player.x * CELL_SIZE, 12, player.z * CELL_SIZE + 8);
+                cam.lookAt(player.x * CELL_SIZE, 0, player.z * CELL_SIZE);
+            }
+
+            // Update minimap
+            drawMinimap();
+        }
+
+        function drawMinimap() {
+            const canvas = document.getElementById('minimap');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 150;
+            canvas.height = 150;
+
+            const cellW = canvas.width / maze[0].length;
+            const cellH = canvas.height / maze.length;
+
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let r = 0; r < maze.length; r++) {
+                for (let c = 0; c < maze[r].length; c++) {
+                    if (maze[r][c] === 1) {
+                        ctx.fillStyle = '#444';
+                        ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
+                    }
+                }
+            }
+
+            // Player
+            ctx.fillStyle = '#44aaff';
+            ctx.fillRect(player.x * cellW - 2, player.z * cellH - 2, 5, 5);
+
+            // Exit
+            ctx.fillStyle = '#00ff00';
+            ctx.fillRect(exit.x * cellW - 2, exit.z * cellH - 2, 5, 5);
+        }
+
+        function setupInput() {
+            let moveTimer = 0;
+            document.addEventListener('keydown', (e) => {
+                if (Date.now() - moveTimer < 150) return;
+                moveTimer = Date.now();
+
+                let newX = player.x, newZ = player.z;
+                const dir = e.key.toLowerCase();
+
+                if (dir === 'w' || dir === 'arrowup') newZ--;
+                if (dir === 's' || dir === 'arrowdown') newZ++;
+                if (dir === 'a' || dir === 'arrowleft') newX--;
+                if (dir === 'd' || dir === 'arrowright') newX++;
+
+                if (dir === ' ') {
+                    generateMaze();
+                    renderMaze();
+                    steps = 0;
+                    startTime = Date.now();
+                    level++;
+                    updateHUD();
+                    return;
+                }
+
+                // Check collision
+                if (maze[newZ] && maze[newZ][newX] === 0) {
+                    player.x = newX;
+                    player.z = newZ;
+                    steps++;
+
+                    // Update player mesh
+                    const playerMesh = scene.getMesh('player');
+                    if (playerMesh) {
+                        playerMesh.setPosition(player.x * CELL_SIZE, 0.5, player.z * CELL_SIZE);
+                    }
+
+                    // Update camera
+                    const cam = scene.getActiveCamera();
+                    if (cam) {
+                        cam.setPosition(player.x * CELL_SIZE, 12, player.z * CELL_SIZE + 8);
+                        cam.lookAt(player.x * CELL_SIZE, 0, player.z * CELL_SIZE);
+                    }
+
+                    drawMinimap();
+                    updateHUD();
+
+                    // Check win
+                    if (player.x === exit.x && player.z === exit.z) {
+                        document.getElementById('message').style.display = 'block';
+                        setTimeout(() => {
+                            document.getElementById('message').style.display = 'none';
+                            generateMaze();
+                            renderMaze();
+                            level++;
+                            updateHUD();
+                        }, 2000);
+                    }
+                }
+            });
+        }
+
+        function update(time) {
+            // Game loop
+        }
+
+        function updateHUD() {
+            const elapsed = Math.floor((Date.now() - startTime) / 1000);
+            document.getElementById('time').textContent = elapsed;
+            document.getElementById('steps').textContent = steps;
+            document.getElementById('level').textContent = level;
+        }
+
+        init();
+        startTime = Date.now();
+        setInterval(updateHUD, 1000);
+    </script>
+</body>
+</html>

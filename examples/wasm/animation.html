@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine WASM - 动画系统示例</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0a0a0f; 
+            color: #e0e0e0; 
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            overflow: hidden;
+        }
+        #container { 
+            display: flex; 
+            height: 100vh; 
+        }
+        #sidebar {
+            width: 320px;
+            background: rgba(20,20,30,0.95);
+            border-right: 1px solid rgba(255,255,255,0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        #viewport { 
+            flex: 1; 
+            position: relative; 
+        }
+        canvas { 
+            width: 100%; 
+            height: 100%; 
+            display: block; 
+        }
+        h1 { 
+            font-size: 18px; 
+            color: #00BCD4; 
+            margin-bottom: 20px; 
+        }
+        h2 { 
+            font-size: 14px; 
+            color: #888; 
+            text-transform: uppercase; 
+            margin: 15px 0 10px; 
+        }
+        button { 
+            width: 100%; 
+            padding: 10px; 
+            margin: 5px 0; 
+            background: rgba(0,188,212,0.2); 
+            color: #00BCD4; 
+            border: 1px solid rgba(0,188,212,0.3); 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 13px; 
+        }
+        button:hover { 
+            background: rgba(0,188,212,0.3); 
+        }
+        button.active {
+            background: rgba(0,188,212,0.5);
+            border-color: #00BCD4;
+        }
+        .separator { 
+            height: 1px; 
+            background: rgba(255,255,255,0.1); 
+            margin: 15px 0; 
+        }
+        .info { 
+            position: absolute; 
+            bottom: 10px; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 20px; 
+            border-radius: 6px; 
+            font-size: 13px; 
+            color: #888; 
+        }
+        .stats { 
+            position: absolute; 
+            top: 10px; 
+            right: 10px; 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 15px; 
+            border-radius: 6px; 
+            font-family: monospace; 
+            font-size: 12px; 
+            color: #00BCD4; 
+        }
+        .panel { 
+            background: rgba(0,0,0,0.3); 
+            padding: 12px; 
+            border-radius: 6px; 
+            margin: 10px 0; 
+        }
+        .panel h3 { 
+            font-size: 12px; 
+            color: #00BCD4; 
+            margin-bottom: 8px; 
+        }
+        .code-block {
+            background: rgba(0,0,0,0.5);
+            padding: 10px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 11px;
+            color: #aaa;
+            overflow-x: auto;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .code-block .keyword { color: #c678dd; }
+        .code-block .string { color: #98c379; }
+        .code-block .comment { color: #5c6370; }
+        .code-block .number { color: #d19a66; }
+        label {
+            display: block;
+            font-size: 12px;
+            color: #aaa;
+            margin: 8px 0 4px;
+        }
+        input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+            accent-color: #00BCD4;
+        }
+        .value-display {
+            font-family: monospace;
+            font-size: 11px;
+            color: #00BCD4;
+        }
+        .animation-list {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .animation-item {
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,0,0,0.3);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .animation-item:hover {
+            background: rgba(0,188,212,0.2);
+        }
+        .animation-item.active {
+            background: rgba(0,188,212,0.3);
+            border-left: 3px solid #00BCD4;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>动画系统示例</h1>
+            
+            <h2>动画类型</h2>
+            <div class="panel">
+                <div class="animation-list">
+                    <div class="animation-item active" onclick="setAnimation('rotate')">
+                        <strong>旋转动画</strong>
+                        <div style="font-size: 11px; color: #888;">物体绕轴旋转</div>
+                    </div>
+                    <div class="animation-item" onclick="setAnimation('bounce')">
+                        <strong>弹跳动画</strong>
+                        <div style="font-size: 11px; color: #888;">上下弹跳效果</div>
+                    </div>
+                    <div class="animation-item" onclick="setAnimation('scale')">
+                        <strong>缩放动画</strong>
+                        <div style="font-size: 11px; color: #888;">大小周期性变化</div>
+                    </div>
+                    <div class="animation-item" onclick="setAnimation('orbit')">
+                        <strong>轨道动画</strong>
+                        <div style="font-size: 11px; color: #888;">绕中心点运动</div>
+                    </div>
+                    <div class="animation-item" onclick="setAnimation('wave')">
+                        <strong>波浪动画</strong>
+                        <div style="font-size: 11px; color: #888;">正弦波运动</div>
+                    </div>
+                    <div class="animation-item" onclick="setAnimation('chain')">
+                        <strong>链条动画</strong>
+                        <div style="font-size: 11px; color: #888;">多物体连锁运动</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>动画参数</h2>
+            <div class="panel">
+                <label>速度: <span id="speed-val" class="value-display">1.0</span></label>
+                <input type="range" id="speed" min="0.1" max="5" step="0.1" value="1.0" 
+                       oninput="updateParam('speed')">
+                
+                <label>幅度: <span id="amplitude-val" class="value-display">1.0</span></label>
+                <input type="range" id="amplitude" min="0.1" max="3" step="0.1" value="1.0" 
+                       oninput="updateParam('amplitude')">
+                
+                <label>相位: <span id="phase-val" class="value-display">0.0</span></label>
+                <input type="range" id="phase" min="0" max="6.28" step="0.1" value="0" 
+                       oninput="updateParam('phase')">
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>缓动函数</h2>
+            <div class="panel">
+                <div class="preset-grid">
+                    <button class="preset-btn" onclick="setEasing('linear')">线性</button>
+                    <button class="preset-btn active" onclick="setEasing('easeInOut')">缓入缓出</button>
+                    <button class="preset-btn" onclick="setEasing('easeIn')">缓入</button>
+                    <button class="preset-btn" onclick="setEasing('easeOut')">缓出</button>
+                    <button class="preset-btn" onclick="setEasing('bounce')">弹跳</button>
+                    <button class="preset-btn" onclick="setEasing('elastic')">弹性</button>
+                </div>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>控制</h2>
+            <button onclick="toggleAnimation()">暂停/继续</button>
+            <button onclick="resetAnimation()">重置动画</button>
+            <button onclick="addAnimatedObject()">添加物体</button>
+            
+            <div class="separator"></div>
+            
+            <h2>代码示例</h2>
+            <div class="panel">
+                <div class="code-block">
+<span class="comment">// BoxEngine 动画系统</span>
+
+<span class="comment">// 创建关键帧动画</span>
+<span class="keyword">const</span> animation = engine.<span class="function">createAnimation</span>({
+    <span class="string">name</span>: <span class="string">'rotate'</span>,
+    <span class="string">duration</span>: <span class="number">2.0</span>,
+    <span class="string">loop</span>: <span class="keyword">true</span>,
+    <span class="string">keyframes</span>: [
+        { <span class="string">time</span>: <span class="number">0</span>, <span class="string">rotation</span>: [<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>] },
+        { <span class="string">time</span>: <span class="number">1</span>, <span class="string">rotation</span>: [<span class="number">0</span>, <span class="number">180</span>, <span class="number">0</span>] },
+        { <span class="string">time</span>: <span class="number">2</span>, <span class="string">rotation</span>: [<span class="number">0</span>, <span class="number">360</span>, <span class="number">0</span>] }
+    ]
+});
+
+<span class="comment">// 应用动画到物体</span>
+animation.<span class="function">apply</span>(mesh);
+
+<span class="comment">// 更新动画</span>
+animation.<span class="function">update</span>(deltaTime);
+                </div>
+            </div>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas3d"></canvas>
+            <div class="stats" id="stats">FPS: 0 | Objects: 0</div>
+            <div class="info">动画系统示例 • 选择动画类型 • 调整参数</div>
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        // ============================================================
+        // 导入BoxEngine
+        // ============================================================
+        
+        let engine, scene;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let time = 0;
+        let paused = false;
+        
+        // 动画配置
+        const animConfig = {
+            speed: 1.0,
+            amplitude: 1.0,
+            phase: 0,
+            easing: 'easeInOut'
+        };
+        
+        let currentAnimation = 'rotate';
+        
+        // 动画物体
+        const animatedObjects = [];
+        
+        // ============================================================
+        // 缓动函数
+        // ============================================================
+        const easings = {
+            linear: t => t,
+            easeIn: t => t * t,
+            easeOut: t => t * (2 - t),
+            easeInOut: t => t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t,
+            bounce: t => {
+                if (t < 1 / 2.75) {
+                    return 7.5625 * t * t;
+                } else if (t < 2 / 2.75) {
+                    return 7.5625 * (t -= 1.5 / 2.75) * t + 0.75;
+                } else if (t < 2.5 / 2.75) {
+                    return 7.5625 * (t -= 2.25 / 2.75) * t + 0.9375;
+                } else {
+                    return 7.5625 * (t -= 2.625 / 2.75) * t + 0.984375;
+                }
+            },
+            elastic: t => {
+                if (t === 0 || t === 1) return t;
+                return Math.pow(2, -10 * t) * Math.sin((t - 0.1) * 5 * Math.PI) + 1;
+            }
+        };
+        
+        // ============================================================
+        // 初始化引擎
+        // ============================================================
+        async function init() {
+            try {
+                console.log('初始化BoxEngine WASM引擎...');
+                
+                engine = new BoxEngine('canvas3d', {
+                    backend: 'auto',
+                    antialias: true,
+                    debug: true
+                });
+                
+                await engine.initialize();
+                console.log('引擎初始化成功');
+                
+                scene = engine.createScene('main');
+                
+                // 创建相机
+                const camera = scene.createCamera('main');
+                camera.setPosition(8, 5, 8);
+                camera.setTarget(0, 0, 0);
+                camera.setPerspective(45, 0.1, 1000);
+                
+                // 创建灯光
+                const sun = scene.createLight('sun', 'directional');
+                sun.setDirection(0.5, 1, 0.3);
+                sun.setColor(1, 0.95, 0.8);
+                sun.setIntensity(1.5);
+                
+                // 创建初始物体
+                createAnimatedObject('box', 0, 0, 0, [0.2, 0.6, 1.0]);
+                
+                // 启动渲染循环
+                animate(performance.now());
+                
+                console.log('动画系统示例初始化完成');
+                
+            } catch (error) {
+                console.error('初始化失败:', error);
+                document.getElementById('stats').textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        // ============================================================
+        // 创建动画物体
+        // ============================================================
+        function createAnimatedObject(type, x, y, z, color) {
+            const name = `${type}_${animatedObjects.length}`;
+            
+            const mesh = scene.createMesh(name);
+            mesh.setPosition(x, y + 1, z);
+            mesh.setColor(...color);
+            
+            animatedObjects.push({
+                name: name,
+                type: type,
+                baseY: y + 1,
+                phase: Math.random() * Math.PI * 2,
+                color: color
+            });
+            
+            return name;
+        }
+        
+        // ============================================================
+        // 动画更新
+        // ============================================================
+        function updateAnimations(dt) {
+            if (paused) return;
+            
+            time += dt * animConfig.speed;
+            const easingFunc = easings[animConfig.easing];
+            
+            for (const obj of animatedObjects) {
+                const mesh = scene.getMesh(obj.name);
+                if (!mesh) continue;
+                
+                const t = (time + obj.phase + animConfig.phase) % (Math.PI * 2);
+                const normalizedT = t / (Math.PI * 2);
+                const easedT = easingFunc(normalizedT);
+                
+                switch (currentAnimation) {
+                    case 'rotate':
+                        mesh.setRotation(0, easedT * 360, 0);
+                        break;
+                        
+                    case 'bounce':
+                        const bounceHeight = Math.abs(Math.sin(t * 2)) * animConfig.amplitude;
+                        mesh.setPosition(mesh.getPosition().x, obj.baseY + bounceHeight, mesh.getPosition().z);
+                        break;
+                        
+                    case 'scale':
+                        const scale = 1 + Math.sin(t * 2) * animConfig.amplitude * 0.5;
+                        mesh.setScale(scale, scale, scale);
+                        break;
+                        
+                    case 'orbit':
+                        const orbitRadius = 3 * animConfig.amplitude;
+                        const orbitX = Math.cos(t) * orbitRadius;
+                        const orbitZ = Math.sin(t) * orbitRadius;
+                        mesh.setPosition(orbitX, obj.baseY, orbitZ);
+                        mesh.setRotation(0, easedT * 360, 0);
+                        break;
+                        
+                    case 'wave':
+                        const waveY = Math.sin(t * 2) * animConfig.amplitude;
+                        const waveX = Math.cos(t * 3) * animConfig.amplitude * 0.5;
+                        mesh.setPosition(waveX, obj.baseY + waveY, mesh.getPosition().z);
+                        break;
+                        
+                    case 'chain':
+                        const chainIndex = animatedObjects.indexOf(obj);
+                        const chainDelay = chainIndex * 0.2;
+                        const chainT = (time + chainDelay) % (Math.PI * 2);
+                        const chainHeight = Math.sin(chainT) * animConfig.amplitude;
+                        mesh.setPosition(mesh.getPosition().x, obj.baseY + chainHeight, mesh.getPosition().z);
+                        mesh.setRotation(chainT * 50, chainT * 30, 0);
+                        break;
+                }
+            }
+        }
+        
+        // ============================================================
+        // 渲染循环
+        // ============================================================
+        function animate(timestamp) {
+            const deltaTime = Math.min((timestamp - lastTime) / 1000, 0.05);
+            lastTime = timestamp;
+            
+            // 更新动画
+            updateAnimations(deltaTime);
+            
+            // 渲染场景
+            engine.render();
+            
+            // 更新统计
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = 
+                    `FPS: ${fps} | Objects: ${animatedObjects.length}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // ============================================================
+        // 控制函数
+        // ============================================================
+        function setAnimation(name) {
+            currentAnimation = name;
+            
+            // 更新UI
+            document.querySelectorAll('.animation-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            event.target.closest('.animation-item').classList.add('active');
+            
+            console.log(`切换动画: ${name}`);
+        }
+        
+        function setEasing(name) {
+            animConfig.easing = name;
+            
+            // 更新UI
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            console.log(`切换缓动: ${name}`);
+        }
+        
+        function updateParam(param) {
+            const value = parseFloat(document.getElementById(param).value);
+            animConfig[param] = value;
+            document.getElementById(`${param}-val`).textContent = value.toFixed(2);
+        }
+        
+        function toggleAnimation() {
+            paused = !paused;
+            console.log(`动画状态: ${paused ? '暂停' : '继续'}`);
+        }
+        
+        function resetAnimation() {
+            time = 0;
+            
+            // 重置物体位置
+            for (const obj of animatedObjects) {
+                const mesh = scene.getMesh(obj.name);
+                if (mesh) {
+                    mesh.setPosition(0, obj.baseY, 0);
+                    mesh.setRotation(0, 0, 0);
+                    mesh.setScale(1, 1, 1);
+                }
+            }
+            
+            console.log('动画已重置');
+        }
+        
+        function addAnimatedObject() {
+            const colors = [
+                [0.2, 0.6, 1.0],
+                [1.0, 0.3, 0.3],
+                [0.3, 1.0, 0.3],
+                [1.0, 0.8, 0.2],
+                [0.8, 0.2, 1.0]
+            ];
+            const color = colors[animatedObjects.length % colors.length];
+            const x = (Math.random() - 0.5) * 4;
+            const z = (Math.random() - 0.5) * 4;
+            
+            createAnimatedObject('box', x, 0, z, color);
+            console.log(`添加动画物体: ${animatedObjects.length}`);
+        }
+        
+        // 暴露到全局
+        window.setAnimation = setAnimation;
+        window.setEasing = setEasing;
+        window.updateParam = updateParam;
+        window.toggleAnimation = toggleAnimation;
+        window.resetAnimation = resetAnimation;
+        window.addAnimatedObject = addAnimatedObject;
+        
+        // ============================================================
+        // 启动
+        // ============================================================
+        init();
+    </script>
+</body>
+</html>

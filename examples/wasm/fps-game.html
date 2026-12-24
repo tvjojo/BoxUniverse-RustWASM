@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - FPS射击游戏</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #000; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { 
+            display: block; 
+            width: 100vw; 
+            height: 100vh; 
+            cursor: crosshair;
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 40px;
+            height: 40px;
+            border: 2px solid rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 255, 255, 0.8);
+        }
+        #crosshair::before {
+            width: 2px;
+            height: 12px;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        #crosshair::after {
+            width: 12px;
+            height: 2px;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        #stats {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+        }
+        #stats h3 { color: #0ff; margin-bottom: 10px; }
+        .stat-row { 
+            display: flex; 
+            justify-content: space-between; 
+            margin: 5px 0;
+            min-width: 200px;
+        }
+        .stat-label { color: #aaa; }
+        .stat-value { color: #fff; font-weight: bold; }
+        #healthBar {
+            position: absolute;
+            bottom: 30px;
+            left: 20px;
+            width: 300px;
+            height: 30px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #444;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        #healthFill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #f00, #ff0);
+            transition: width 0.3s;
+        }
+        #healthText {
+            position: absolute;
+            bottom: 35px;
+            left: 25px;
+            font-size: 14px;
+            color: #fff;
+            text-shadow: 1px 1px 2px #000;
+        }
+        #ammo {
+            position: absolute;
+            bottom: 30px;
+            right: 20px;
+            font-size: 24px;
+            color: #0ff;
+            text-shadow: 2px 2px 4px #000;
+        }
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            color: #f00;
+            text-shadow: 3px 3px 6px #000;
+            display: none;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-size: 12px;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui">
+        <div id="crosshair"></div>
+        
+        <div id="stats">
+            <h3>FPS射击游戏</h3>
+            <div class="stat-row">
+                <span class="stat-label">得分:</span>
+                <span class="stat-value" id="score">0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">击杀:</span>
+                <span class="stat-value" id="kills">0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">帧率:</span>
+                <span class="stat-value" id="fps">0</span>
+            </div>
+        </div>
+        
+        <div id="healthText">生命值</div>
+        <div id="healthBar">
+            <div id="healthFill"></div>
+        </div>
+        
+        <div id="ammo">弹药: 30/30</div>
+        
+        <div id="message"></div>
+        
+        <div id="instructions">
+            WASD移动 | 鼠标瞄准 | 左键射击 | R换弹 | 空格跳跃
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-bundle.js"></script>
+    <script>
+        // FPS Game State
+        const state = {
+            health: 100,
+            maxHealth: 100,
+            ammo: 30,
+            maxAmmo: 30,
+            score: 0,
+            kills: 0,
+            isReloading: false,
+            isPointerLocked: false
+        };
+
+        // Input state
+        const keys = {};
+        let mouseX = 0, mouseY = 0;
+        let mouseDeltaX = 0, mouseDeltaY = 0;
+
+        // Game objects
+        let engine, scene, camera;
+        let enemies = [];
+        let bullets = [];
+        let lastShot = 0;
+        const shootCooldown = 100; // ms
+
+        // Initialize
+        async function init() {
+            const canvas = document.getElementById('gameCanvas');
+            
+            engine = new BoxEngine.BoxEngine('gameCanvas', {
+                antialias: true,
+                alpha: false
+            });
+            
+            await engine.initialize();
+            scene = engine.createScene();
+            
+            // Create camera (first person)
+            camera = scene.createCamera('player');
+            camera.setPosition(0, 2, 10);
+            
+            // Create input manager
+            const input = new BoxEngine.InputManager(canvas);
+            
+            // Create lighting
+            const ambientLight = scene.createLight('ambient', 'ambient');
+            ambientLight.setColor(new BoxEngine.Color(0.3, 0.3, 0.4));
+            ambientLight.setIntensity(0.5);
+            
+            const directionalLight = scene.createLight('sun', 'directional');
+            directionalLight.setDirection(-1, -1, -1);
+            directionalLight.setColor(new BoxEngine.Color(1, 1, 0.9));
+            directionalLight.setIntensity(1);
+            
+            // Create ground
+            createGround();
+            
+            // Create walls
+            createWalls();
+            
+            // Spawn initial enemies
+            for (let i = 0; i < 5; i++) {
+                spawnEnemy();
+            }
+            
+            // Event listeners
+            setupEventListeners(canvas);
+            
+            // Start game loop
+            engine.startRenderLoop(update);
+            
+            console.log('FPS Game initialized');
+        }
+
+        function createGround() {
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, 0, 0);
+            ground.setScale(50, 0.1, 50);
+            
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.3, 0.2));
+            ground.setMaterial(groundMat);
+        }
+
+        function createWalls() {
+            const wallPositions = [
+                { x: -20, z: 0, rx: 0, ry: 0 },
+                { x: 20, z: 0, rx: 0, ry: 0 },
+                { x: 0, z: -20, rx: 0, ry: Math.PI / 2 },
+                { x: 0, z: 20, rx: 0, ry: Math.PI / 2 }
+            ];
+            
+            wallPositions.forEach((pos, i) => {
+                const wall = scene.createMesh(`wall${i}`);
+                wall.setPosition(pos.x, 2, pos.z);
+                wall.setScale(40, 4, 0.5);
+                
+                const wallMat = new BoxEngine.Material(`wallMat${i}`);
+                wallMat.setColor(new BoxEngine.Color(0.4, 0.4, 0.5));
+                wall.setMaterial(wallMat);
+            });
+        }
+
+        function spawnEnemy() {
+            const enemy = scene.createMesh(`enemy${enemies.length}`);
+            
+            // Random position in arena
+            const x = (Math.random() - 0.5) * 30;
+            const z = (Math.random() - 0.5) * 30;
+            enemy.setPosition(x, 1, z);
+            enemy.setScale(1, 2, 1);
+            
+            const enemyMat = new BoxEngine.Material(`enemyMat${enemies.length}`);
+            enemyMat.setColor(new BoxEngine.Color(1, 0.2, 0.2));
+            enemy.setMaterial(enemyMat);
+            
+            enemies.push({
+                mesh: enemy,
+                health: 30,
+                speed: 0.02 + Math.random() * 0.02,
+                lastAttack: 0
+            });
+        }
+
+        function shoot() {
+            if (state.ammo <= 0 || state.isReloading || Date.now() - lastShot < shootCooldown) {
+                return;
+            }
+            
+            state.ammo--;
+            lastShot = Date.now();
+            
+            updateAmmoDisplay();
+            
+            // Create bullet
+            const bullet = scene.createMesh(`bullet${bullets.length}`);
+            const cameraPos = camera.getPosition();
+            bullet.setPosition(cameraPos.x, cameraPos.y, cameraPos.z);
+            bullet.setScale(0.1, 0.1, 0.3);
+            
+            const bulletMat = new BoxEngine.Material(`bulletMat${bullets.length}`);
+            bulletMat.setColor(new BoxEngine.Color(1, 1, 0));
+            bullet.setMaterial(bulletMat);
+            
+            // Get camera direction
+            const forward = camera.getForward();
+            
+            bullets.push({
+                mesh: bullet,
+                velocity: {
+                    x: forward.x * 0.5,
+                    y: forward.y * 0.5,
+                    z: forward.z * 0.5
+                },
+                lifetime: 100
+            });
+            
+            // Muzzle flash
+            createMuzzleFlash();
+        }
+
+        function createMuzzleFlash() {
+            const flash = scene.createMesh('muzzleFlash');
+            const cameraPos = camera.getPosition();
+            flash.setPosition(cameraPos.x, cameraPos.y, cameraPos.z);
+            flash.setScale(0.3, 0.3, 0.3);
+            
+            const flashMat = new BoxEngine.Material('flashMat');
+            flashMat.setColor(new BoxEngine.Color(1, 1, 0.5));
+            flash.setMaterial(flashMat);
+            
+            // Remove after short delay
+            setTimeout(() => {
+                scene.removeMesh('muzzleFlash');
+            }, 50);
+        }
+
+        function reload() {
+            if (state.isReloading || state.ammo === state.maxAmmo) return;
+            
+            state.isReloading = true;
+            showMessage('换弹中...', 1500);
+            
+            setTimeout(() => {
+                state.ammo = state.maxAmmo;
+                state.isReloading = false;
+                updateAmmoDisplay();
+            }, 1500);
+        }
+
+        function updateBullets() {
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                const pos = bullet.mesh.getPosition();
+                
+                pos.x += bullet.velocity.x;
+                pos.y += bullet.velocity.y;
+                pos.z += bullet.velocity.z;
+                bullet.mesh.setPosition(pos.x, pos.y, pos.z);
+                
+                bullet.lifetime--;
+                
+                // Check collision with enemies
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    const enemy = enemies[j];
+                    const ePos = enemy.mesh.getPosition();
+                    
+                    const dist = Math.sqrt(
+                        Math.pow(pos.x - ePos.x, 2) +
+                        Math.pow(pos.y - ePos.y, 2) +
+                        Math.pow(pos.z - ePos.z, 2)
+                    );
+                    
+                    if (dist < 1.5) {
+                        // Hit enemy
+                        enemy.health -= 15;
+                        
+                        // Remove bullet
+                        scene.removeMesh(bullet.mesh.getName());
+                        bullets.splice(i, 1);
+                        
+                        // Check if enemy dead
+                        if (enemy.health <= 0) {
+                            scene.removeMesh(enemy.mesh.getName());
+                            enemies.splice(j, 1);
+                            state.score += 100;
+                            state.kills++;
+                            updateStats();
+                            spawnEnemy();
+                        }
+                        
+                        break;
+                    }
+                }
+                
+                // Remove old bullets
+                if (bullet.lifetime <= 0) {
+                    scene.removeMesh(bullet.mesh.getName());
+                    bullets.splice(i, 1);
+                }
+            }
+        }
+
+        function updateEnemies() {
+            const cameraPos = camera.getPosition();
+            
+            enemies.forEach(enemy => {
+                const ePos = enemy.mesh.getPosition();
+                
+                // Move toward player
+                const dx = cameraPos.x - ePos.x;
+                const dz = cameraPos.z - ePos.z;
+                const dist = Math.sqrt(dx * dx + dz * dz);
+                
+                if (dist > 2) {
+                    ePos.x += (dx / dist) * enemy.speed;
+                    ePos.z += (dz / dist) * enemy.speed;
+                    enemy.mesh.setPosition(ePos.x, ePos.y, ePos.z);
+                    
+                    // Rotate enemy to face player
+                    enemy.mesh.setRotation(0, Math.atan2(dx, dz), 0);
+                }
+                
+                // Attack player
+                if (dist < 2.5 && Date.now() - enemy.lastAttack > 1000) {
+                    enemy.lastAttack = Date.now();
+                    state.health -= 10;
+                    updateHealthDisplay();
+                    
+                    if (state.health <= 0) {
+                        gameOver();
+                    }
+                }
+            });
+        }
+
+        function updatePlayer(deltaTime) {
+            if (!state.isPointerLocked) return;
+            
+            const moveSpeed = 0.1;
+            const pos = camera.getPosition();
+            
+            // Get forward/right vectors
+            const forward = camera.getForward();
+            const right = {
+                x: Math.cos(camera.getRotation().y + Math.PI / 2),
+                z: Math.sin(camera.getRotation().y + Math.PI / 2)
+            };
+            
+            // Movement
+            if (keys['KeyW']) {
+                pos.x += forward.x * moveSpeed;
+                pos.z += forward.z * moveSpeed;
+            }
+            if (keys['KeyS']) {
+                pos.x -= forward.x * moveSpeed;
+                pos.z -= forward.z * moveSpeed;
+            }
+            if (keys['KeyA']) {
+                pos.x -= right.x * moveSpeed;
+                pos.z -= right.z * moveSpeed;
+            }
+            if (keys['KeyD']) {
+                pos.x += right.x * moveSpeed;
+                pos.z += right.z * moveSpeed;
+            }
+            
+            // Clamp to arena
+            pos.x = Math.max(-18, Math.min(18, pos.x));
+            pos.z = Math.max(-18, Math.min(18, pos.z));
+            
+            camera.setPosition(pos.x, pos.y, pos.z);
+            
+            // Mouse look
+            if (mouseDeltaX !== 0 || mouseDeltaY !== 0) {
+                const rot = camera.getRotation();
+                rot.y -= mouseDeltaX * 0.002;
+                rot.x -= mouseDeltaY * 0.002;
+                rot.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, rot.x));
+                camera.setRotation(rot.x, rot.y, rot.z);
+                mouseDeltaX = 0;
+                mouseDeltaY = 0;
+            }
+        }
+
+        function update(time, deltaTime) {
+            updatePlayer(deltaTime);
+            updateBullets();
+            updateEnemies();
+            
+            // Update FPS
+            if (time % 1000 < 20) {
+                document.getElementById('fps').textContent = 
+                    Math.round(1000 / Math.max(deltaTime, 1));
+            }
+        }
+
+        function setupEventListeners(canvas) {
+            // Keyboard
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                
+                if (e.code === 'KeyR') {
+                    reload();
+                }
+            });
+            
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+            
+            // Mouse
+            canvas.addEventListener('click', () => {
+                if (!state.isPointerLocked) {
+                    canvas.requestPointerLock();
+                } else {
+                    shoot();
+                }
+            });
+            
+            document.addEventListener('pointerlockchange', () => {
+                state.isPointerLocked = document.pointerLockElement === canvas;
+            });
+            
+            document.addEventListener('mousemove', (e) => {
+                if (state.isPointerLocked) {
+                    mouseDeltaX += e.movementX;
+                    mouseDeltaY += e.movementY;
+                }
+            });
+        }
+
+        function updateHealthDisplay() {
+            const percent = (state.health / state.maxHealth) * 100;
+            document.getElementById('healthFill').style.width = percent + '%';
+        }
+
+        function updateAmmoDisplay() {
+            document.getElementById('ammo').textContent = 
+                `弹药: ${state.ammo}/${state.maxAmmo}`;
+        }
+
+        function updateStats() {
+            document.getElementById('score').textContent = state.score;
+            document.getElementById('kills').textContent = state.kills;
+        }
+
+        function showMessage(text, duration) {
+            const msg = document.getElementById('message');
+            msg.textContent = text;
+            msg.style.display = 'block';
+            setTimeout(() => {
+                msg.style.display = 'none';
+            }, duration);
+        }
+
+        function gameOver() {
+            showMessage('游戏结束!', 3000);
+            state.health = state.maxHealth;
+            state.ammo = state.maxAmmo;
+            state.score = 0;
+            state.kills = 0;
+            updateHealthDisplay();
+            updateAmmoDisplay();
+            updateStats();
+            
+            // Respawn enemies
+            enemies.forEach(e => scene.removeMesh(e.mesh.getName()));
+            enemies = [];
+            for (let i = 0; i < 5; i++) {
+                spawnEnemy();
+            }
+        }
+
+        // Start game
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

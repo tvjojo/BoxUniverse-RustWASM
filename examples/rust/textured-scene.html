@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-A2 · Rust WebGL2 · Textured scene</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 3.2, 10, 0, 0.8, 0);
+engine.set_camera_fov(45);
+
+// --- Ground --------------------------------------------------------------
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, 0);
+engine.set_scale('ground', 30, 1, 30);
+engine.set_color('ground', 0.28, 0.3, 0.34, 1);
+engine.set_material('ground', 'lambert');
+
+// --- A real RGBA texture, generated on the CPU (no GL from JS) -----------
+const size = 64;
+const pixels = new Uint8Array(size * size * 4);
+for (let y = 0; y < size; y += 1) {
+  for (let x = 0; x < size; x += 1) {
+    const checker = ((x >> 3) + (y >> 3)) & 1;
+    // A diagonal gradient on top of the checker proves filtering is on.
+    const shade = (x + y) / (2 * size);
+    const r = checker ? 235 : 40;
+    const g = checker ? 120 : 90 + Math.round(80 * shade);
+    const b = checker ? 40 : 200;
+    const i = (y * size + x) * 4;
+    pixels[i] = r;
+    pixels[i + 1] = g;
+    pixels[i + 2] = b;
+    pixels[i + 3] = 255;
+  }
+}
+const slot = engine.upload_texture('checker', size, size, pixels, 'repeat', 'repeat', 'mipmap');
+
+// --- Two cubes: one textured, one flat ----------------------------------
+engine.create_mesh('cube_textured', 'box');
+engine.set_position('cube_textured', -2.4, 0.4, 0);
+engine.set_scale('cube_textured', 2.2, 2.2, 2.2);
+engine.set_color('cube_textured', 1, 1, 1, 1);
+engine.set_material('cube_textured', 'standard');
+engine.set_material_roughness('cube_textured', 0.6);
+engine.set_material_metallic('cube_textured', 0.0);
+const bound = engine.set_material_texture('cube_textured', 'checker');
+
+engine.create_mesh('cube_flat', 'box');
+engine.set_position('cube_flat', 2.4, 0.4, 0);
+engine.set_scale('cube_flat', 2.2, 2.2, 2.2);
+engine.set_color('cube_flat', 0.35, 0.65, 0.95, 1);
+engine.set_material('cube_flat', 'standard');
+engine.set_material_roughness('cube_flat', 0.6);
+engine.set_material_metallic('cube_flat', 0.0);
+
+// --- Light ---------------------------------------------------------------
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.7, 0.6, 0);
+engine.set_color('sun', 1.0, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.85);
+
+let frames = 0;
+let last = performance.now();
+engine.render(last);
+hud.textContent = `textured scene\nslot=${slot} bound=${bound} textures=${engine.texture_count()}`;
+
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 500) {
+    const fps = (frames * 1000) / (now - last);
+    hud.textContent =
+      `textured scene\nslot=${slot} bound=${bound} textures=${engine.texture_count()}` +
+      `\nprograms=${engine.shader_program_count()} ${fps.toFixed(0)} fps`;
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Handles for the Playwright acceptance test (P2-A2).
+window.__boxengine = engine;
+</script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 物理弹球</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            padding: 12px 30px;
+            border-radius: 10px;
+            display: flex;
+            gap: 30px;
+        }
+        .stat { text-align: center; }
+        .stat-label { font-size: 11px; color: #888; }
+        .stat-value { font-size: 20px; font-weight: bold; color: #44aaff; }
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            display: none;
+        }
+        #gameOver h1 { font-size: 48px; color: #ff4444; margin-bottom: 20px; }
+        #gameOver p { font-size: 18px; color: #aaa; margin-bottom: 20px; }
+        #restartBtn {
+            padding: 12px 30px;
+            font-size: 16px;
+            background: #44aaff;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            pointer-events: auto;
+        }
+        #controls {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <div class="stat">
+                    <div class="stat-label">得分</div>
+                    <div class="stat-value" id="score">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">生命</div>
+                    <div class="stat-value" id="lives">❤️❤️❤️</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">连击</div>
+                    <div class="stat-value" id="combo">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">关卡</div>
+                    <div class="stat-value" id="level">1</div>
+                </div>
+            </div>
+            <div id="gameOver">
+                <h1>GAME OVER</h1>
+                <p>最终得分: <span id="finalScore">0</span></p>
+                <button id="restartBtn" onclick="restart()">重新开始</button>
+            </div>
+            <div id="controls">鼠标/触控板 移动挡板 | 空格 发射球</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const PADDLE_WIDTH = 4;
+        const BALL_SIZE = 0.4;
+        const BRICK_ROWS = 5;
+        const BRICK_COLS = 8;
+        const BRICK_WIDTH = 2;
+        const BRICK_HEIGHT = 0.8;
+
+        let paddle = { x: 0, width: PADDLE_WIDTH };
+        let ball = { x: 0, y: 2, z: 0, dx: 0.15, dy: 0, dz: -0.2, launched: false };
+        let bricks = [];
+        let score = 0, lives = 3, combo = 0, level = 1;
+        let engine, scene;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(0, 12, 15);
+            cam.lookAt(0, 2, 0);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -2, -1);
+
+            createLevel();
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function createLevel() {
+            // Clear old
+            bricks.forEach(b => b.mesh.setScale(0, 0, 0));
+            bricks = [];
+
+            const oldPaddle = scene.getMesh('paddle');
+            if (oldPaddle) oldPaddle.setScale(0, 0, 0);
+            const oldBall = scene.getMesh('ball');
+            if (oldBall) oldBall.setScale(0, 0, 0);
+
+            // Paddle
+            const paddleMesh = scene.createMesh('paddle');
+            paddleMesh.setPosition(0, 0.3, 8);
+            paddleMesh.setScale(PADDLE_WIDTH, 0.4, 0.6);
+            const paddleMat = new BoxEngine.Material('paddleMat');
+            paddleMat.setColor(new BoxEngine.Color(0.2, 0.6, 1));
+            paddleMesh.setMaterial(paddleMat);
+            paddle.x = 0;
+
+            // Ball
+            const ballMesh = scene.createMesh('ball');
+            ballMesh.setPosition(0, 2, 8);
+            ballMesh.setScale(BALL_SIZE, BALL_SIZE, BALL_SIZE);
+            const ballMat = new BoxEngine.Material('ballMat');
+            ballMat.setColor(new BoxEngine.Color(1, 1, 1));
+            ballMesh.setMaterial(ballMat);
+            ball = { x: 0, y: 2, z: 8, dx: 0.15, dy: 0, dz: -0.2 - level * 0.02, launched: false };
+
+            // Bricks
+            const colors = [
+                [1, 0.3, 0.3], [1, 0.6, 0.2], [1, 1, 0.3],
+                [0.3, 1, 0.3], [0.3, 0.6, 1]
+            ];
+
+            for (let r = 0; r < BRICK_ROWS; r++) {
+                for (let c = 0; c < BRICK_COLS; c++) {
+                    const x = (c - BRICK_COLS / 2 + 0.5) * BRICK_WIDTH;
+                    const z = -r * BRICK_HEIGHT - 2;
+
+                    const mesh = scene.createMesh('brick_' + r + '_' + c);
+                    mesh.setPosition(x, 0.5, z);
+                    mesh.setScale(BRICK_WIDTH * 0.95, BRICK_HEIGHT * 0.8, 0.4);
+                    const mat = new BoxEngine.Material('brickMat_' + r + '_' + c);
+                    mat.setColor(new BoxEngine.Color(...colors[r % colors.length]));
+                    mesh.setMaterial(mat);
+
+                    bricks.push({ mesh, x, z, hp: 1 });
+                }
+            }
+
+            updateHUD();
+        }
+
+        function setupInput() {
+            document.addEventListener('mousemove', (e) => {
+                const rect = document.getElementById('gameCanvas').getBoundingClientRect();
+                paddle.x = ((e.clientX - rect.left) / rect.width - 0.5) * 16;
+                paddle.x = Math.max(-7, Math.min(7, paddle.x));
+
+                const paddleMesh = scene.getMesh('paddle');
+                if (paddleMesh) paddleMesh.setPosition(paddle.x, 0.3, 8);
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === ' ' && !ball.launched) {
+                    ball.launched = true;
+                }
+            });
+
+            document.addEventListener('click', () => {
+                if (!ball.launched) ball.launched = true;
+            });
+        }
+
+        function update(time) {
+            if (!ball.launched) {
+                ball.x = paddle.x;
+                ball.z = 8;
+                const ballMesh = scene.getMesh('ball');
+                if (ballMesh) ballMesh.setPosition(ball.x, ball.y, ball.z);
+                return;
+            }
+
+            // Move ball
+            ball.x += ball.dx;
+            ball.z += ball.dz;
+
+            // Wall collision
+            if (ball.x < -8 || ball.x > 8) ball.dx *= -1;
+            if (ball.z < -15) {
+                lives--;
+                if (lives <= 0) {
+                    gameOver();
+                    return;
+                }
+                ball.launched = false;
+                ball.dx = 0.15 * (Math.random() > 0.5 ? 1 : -1);
+                ball.dz = -0.2 - level * 0.02;
+                updateHUD();
+            }
+
+            // Paddle collision
+            if (ball.z > 7.5 && ball.z < 8.5 && 
+                ball.x > paddle.x - PADDLE_WIDTH/2 && 
+                ball.x < paddle.x + PADDLE_WIDTH/2) {
+                ball.dz *= -1;
+                ball.dx = (ball.x - paddle.x) * 0.1;
+                combo = 0;
+            }
+
+            // Brick collision
+            for (let i = bricks.length - 1; i >= 0; i--) {
+                const brick = bricks[i];
+                if (Math.abs(ball.x - brick.x) < BRICK_WIDTH/2 && 
+                    Math.abs(ball.z - brick.z) < BRICK_HEIGHT/2 &&
+                    ball.z < brick.z + 0.5) {
+                    brick.hp--;
+                    if (brick.hp <= 0) {
+                        brick.mesh.setScale(0, 0, 0);
+                        bricks.splice(i, 1);
+                        score += 10 * (level + combo);
+                        combo++;
+                    }
+                    ball.dz *= -1;
+                    updateHUD();
+                    break;
+                }
+            }
+
+            // Update ball mesh
+            const ballMesh = scene.getMesh('ball');
+            if (ballMesh) ballMesh.setPosition(ball.x, ball.y, ball.z);
+
+            // Level complete
+            if (bricks.length === 0) {
+                level++;
+                createLevel();
+            }
+        }
+
+        function gameOver() {
+            document.getElementById('gameOver').style.display = 'block';
+            document.getElementById('finalScore').textContent = score;
+        }
+
+        function restart() {
+            score = 0; lives = 3; combo = 0; level = 1;
+            document.getElementById('gameOver').style.display = 'none';
+            createLevel();
+        }
+
+        function updateHUD() {
+            document.getElementById('score').textContent = score;
+            document.getElementById('lives').textContent = '❤️'.repeat(Math.max(0, lives));
+            document.getElementById('combo').textContent = combo;
+            document.getElementById('level').textContent = level;
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>BoxEngine 3D - 粒子系统演示</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0f; color: #e0e0e0; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 260px; background: rgba(20,20,30,0.95); border-right: 1px solid rgba(255,255,255,0.1); padding: 20px; overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 18px; color: #4CAF50; margin-bottom: 20px; }
+        h2 { font-size: 14px; color: #888; text-transform: uppercase; margin: 15px 0 10px; }
+        button { width: 100%; padding: 10px; margin: 5px 0; background: rgba(76,175,80,0.2); color: #4CAF50; border: 1px solid rgba(76,175,80,0.3); border-radius: 6px; cursor: pointer; font-size: 13px; }
+        button:hover { background: rgba(76,175,80,0.3); }
+        button.active { background: rgba(76,175,80,0.4); border-color: #4CAF50; }
+        .separator { height: 1px; background: rgba(255,255,255,0.1); margin: 15px 0; }
+        label { display: block; font-size: 12px; margin-bottom: 5px; color: #aaa; }
+        input[type="range"] { width: 100%; margin: 5px 0; accent-color: #4CAF50; }
+        input[type="color"] { width: 100%; height: 30px; border: none; border-radius: 4px; cursor: pointer; }
+        .info { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 6px; font-size: 13px; color: #888; }
+        .stats { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px; font-family: monospace; font-size: 12px; color: #4CAF50; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>粒子系统</h1>
+            
+            <h2>粒子效果</h2>
+            <button onclick="setEffect('fire')" class="active" id="btn-fire">火焰效果</button>
+            <button onclick="setEffect('smoke')">烟雾效果</button>
+            <button onclick="setEffect('spark')">火花效果</button>
+            <button onclick="setEffect('snow')">雪花效果</button>
+            <button onclick="setEffect('magic')">魔法效果</button>
+            <button onclick="setEffect('fountain')">喷泉效果</button>
+            
+            <div class="separator"></div>
+            
+            <h2>粒子参数</h2>
+            <label>发射速率: <span id="rateVal">50</span>/秒</label>
+            <input type="range" id="rate" min="10" max="200" value="50" oninput="updateParams()">
+            
+            <label>粒子寿命: <span id="lifeVal">2.0</span>秒</label>
+            <input type="range" id="life" min="5" max="50" value="20" oninput="updateParams()">
+            
+            <label>初始速度: <span id="speedVal">5.0</span></label>
+            <input type="range" id="speed" min="1" max="20" value="5" oninput="updateParams()">
+            
+            <label>粒子大小: <span id="sizeVal">0.3</span></label>
+            <input type="range" id="size" min="5" max="50" value="15" oninput="updateParams()">
+            
+            <div class="separator"></div>
+            
+            <h2>颜色设置</h2>
+            <label>起始颜色</label>
+            <input type="color" id="startColor" value="#ff6600" oninput="updateParams()">
+            
+            <label>结束颜色</label>
+            <input type="color" id="endColor" value="#ff0000" oninput="updateParams()">
+            
+            <div class="separator"></div>
+            
+            <h2>控制</h2>
+            <button onclick="togglePause()">暂停/继续</button>
+            <button onclick="clearParticles()">清空粒子</button>
+            <button onclick="burstEffect()">爆发效果</button>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">粒子: 0 | FPS: 60</div>
+            <div class="info">拖拽旋转 • 滚轮缩放 • 观察粒子效果</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 状态
+        let width, height;
+        let cameraAngleX = 0.3, cameraAngleY = 0, cameraDistance = 12;
+        let mouseDown = false, lastMouseX = 0, lastMouseY = 0;
+        let paused = false;
+        let time = 0;
+        let fps = 0, frameCount = 0, lastFpsTime = performance.now();
+        
+        // 粒子参数
+        let currentEffect = 'fire';
+        let emissionRate = 50;
+        let particleLife = 2.0;
+        let particleSpeed = 5.0;
+        let particleSize = 0.3;
+        let startColor = [1, 0.4, 0];
+        let endColor = [1, 0, 0];
+        
+        // 粒子数组
+        const particles = [];
+        const maxParticles = 2000;
+        
+        // 粒子类
+        class Particle {
+            constructor(x, y, z, vx, vy, vz, size, life, startColor, endColor) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                this.vx = vx;
+                this.vy = vy;
+                this.vz = vz;
+                this.size = size;
+                this.life = life;
+                this.maxLife = life;
+                this.startColor = startColor;
+                this.endColor = endColor;
+                this.color = [...startColor];
+                this.alpha = 1;
+            }
+            
+            update(dt) {
+                // 更新位置
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.z += this.vz * dt;
+                
+                // 应用效果特定的行为
+                this.applyEffect(dt);
+                
+                // 更新生命
+                this.life -= dt;
+                this.alpha = Math.max(0, this.life / this.maxLife);
+                
+                // 更新颜色
+                const t = 1 - (this.life / this.maxLife);
+                this.color[0] = this.startColor[0] + (this.endColor[0] - this.startColor[0]) * t;
+                this.color[1] = this.startColor[1] + (this.endColor[1] - this.startColor[1]) * t;
+                this.color[2] = this.startColor[2] + (this.endColor[2] - this.startColor[2]) * t;
+                
+                // 更新大小
+                this.size *= 0.999;
+            }
+            
+            applyEffect(dt) {
+                switch (currentEffect) {
+                    case 'fire':
+                        this.vy += 2 * dt; // 向上飘
+                        this.vx += (Math.random() - 0.5) * 3 * dt;
+                        this.vz += (Math.random() - 0.5) * 3 * dt;
+                        break;
+                        
+                    case 'smoke':
+                        this.vy += 1.5 * dt;
+                        this.vx += (Math.random() - 0.5) * 2 * dt;
+                        this.vz += (Math.random() - 0.5) * 2 * dt;
+                        this.size *= 1.005; // 烟雾扩散
+                        break;
+                        
+                    case 'spark':
+                        this.vy -= 9.8 * dt; // 重力
+                        this.vx *= 0.99; // 空气阻力
+                        this.vz *= 0.99;
+                        break;
+                        
+                    case 'snow':
+                        this.vy -= 1 * dt; // 缓慢下落
+                        this.vx += Math.sin(time * 2 + this.x) * 0.5 * dt; // 飘动
+                        this.vz += Math.cos(time * 2 + this.z) * 0.5 * dt;
+                        break;
+                        
+                    case 'magic':
+                        // 螺旋运动
+                        const angle = time * 5 + this.life * 3;
+                        const radius = 0.5 + this.life * 0.5;
+                        this.vx = Math.cos(angle) * radius * 2;
+                        this.vz = Math.sin(angle) * radius * 2;
+                        this.vy += 2 * dt;
+                        break;
+                        
+                    case 'fountain':
+                        this.vy -= 9.8 * dt; // 重力
+                        break;
+                }
+            }
+            
+            isAlive() {
+                return this.life > 0;
+            }
+        }
+        
+        // 发射器
+        class Emitter {
+            constructor(x, y, z) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                this.accumulator = 0;
+            }
+            
+            emit(dt) {
+                this.accumulator += emissionRate * dt;
+                
+                while (this.accumulator >= 1 && particles.length < maxParticles) {
+                    this.createParticle();
+                    this.accumulator--;
+                }
+            }
+            
+            createParticle() {
+                let vx, vy, vz;
+                const speed = particleSpeed * (0.8 + Math.random() * 0.4);
+                
+                switch (currentEffect) {
+                    case 'fire':
+                        vx = (Math.random() - 0.5) * speed * 0.5;
+                        vy = speed * 0.5 + Math.random() * speed * 0.5;
+                        vz = (Math.random() - 0.5) * speed * 0.5;
+                        break;
+                        
+                    case 'smoke':
+                        vx = (Math.random() - 0.5) * speed * 0.3;
+                        vy = speed * 0.3 + Math.random() * speed * 0.2;
+                        vz = (Math.random() - 0.5) * speed * 0.3;
+                        break;
+                        
+                    case 'spark':
+                        const angle1 = Math.random() * Math.PI * 2;
+                        const angle2 = Math.random() * Math.PI * 0.5;
+                        vx = Math.cos(angle1) * Math.sin(angle2) * speed;
+                        vy = Math.cos(angle2) * speed;
+                        vz = Math.sin(angle1) * Math.sin(angle2) * speed;
+                        break;
+                        
+                    case 'snow':
+                        vx = (Math.random() - 0.5) * speed * 0.2;
+                        vy = -speed * 0.1;
+                        vz = (Math.random() - 0.5) * speed * 0.2;
+                        break;
+                        
+                    case 'magic':
+                        vx = (Math.random() - 0.5) * speed;
+                        vy = speed * 0.5;
+                        vz = (Math.random() - 0.5) * speed;
+                        break;
+                        
+                    case 'fountain':
+                        vx = (Math.random() - 0.5) * speed * 0.3;
+                        vy = speed * 1.5;
+                        vz = (Math.random() - 0.5) * speed * 0.3;
+                        break;
+                        
+                    default:
+                        vx = (Math.random() - 0.5) * speed;
+                        vy = speed;
+                        vz = (Math.random() - 0.5) * speed;
+                }
+                
+                const size = particleSize * (0.5 + Math.random() * 0.5);
+                const life = particleLife * (0.8 + Math.random() * 0.4);
+                
+                particles.push(new Particle(
+                    this.x + (Math.random() - 0.5) * 0.2,
+                    this.y,
+                    this.z + (Math.random() - 0.5) * 0.2,
+                    vx, vy, vz,
+                    size, life,
+                    [...startColor],
+                    [...endColor]
+                ));
+            }
+        }
+        
+        // 发射器实例
+        const emitters = [
+            new Emitter(0, -3, 0)
+        ];
+        
+        function resize() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            width = rect.width;
+            height = rect.height;
+        }
+        
+        // 3D 投影
+        function project(x, y, z) {
+            const cosX = Math.cos(cameraAngleX), sinX = Math.sin(cameraAngleX);
+            const cosY = Math.cos(cameraAngleY), sinY = Math.sin(cameraAngleY);
+            
+            let rx = x * cosY - z * sinY;
+            let rz = x * sinY + z * cosY;
+            let ry = y * cosX - rz * sinX;
+            rz = y * sinX + rz * cosX;
+            
+            rz += cameraDistance;
+            if (rz <= 0) return null;
+            
+            const fov = 60;
+            const scale = 1 / (Math.tan(fov * Math.PI / 360) * rz);
+            
+            return {
+                x: width/2 + rx * scale * width/2,
+                y: height/2 - ry * scale * height/2,
+                z: rz,
+                scale: scale
+            };
+        }
+        
+        // 绘制粒子
+        function drawParticle(particle) {
+            const p = project(particle.x, particle.y, particle.z);
+            if (!p) return;
+            
+            const screenRadius = particle.size * p.scale * width/2;
+            const alpha = particle.alpha;
+            
+            if (screenRadius < 0.5 || alpha < 0.01) return;
+            
+            const [r, g, b] = particle.color;
+            
+            // 绘制光晕
+            const gradient = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, screenRadius * 2);
+            gradient.addColorStop(0, `rgba(${r*255}, ${g*255}, ${b*255}, ${alpha})`);
+            gradient.addColorStop(0.5, `rgba(${r*255}, ${g*255}, ${b*255}, ${alpha * 0.5})`);
+            gradient.addColorStop(1, `rgba(${r*255}, ${g*255}, ${b*255}, 0)`);
+            
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, screenRadius * 2, 0, Math.PI * 2);
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // 绘制核心
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, screenRadius * 0.5, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${Math.min(255, r*400)}, ${Math.min(255, g*400)}, ${Math.min(255, b*400)}, ${alpha})`;
+            ctx.fill();
+        }
+        
+        // 绘制发射器位置
+        function drawEmitter(emitter) {
+            const p = project(emitter.x, emitter.y, emitter.z);
+            if (!p) return;
+            
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#4CAF50';
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.moveTo(p.x - 8, p.y);
+            ctx.lineTo(p.x + 8, p.y);
+            ctx.moveTo(p.x, p.y - 8);
+            ctx.lineTo(p.x, p.y + 8);
+            ctx.strokeStyle = '#4CAF50';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+        
+        // 绘制网格地面
+        function drawGrid() {
+            const gridSize = 8;
+            const y = -5;
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+            
+            for (let x = -gridSize; x <= gridSize; x += 2) {
+                const p1 = project(x, y, -gridSize);
+                const p2 = project(x, y, gridSize);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+            
+            for (let z = -gridSize; z <= gridSize; z += 2) {
+                const p1 = project(-gridSize, y, z);
+                const p2 = project(gridSize, y, z);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        // 主渲染
+        function render(dt) {
+            time += dt;
+            
+            // 清屏（带渐变效果）
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
+            ctx.fillRect(0, 0, width, height);
+            
+            // 绘制背景网格
+            drawGrid();
+            
+            // 发射粒子
+            if (!paused) {
+                for (const emitter of emitters) {
+                    emitter.emit(dt);
+                }
+                
+                // 更新粒子
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    particles[i].update(dt);
+                    if (!particles[i].isAlive()) {
+                        particles.splice(i, 1);
+                    }
+                }
+            }
+            
+            // 按深度排序绘制粒子
+            const sorted = particles.map(particle => {
+                const p = project(particle.x, particle.y, particle.z);
+                return { particle, depth: p ? p.z : 0 };
+            }).filter(p => p.depth > 0);
+            
+            sorted.sort((a, b) => b.depth - a.depth);
+            
+            // 使用 additive blending 效果
+            ctx.globalCompositeOperation = 'lighter';
+            for (const { particle } of sorted) {
+                drawParticle(particle);
+            }
+            ctx.globalCompositeOperation = 'source-over';
+            
+            // 绘制发射器
+            for (const emitter of emitters) {
+                drawEmitter(emitter);
+            }
+            
+            // 更新统计
+            document.getElementById('stats').textContent = 
+                `粒子: ${particles.length} | FPS: ${fps}`;
+        }
+        
+        // UI 函数
+        function setEffect(effect) {
+            currentEffect = effect;
+            document.querySelectorAll('#sidebar button').forEach(b => b.classList.remove('active'));
+            document.getElementById('btn-' + effect)?.classList.add('active');
+            
+            // 根据效果调整默认参数
+            switch (effect) {
+                case 'fire':
+                    startColor = [1, 0.4, 0];
+                    endColor = [1, 0, 0];
+                    document.getElementById('startColor').value = '#ff6600';
+                    document.getElementById('endColor').value = '#ff0000';
+                    break;
+                case 'smoke':
+                    startColor = [0.5, 0.5, 0.5];
+                    endColor = [0.2, 0.2, 0.2];
+                    document.getElementById('startColor').value = '#808080';
+                    document.getElementById('endColor').value = '#333333';
+                    break;
+                case 'spark':
+                    startColor = [1, 0.9, 0.3];
+                    endColor = [1, 0.5, 0];
+                    document.getElementById('startColor').value = '#ffe64d';
+                    document.getElementById('endColor').value = '#ff8000';
+                    break;
+                case 'snow':
+                    startColor = [0.9, 0.95, 1];
+                    endColor = [0.7, 0.8, 1];
+                    document.getElementById('startColor').value = '#e6f2ff';
+                    document.getElementById('endColor').value = '#b3ccff';
+                    break;
+                case 'magic':
+                    startColor = [0.3, 0.5, 1];
+                    endColor = [0.8, 0.2, 1];
+                    document.getElementById('startColor').value = '#4d80ff';
+                    document.getElementById('endColor').value = '#cc33ff';
+                    break;
+                case 'fountain':
+                    startColor = [0.2, 0.6, 1];
+                    endColor = [0.1, 0.3, 0.8];
+                    document.getElementById('startColor').value = '#3399ff';
+                    document.getElementById('endColor').value = '#1a4dcc';
+                    break;
+            }
+        }
+        
+        function updateParams() {
+            emissionRate = parseInt(document.getElementById('rate').value);
+            particleLife = parseInt(document.getElementById('life').value) / 10;
+            particleSpeed = parseInt(document.getElementById('speed').value);
+            particleSize = parseInt(document.getElementById('size').value) / 50;
+            
+            document.getElementById('rateVal').textContent = emissionRate;
+            document.getElementById('lifeVal').textContent = particleLife.toFixed(1);
+            document.getElementById('speedVal').textContent = particleSpeed.toFixed(1);
+            document.getElementById('sizeVal').textContent = particleSize.toFixed(2);
+            
+            const hexToRgb = (hex) => {
+                const r = parseInt(hex.substr(1,2), 16) / 255;
+                const g = parseInt(hex.substr(3,2), 16) / 255;
+                const b = parseInt(hex.substr(5,2), 16) / 255;
+                return [r, g, b];
+            };
+            
+            startColor = hexToRgb(document.getElementById('startColor').value);
+            endColor = hexToRgb(document.getElementById('endColor').value);
+        }
+        
+        function togglePause() {
+            paused = !paused;
+        }
+        
+        function clearParticles() {
+            particles.length = 0;
+        }
+        
+        function burstEffect() {
+            for (let i = 0; i < 100; i++) {
+                const angle1 = Math.random() * Math.PI * 2;
+                const angle2 = Math.random() * Math.PI;
+                const speed = particleSpeed * (1 + Math.random());
+                
+                particles.push(new Particle(
+                    0, -3, 0,
+                    Math.cos(angle1) * Math.sin(angle2) * speed,
+                    Math.cos(angle2) * speed,
+                    Math.sin(angle1) * Math.sin(angle2) * speed,
+                    particleSize * 2,
+                    particleLife * 1.5,
+                    [...startColor],
+                    [...endColor]
+                ));
+            }
+        }
+        
+        // 鼠标控制
+        canvas.addEventListener('mousedown', (e) => {
+            mouseDown = true;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            if (mouseDown) {
+                cameraAngleY += (e.clientX - lastMouseX) * 0.01;
+                cameraAngleX += (e.clientY - lastMouseY) * 0.01;
+                cameraAngleX = Math.max(0.1, Math.min(Math.PI/2 - 0.1, cameraAngleX));
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+        
+        window.addEventListener('mouseup', () => mouseDown = false);
+        
+        canvas.addEventListener('wheel', (e) => {
+            cameraDistance *= e.deltaY > 0 ? 1.1 : 0.9;
+            cameraDistance = Math.max(5, Math.min(30, cameraDistance));
+            e.preventDefault();
+        });
+        
+        // 初始化
+        resize();
+        window.addEventListener('resize', resize);
+        
+        // 渲染循环
+        let lastTime = performance.now();
+        function animate() {
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+            
+            // 更新 FPS
+            frameCount++;
+            if (now - lastFpsTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastFpsTime = now;
+            }
+            
+            render(dt);
+            requestAnimationFrame(animate);
+        }
+        animate();
+    </script>
+</body>
+</html>

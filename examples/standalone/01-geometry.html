@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>BoxEngine 3D - 基础几何体展示</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0a0a0f; 
+            color: #e0e0e0; 
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            overflow: hidden;
+        }
+        #container {
+            display: flex;
+            height: 100vh;
+        }
+        #sidebar {
+            width: 250px;
+            background: rgba(20, 20, 30, 0.95);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        #viewport {
+            flex: 1;
+            position: relative;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        h1 {
+            font-size: 18px;
+            color: #4CAF50;
+            margin-bottom: 20px;
+        }
+        h2 {
+            font-size: 14px;
+            color: #888;
+            text-transform: uppercase;
+            margin: 15px 0 10px;
+        }
+        button {
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(76, 175, 80, 0.2);
+            color: #4CAF50;
+            border: 1px solid rgba(76, 175, 80, 0.3);
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        button:hover {
+            background: rgba(76, 175, 80, 0.3);
+            border-color: #4CAF50;
+        }
+        button.active {
+            background: rgba(76, 175, 80, 0.4);
+            border-color: #4CAF50;
+        }
+        .separator {
+            height: 1px;
+            background: rgba(255, 255, 255, 0.1);
+            margin: 15px 0;
+        }
+        .info {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #888;
+        }
+        .stats {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>基础几何体</h1>
+            
+            <h2>添加物体</h2>
+            <button onclick="addCube()">添加立方体</button>
+            <button onclick="addSphere()">添加球体</button>
+            <button onclick="addCylinder()">添加圆柱体</button>
+            <button onclick="addCone()">添加圆锥体</button>
+            <button onclick="addTorus()">添加甜甜圈</button>
+            
+            <div class="separator"></div>
+            
+            <h2>视角控制</h2>
+            <button onclick="resetCamera()">重置视角</button>
+            <button onclick="toggleAutoRotate()">自动旋转</button>
+            
+            <div class="separator"></div>
+            
+            <h2>场景操作</h2>
+            <button onclick="clearScene()">清空场景</button>
+            <button onclick="addRandomObjects()">添加随机物体</button>
+            
+            <div class="separator"></div>
+            
+            <h2>说明</h2>
+            <p style="font-size: 12px; color: #888; line-height: 1.6;">
+                • 鼠标左键拖拽：旋转视角<br>
+                • 鼠标滚轮：缩放<br>
+                • 点击按钮添加几何体<br>
+                • 所有物体可独立旋转
+            </p>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">物体: 0 | FPS: 60</div>
+            <div class="info">拖拽旋转 • 滚轮缩放 • 点击按钮添加物体</div>
+        </div>
+    </div>
+
+    <script>
+        // ========== 3D 引擎核心 ==========
+        
+        class Vec3 {
+            constructor(x = 0, y = 0, z = 0) {
+                this.x = x; this.y = y; this.z = z;
+            }
+            add(v) { return new Vec3(this.x + v.x, this.y + v.y, this.z + v.z); }
+            sub(v) { return new Vec3(this.x - v.x, this.y - v.y, this.z - v.z); }
+            mul(s) { return new Vec3(this.x * s, this.y * s, this.z * s); }
+            length() { return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z); }
+            normalize() { const l = this.length(); return l > 0 ? this.mul(1/l) : new Vec3(); }
+            dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+            cross(v) { 
+                return new Vec3(
+                    this.y * v.z - this.z * v.y,
+                    this.z * v.x - this.x * v.z,
+                    this.x * v.y - this.y * v.x
+                );
+            }
+        }
+        
+        class Mat4 {
+            constructor() {
+                this.m = new Float32Array(16);
+                this.identity();
+            }
+            identity() {
+                this.m.fill(0);
+                this.m[0] = this.m[5] = this.m[10] = this.m[15] = 1;
+                return this;
+            }
+            multiply(b) {
+                const a = this.m, result = new Mat4();
+                for (let i = 0; i < 4; i++) {
+                    for (let j = 0; j < 4; j++) {
+                        result.m[i * 4 + j] = 
+                            a[0 * 4 + j] * b.m[i * 4 + 0] +
+                            a[1 * 4 + j] * b.m[i * 4 + 1] +
+                            a[2 * 4 + j] * b.m[i * 4 + 2] +
+                            a[3 * 4 + j] * b.m[i * 4 + 3];
+                    }
+                }
+                return result;
+            }
+            static perspective(fov, aspect, near, far) {
+                const m = new Mat4();
+                const f = 1 / Math.tan(fov * Math.PI / 360);
+                const nf = 1 / (near - far);
+                m.m[0] = f / aspect;
+                m.m[5] = f;
+                m.m[10] = (far + near) * nf;
+                m.m[11] = -1;
+                m.m[14] = 2 * far * near * nf;
+                m.m[15] = 0;
+                return m;
+            }
+            static lookAt(eye, target, up) {
+                const z = eye.sub(target).normalize();
+                const x = up.cross(z).normalize();
+                const y = z.cross(x).normalize();
+                const m = new Mat4();
+                m.m[0] = x.x; m.m[1] = y.x; m.m[2] = z.x;
+                m.m[4] = x.y; m.m[5] = y.y; m.m[6] = z.y;
+                m.m[8] = x.z; m.m[9] = y.z; m.m[10] = z.z;
+                m.m[12] = -x.dot(eye);
+                m.m[13] = -y.dot(eye);
+                m.m[14] = -z.dot(eye);
+                return m;
+            }
+            static translation(x, y, z) {
+                const m = new Mat4();
+                m.m[12] = x; m.m[13] = y; m.m[14] = z;
+                return m;
+            }
+            static rotationY(angle) {
+                const m = new Mat4();
+                const c = Math.cos(angle), s = Math.sin(angle);
+                m.m[0] = c; m.m[2] = -s;
+                m.m[8] = s; m.m[10] = c;
+                return m;
+            }
+            static rotationX(angle) {
+                const m = new Mat4();
+                const c = Math.cos(angle), s = Math.sin(angle);
+                m.m[5] = c; m.m[6] = s;
+                m.m[9] = -s; m.m[10] = c;
+                return m;
+            }
+            static scaling(x, y, z) {
+                const m = new Mat4();
+                m.m[0] = x; m.m[5] = y; m.m[10] = z;
+                return m;
+            }
+        }
+        
+        // ========== 3D 物体 ==========
+        
+        class Object3D {
+            constructor(name, vertices, edges, faces) {
+                this.name = name;
+                this.vertices = vertices;
+                this.edges = edges;
+                this.faces = faces;
+                this.position = new Vec3();
+                this.rotation = new Vec3();
+                this.scale = new Vec3(1, 1, 1);
+                this.color = this.randomColor();
+                this.rotationSpeed = new Vec3(
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2,
+                    (Math.random() - 0.5) * 2
+                );
+            }
+            
+            randomColor() {
+                const colors = [
+                    [1, 0.3, 0.3], [0.3, 1, 0.3], [0.3, 0.3, 1],
+                    [1, 1, 0.3], [1, 0.3, 1], [0.3, 1, 1],
+                    [1, 0.6, 0.3], [0.6, 0.3, 1]
+                ];
+                return colors[Math.floor(Math.random() * colors.length)];
+            }
+            
+            getModelMatrix() {
+                let m = new Mat4();
+                m = m.multiply(Mat4.translation(this.position.x, this.position.y, this.position.z));
+                m = m.multiply(Mat4.rotationY(this.rotation.y));
+                m = m.multiply(Mat4.rotationX(this.rotation.x));
+                m = m.multiply(Mat4.scaling(this.scale.x, this.scale.y, this.scale.z));
+                return m;
+            }
+            
+            update(dt) {
+                this.rotation.x += this.rotationSpeed.x * dt;
+                this.rotation.y += this.rotationSpeed.y * dt;
+                this.rotation.z += this.rotationSpeed.z * dt;
+            }
+        }
+        
+        // ========== 几何体生成器 ==========
+        
+        function createCube() {
+            const v = [
+                [-1,-1,-1], [1,-1,-1], [1,1,-1], [-1,1,-1],
+                [-1,-1,1], [1,-1,1], [1,1,1], [-1,1,1]
+            ];
+            const e = [
+                [0,1],[1,2],[2,3],[3,0],
+                [4,5],[5,6],[6,7],[7,4],
+                [0,4],[1,5],[2,6],[3,7]
+            ];
+            const f = [
+                [0,1,2,3], [4,5,6,7],
+                [0,1,5,4], [2,3,7,6],
+                [0,3,7,4], [1,2,6,5]
+            ];
+            return new Object3D('立方体', v, e, f);
+        }
+        
+        function createSphere(segments = 16) {
+            const v = [], e = [], f = [];
+            for (let i = 0; i <= segments; i++) {
+                const phi = Math.PI * i / segments;
+                for (let j = 0; j <= segments; j++) {
+                    const theta = 2 * Math.PI * j / segments;
+                    v.push([
+                        Math.sin(phi) * Math.cos(theta),
+                        Math.cos(phi),
+                        Math.sin(phi) * Math.sin(theta)
+                    ]);
+                }
+            }
+            for (let i = 0; i < segments; i++) {
+                for (let j = 0; j < segments; j++) {
+                    const a = i * (segments + 1) + j;
+                    const b = a + segments + 1;
+                    e.push([a, b], [a, a+1]);
+                    f.push([a, a+1, b+1, b]);
+                }
+            }
+            return new Object3D('球体', v, e, f);
+        }
+        
+        function createCylinder(segments = 16) {
+            const v = [], e = [], f = [];
+            for (let i = 0; i <= 1; i++) {
+                const y = i * 2 - 1;
+                for (let j = 0; j <= segments; j++) {
+                    const theta = 2 * Math.PI * j / segments;
+                    v.push([Math.cos(theta), y, Math.sin(theta)]);
+                }
+            }
+            for (let j = 0; j < segments; j++) {
+                const a = j, b = j + segments + 1;
+                e.push([a, a+1], [a, b]);
+                f.push([a, a+1, a+2+segments, b]);
+            }
+            return new Object3D('圆柱体', v, e, f);
+        }
+        
+        function createCone(segments = 16) {
+            const v = [[0, 1, 0]], e = [], f = [];
+            for (let j = 0; j <= segments; j++) {
+                const theta = 2 * Math.PI * j / segments;
+                v.push([Math.cos(theta), -1, Math.sin(theta)]);
+            }
+            for (let j = 1; j <= segments; j++) {
+                e.push([0, j], [j, j+1]);
+                f.push([0, j, j+1]);
+            }
+            return new Object3D('圆锥体', v, e, f);
+        }
+        
+        function createTorus(R = 1, r = 0.4, segments = 16, tubes = 8) {
+            const v = [], e = [], f = [];
+            for (let i = 0; i <= segments; i++) {
+                const theta = 2 * Math.PI * i / segments;
+                for (let j = 0; j <= tubes; j++) {
+                    const phi = 2 * Math.PI * j / tubes;
+                    v.push([
+                        (R + r * Math.cos(phi)) * Math.cos(theta),
+                        r * Math.sin(phi),
+                        (R + r * Math.cos(phi)) * Math.sin(theta)
+                    ]);
+                }
+            }
+            for (let i = 0; i < segments; i++) {
+                for (let j = 0; j < tubes; j++) {
+                    const a = i * (tubes + 1) + j;
+                    const b = a + tubes + 1;
+                    e.push([a, a+1], [a, b]);
+                    f.push([a, a+1, b+1, b]);
+                }
+            }
+            return new Object3D('甜甜圈', v, e, f);
+        }
+        
+        // ========== 渲染引擎 ==========
+        
+        class Renderer {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.resize();
+                this.camera = {
+                    position: new Vec3(5, 4, 5),
+                    target: new Vec3(0, 0, 0),
+                    fov: 60,
+                    near: 0.1,
+                    far: 1000
+                };
+                this.objects = [];
+                this.autoRotate = true;
+                this.time = 0;
+                this.fps = 0;
+                this.frameCount = 0;
+                this.lastFpsTime = performance.now();
+                
+                // 鼠标控制
+                this.mouse = { x: 0, y: 0, down: false, lastX: 0, lastY: 0 };
+                this.cameraAngleX = 0.5;
+                this.cameraAngleY = 0.5;
+                this.cameraDistance = 10;
+                
+                this.setupEvents();
+                this.resize();
+            }
+            
+            resize() {
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                this.canvas.width = rect.width * window.devicePixelRatio;
+                this.canvas.height = rect.height * window.devicePixelRatio;
+                this.ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+                this.width = rect.width;
+                this.height = rect.height;
+            }
+            
+            setupEvents() {
+                window.addEventListener('resize', () => this.resize());
+                
+                this.canvas.addEventListener('mousedown', (e) => {
+                    this.mouse.down = true;
+                    this.mouse.lastX = e.clientX;
+                    this.mouse.lastY = e.clientY;
+                });
+                
+                window.addEventListener('mousemove', (e) => {
+                    if (this.mouse.down) {
+                        const dx = e.clientX - this.mouse.lastX;
+                        const dy = e.clientY - this.mouse.lastY;
+                        this.cameraAngleY += dx * 0.01;
+                        this.cameraAngleX += dy * 0.01;
+                        this.cameraAngleX = Math.max(-Math.PI/2, Math.min(Math.PI/2, this.cameraAngleX));
+                        this.mouse.lastX = e.clientX;
+                        this.mouse.lastY = e.clientY;
+                    }
+                });
+                
+                window.addEventListener('mouseup', () => this.mouse.down = false);
+                
+                this.canvas.addEventListener('wheel', (e) => {
+                    this.cameraDistance *= e.deltaY > 0 ? 1.1 : 0.9;
+                    this.cameraDistance = Math.max(3, Math.min(30, this.cameraDistance));
+                    e.preventDefault();
+                });
+            }
+            
+            addObject(obj) {
+                obj.position = new Vec3(
+                    (Math.random() - 0.5) * 6,
+                    Math.random() * 3,
+                    (Math.random() - 0.5) * 6
+                );
+                this.objects.push(obj);
+                return obj;
+            }
+            
+            clear() {
+                this.objects = [];
+            }
+            
+            project(point, viewProj) {
+                const v = [point.x, point.y, point.z, 1];
+                const m = viewProj.m;
+                const x = m[0]*v[0] + m[4]*v[1] + m[8]*v[2] + m[12]*v[3];
+                const y = m[1]*v[0] + m[5]*v[1] + m[9]*v[2] + m[13]*v[3];
+                const z = m[2]*v[0] + m[6]*v[1] + m[10]*v[2] + m[14]*v[3];
+                const w = m[3]*v[0] + m[7]*v[1] + m[11]*v[2] + m[15]*v[3];
+                
+                if (w <= 0) return null;
+                
+                const ndcX = x / w;
+                const ndcY = y / w;
+                
+                return {
+                    x: (ndcX * 0.5 + 0.5) * this.width,
+                    y: (-ndcY * 0.5 + 0.5) * this.height,
+                    z: z / w
+                };
+            }
+            
+            render(dt) {
+                this.time += dt;
+                
+                // 更新 FPS
+                this.frameCount++;
+                const now = performance.now();
+                if (now - this.lastFpsTime >= 1000) {
+                    this.fps = this.frameCount;
+                    this.frameCount = 0;
+                    this.lastFpsTime = now;
+                }
+                
+                // 自动旋转
+                if (this.autoRotate && !this.mouse.down) {
+                    this.cameraAngleY += dt * 0.3;
+                }
+                
+                // 更新相机位置
+                this.camera.position = new Vec3(
+                    Math.sin(this.cameraAngleY) * Math.cos(this.cameraAngleX) * this.cameraDistance,
+                    Math.sin(this.cameraAngleX) * this.cameraDistance,
+                    Math.cos(this.cameraAngleY) * Math.cos(this.cameraAngleX) * this.cameraDistance
+                );
+                
+                // 计算视图投影矩阵
+                const view = Mat4.lookAt(this.camera.position, this.camera.target, new Vec3(0, 1, 0));
+                const proj = Mat4.perspective(this.camera.fov, this.width / this.height, this.camera.near, this.camera.far);
+                const viewProj = proj.multiply(view);
+                
+                // 清屏
+                this.ctx.fillStyle = '#0a0a0f';
+                this.ctx.fillRect(0, 0, this.width, this.height);
+                
+                // 绘制网格
+                this.drawGrid(viewProj);
+                
+                // 更新和绘制物体
+                for (const obj of this.objects) {
+                    obj.update(dt);
+                    this.drawObject(obj, viewProj);
+                }
+                
+                // 更新统计
+                document.getElementById('stats').textContent = 
+                    `物体: ${this.objects.length} | FPS: ${this.fps}`;
+            }
+            
+            drawGrid(viewProj) {
+                const gridSize = 10;
+                const step = 1;
+                
+                this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                this.ctx.lineWidth = 1;
+                
+                for (let x = -gridSize; x <= gridSize; x += step) {
+                    const p1 = this.project(new Vec3(x, 0, -gridSize), viewProj);
+                    const p2 = this.project(new Vec3(x, 0, gridSize), viewProj);
+                    if (p1 && p2) {
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(p1.x, p1.y);
+                        this.ctx.lineTo(p2.x, p2.y);
+                        this.ctx.stroke();
+                    }
+                }
+                
+                for (let z = -gridSize; z <= gridSize; z += step) {
+                    const p1 = this.project(new Vec3(-gridSize, 0, z), viewProj);
+                    const p2 = this.project(new Vec3(gridSize, 0, z), viewProj);
+                    if (p1 && p2) {
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(p1.x, p1.y);
+                        this.ctx.lineTo(p2.x, p2.y);
+                        this.ctx.stroke();
+                    }
+                }
+            }
+            
+            drawObject(obj, viewProj) {
+                const model = obj.getModelMatrix();
+                const mvp = viewProj.multiply(model);
+                
+                // 投影所有顶点
+                const projected = obj.vertices.map(v => {
+                    const p = [v[0], v[1], v[2], 1];
+                    const m = mvp.m;
+                    const x = m[0]*p[0] + m[4]*p[1] + m[8]*p[2] + m[12]*p[3];
+                    const y = m[1]*p[0] + m[5]*p[1] + m[9]*p[2] + m[13]*p[3];
+                    const w = m[3]*p[0] + m[7]*p[1] + m[11]*p[2] + m[15]*p[3];
+                    
+                    if (w <= 0) return null;
+                    
+                    return {
+                        x: (x / w * 0.5 + 0.5) * this.width,
+                        y: (-y / w * 0.5 + 0.5) * this.height
+                    };
+                });
+                
+                // 绘制面（带深度排序）
+                const facesWithDepth = obj.faces.map(face => {
+                    let avgZ = 0;
+                    let valid = true;
+                    for (const idx of face) {
+                        if (!projected[idx]) { valid = false; break; }
+                        avgZ += projected[idx].z || 0;
+                    }
+                    return { face, avgZ: avgZ / face.length, valid };
+                }).filter(f => f.valid);
+                
+                facesWithDepth.sort((a, b) => a.avgZ - b.avgZ);
+                
+                for (const { face } of facesWithDepth) {
+                    this.ctx.beginPath();
+                    const p0 = projected[face[0]];
+                    if (!p0) continue;
+                    this.ctx.moveTo(p0.x, p0.y);
+                    
+                    for (let i = 1; i < face.length; i++) {
+                        const p = projected[face[i]];
+                        if (p) this.ctx.lineTo(p.x, p.y);
+                    }
+                    this.ctx.closePath();
+                    
+                    const [r, g, b] = obj.color;
+                    this.ctx.fillStyle = `rgba(${r*255}, ${g*255}, ${b*255}, 0.6)`;
+                    this.ctx.fill();
+                    this.ctx.strokeStyle = `rgba(${r*255}, ${g*255}, ${b*255}, 0.8)`;
+                    this.ctx.lineWidth = 1;
+                    this.ctx.stroke();
+                }
+                
+                // 绘制边
+                this.ctx.strokeStyle = `rgba(255, 255, 255, 0.3)`;
+                this.ctx.lineWidth = 0.5;
+                
+                for (const [a, b] of obj.edges) {
+                    const p1 = projected[a];
+                    const p2 = projected[b];
+                    if (p1 && p2) {
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(p1.x, p1.y);
+                        this.ctx.lineTo(p2.x, p2.y);
+                        this.ctx.stroke();
+                    }
+                }
+            }
+        }
+        
+        // ========== 应用逻辑 ==========
+        
+        const canvas = document.getElementById('canvas');
+        const renderer = new Renderer(canvas);
+        let objectCount = 0;
+        
+        function addCube() {
+            renderer.addObject(createCube());
+            objectCount++;
+        }
+        
+        function addSphere() {
+            renderer.addObject(createSphere(12));
+            objectCount++;
+        }
+        
+        function addCylinder() {
+            renderer.addObject(createCylinder(12));
+            objectCount++;
+        }
+        
+        function addCone() {
+            renderer.addObject(createCone(12));
+            objectCount++;
+        }
+        
+        function addTorus() {
+            renderer.addObject(createTorus(1, 0.4, 12, 8));
+            objectCount++;
+        }
+        
+        function resetCamera() {
+            renderer.cameraAngleX = 0.5;
+            renderer.cameraAngleY = 0.5;
+            renderer.cameraDistance = 10;
+        }
+        
+        function toggleAutoRotate() {
+            renderer.autoRotate = !renderer.autoRotate;
+        }
+        
+        function clearScene() {
+            renderer.clear();
+            objectCount = 0;
+        }
+        
+        function addRandomObjects() {
+            const creators = [createCube, createSphere, createCylinder, createCone, createTorus];
+            for (let i = 0; i < 5; i++) {
+                const creator = creators[Math.floor(Math.random() * creators.length)];
+                renderer.addObject(creator());
+                objectCount++;
+            }
+        }
+        
+        // 初始场景
+        addCube();
+        addSphere();
+        addTorus();
+        
+        // 渲染循环
+        let lastTime = performance.now();
+        function animate() {
+            const now = performance.now();
+            const dt = (now - lastTime) / 1000;
+            lastTime = now;
+            
+            renderer.render(dt);
+            requestAnimationFrame(animate);
+        }
+        animate();
+    </script>
+</body>
+</html>

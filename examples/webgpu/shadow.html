@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P4 · Rust/wgpu · Textured Shadow Scene</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #fallback { position: fixed; inset: 0; display: none; place-items: center;
+    color: #d8a05f; font: 15px/1.6 ui-monospace, monospace; text-align: center; }
+  #controls { position: fixed; right: 12px; top: 12px; }
+  button { background: rgba(28,40,64,.9); color: #cfe0ff; border: 1px solid #456;
+    border-radius: 6px; padding: 6px 10px; font: 12px ui-monospace, monospace; cursor: pointer; }
+  button:hover { background: rgba(40,58,88,.95); }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="fallback">WebGPU is not available in this browser.<br />Enable WebGPU / use Edge or Chrome with a GPU adapter.</div>
+<div id="controls"><button id="toggle">阴影：开</button></div>
+<script type="module">
+import init, { WebGpuPbr } from '../../webgpu-pkg/boxengine_wgpu_spike.js';
+
+const canvas = document.getElementById('stage');
+const hud = document.getElementById('hud');
+const fallback = document.getElementById('fallback');
+const toggle = document.getElementById('toggle');
+
+// Exposed for automated verification (js/e2e/rust-demos.spec.ts).
+const state = {
+  status: 'init',
+  adapter: '',
+  format: '',
+  error: '',
+  fps: 0,
+  frames: 0,
+  width: 0,
+  height: 0,
+  objects: 0,
+  shadows: true,
+  shadowSize: 0,
+  textureSize: 0,
+  pause(value) {
+    paused = Boolean(value);
+    return paused;
+  },
+  renderAt(ms) {
+    if (renderer) renderer.render(ms);
+    return state.frames;
+  },
+  setShadowsEnabled(value) {
+    if (!renderer) return false;
+    state.shadows = renderer.setShadowsEnabled(Boolean(value));
+    syncToggle();
+    return state.shadows;
+  },
+  report() {
+    return {
+      status: state.status,
+      adapter: state.adapter,
+      format: state.format,
+      error: state.error,
+      fps: state.fps,
+      frames: state.frames,
+      width: state.width,
+      height: state.height,
+      objects: state.objects,
+      shadows: state.shadows,
+      shadowSize: state.shadowSize,
+      textureSize: state.textureSize,
+    };
+  },
+};
+window.__webgpuShadow = state;
+
+let renderer = null;
+let paused = false;
+
+function syncToggle() {
+  toggle.textContent = `阴影：${state.shadows ? '开' : '关'}`;
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+  const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width === width && canvas.height === height) return;
+  canvas.width = width;
+  canvas.height = height;
+  state.width = width;
+  state.height = height;
+  if (renderer) renderer.resize(width, height);
+}
+
+function fail(message) {
+  state.status = 'unavailable';
+  state.error = message;
+  fallback.style.display = 'grid';
+  hud.textContent = `status      unavailable\nreason      ${message}\n` +
+    `note        P4-4 needs navigator.gpu + a WebGPU adapter`;
+}
+
+async function main() {
+  if (!navigator.gpu) {
+    fail('navigator.gpu is undefined');
+    return;
+  }
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) {
+      fail('requestAdapter() returned null');
+      return;
+    }
+    await init();
+    resize();
+    renderer = await WebGpuPbr.create(canvas, canvas.width, canvas.height);
+    state.status = 'running';
+    state.adapter = renderer.adapterName;
+    state.format = renderer.format;
+    state.objects = renderer.objectCount;
+    state.shadows = renderer.shadowsEnabled;
+    state.shadowSize = renderer.shadowSize;
+    state.textureSize = renderer.textureSize;
+    syncToggle();
+  } catch (error) {
+    fail(String(error && error.message ? error.message : error));
+    return;
+  }
+
+  let frames = 0;
+  let last = performance.now();
+  function frame(now) {
+    resize();
+    if (!paused) renderer.render(now);
+    state.frames += 1;
+    frames += 1;
+    if (now - last >= 500) {
+      state.fps = (frames * 1000) / (now - last);
+      frames = 0;
+      last = now;
+    }
+    hud.textContent =
+      `demo        wgpu textured shadow scene (P4-4)\n` +
+      `renderer    Rust/wgpu -> WebGPU\n` +
+      `adapter     ${state.adapter}\n` +
+      `format      ${state.format}\n` +
+      `surface     ${state.width}x${state.height}\n` +
+      `objects     ${state.objects} (1 ground + 3 spheres)\n` +
+      `albedo      ${state.textureSize}² procedural checker + grid\n` +
+      `shadow      ${state.shadowSize}² directional depth + PCF 3x3 ${state.shadows ? 'on' : 'off'}\n` +
+      `frames      ${state.frames}\n` +
+      `fps         ${state.fps.toFixed(1)}`;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+toggle.addEventListener('click', () => {
+  if (renderer) state.setShadowsEnabled(!state.shadows);
+});
+
+main();
+</script>
+</body>
+</html>

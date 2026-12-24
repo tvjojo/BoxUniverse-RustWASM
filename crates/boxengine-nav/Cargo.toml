@@ -1,0 +1,16 @@
+[package]
+name = "boxengine-nav"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Polygon NavMesh pathfinding for BoxEngine (higher-level; ported from BoxUniverse)"
+
+[dependencies]
+boxengine-ecs = { path = "../boxengine-ecs" }
+glam = { workspace = true }
+serde = { workspace = true }
+thiserror = "1"
+tracing = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

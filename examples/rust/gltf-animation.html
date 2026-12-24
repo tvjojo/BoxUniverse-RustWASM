@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-A4 · Rust WebGL2 · glTF animation</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+
+// Khronos BoxAnimated: two boxes rotating on a timeline. The document ships no
+// camera, so frame it manually.
+const GLTF = '/examples/rust/assets/BoxAnimated.glb';
+const bytes = await (await fetch(GLTF)).arrayBuffer();
+const created = engine.load_gltf(new Uint8Array(bytes));
+
+engine.set_camera(0, 2.2, 6.5, 0, 0.6, 0);
+engine.set_camera_fov(45);
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.7, 0.6, 0);
+engine.set_color('sun', 1, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.9);
+
+engine.create_light('fill', 'point');
+engine.set_position('fill', 3, 2, 4);
+engine.set_color('fill', 0.6, 0.7, 1, 1);
+engine.set_light_intensity('fill', 8);
+engine.set_light_range('fill', 20);
+
+// Register every clip the loader produced and auto-play the first one.
+const clips = Array.from({ length: engine.animation_count() }, (_, index) => ({
+  name: engine.animation_name(index),
+  duration: engine.animation_duration(index),
+}));
+engine.play_animation(0);
+
+let frames = 0;
+let last = performance.now();
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 500) {
+    const fps = (frames * 1000) / (now - last);
+    const clip = clips[0];
+    hud.textContent =
+      `glTF animation\ncreated=${created} clips=${clips.length} ` +
+      `skin=${engine.skin_count()} ${fps.toFixed(0)} fps` +
+      `\n${clip ? `${clip.name} ${clip.duration.toFixed(2)}s @ ` +
+        `${engine.animation_time(0).toFixed(2)}s` : '(no clip)'}`;
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Handles for the Playwright acceptance test (P2-A4).
+window.__boxengine = engine;
+window.__animation = { created, clips, url: GLTF };
+</script>
+</body>
+</html>

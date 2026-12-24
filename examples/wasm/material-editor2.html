@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 高级材质编辑器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff9800;
+        }
+        #editor {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 280px;
+            pointer-events: auto;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+        }
+        #editor h3 { color: #ff9800; margin-bottom: 10px; font-size: 14px; }
+        .material-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,152,0,0.2);
+            border: 1px solid #ff9800;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+            text-align: left;
+        }
+        .material-btn:hover { background: rgba(255,152,0,0.4); }
+        .material-btn.active { background: rgba(255,152,0,0.6); }
+        .param-group { margin: 8px 0; }
+        .param-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .param-group input[type="range"] { width: 100%; }
+        .param-group input[type="color"] { width: 100%; height: 30px; border: none; border-radius: 4px; cursor: pointer; }
+        .value { color: #ff9800; float: right; }
+        #presets {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 200px;
+        }
+        #presets h3 { color: #ff9800; margin-bottom: 10px; font-size: 14px; }
+        .preset-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,152,0,0.2);
+            border: 1px solid #ff9800;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .preset-btn:hover { background: rgba(255,152,0,0.4); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🎨 高级材质编辑器</div>
+            
+            <div id="presets">
+                <h3>📦 材质预设</h3>
+                <button class="preset-btn" onclick="loadPreset('plastic')">塑料</button>
+                <button class="preset-btn" onclick="loadPreset('metal')">金属</button>
+                <button class="preset-btn" onclick="loadPreset('wood')">木材</button>
+                <button class="preset-btn" onclick="loadPreset('glass')">玻璃</button>
+                <button class="preset-btn" onclick="loadPreset('rubber')">橡胶</button>
+                <button class="preset-btn" onclick="loadPreset('ceramic')">陶瓷</button>
+                <button class="preset-btn" onclick="loadPreset('gold')">黄金</button>
+                <button class="preset-btn" onclick="loadPreset('chrome')">铬合金</button>
+            </div>
+            
+            <div id="editor">
+                <h3>🎛️ 材质参数</h3>
+                <div class="param-group">
+                    <label>基础颜色</label>
+                    <input type="color" value="#cc4444" id="baseColor">
+                </div>
+                <div class="param-group">
+                    <label>金属度 <span class="value" id="metallicVal">0.0</span></label>
+                    <input type="range" min="0" max="1" step="0.01" value="0" id="metallicSlider">
+                </div>
+                <div class="param-group">
+                    <label>粗糙度 <span class="value" id="roughnessVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.01" value="0.5" id="roughnessSlider">
+                </div>
+                <div class="param-group">
+                    <label>透明度 <span class="value" id="opacityVal">1.0</span></label>
+                    <input type="range" min="0" max="1" step="0.01" value="1" id="opacitySlider">
+                </div>
+                <div class="param-group">
+                    <label>自发光颜色</label>
+                    <input type="color" value="#000000" id="emissiveColor">
+                </div>
+                <div class="param-group">
+                    <label>自发光强度 <span class="value" id="emissiveVal">0.0</span></label>
+                    <input type="range" min="0" max="5" step="0.1" value="0" id="emissiveSlider">
+                </div>
+            </div>
+            
+            <div id="info">实时编辑PBR材质参数 | 预设快速应用</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentMesh = null;
+        let currentMaterial = null;
+
+        const PRESETS = {
+            plastic: { color: '#cc4444', metallic: 0, roughness: 0.4, opacity: 1, emissive: 0 },
+            metal: { color: '#888888', metallic: 0.9, roughness: 0.2, opacity: 1, emissive: 0 },
+            wood: { color: '#8b4513', metallic: 0, roughness: 0.8, opacity: 1, emissive: 0 },
+            glass: { color: '#aaddff', metallic: 0, roughness: 0.1, opacity: 0.3, emissive: 0 },
+            rubber: { color: '#222222', metallic: 0, roughness: 0.9, opacity: 1, emissive: 0 },
+            ceramic: { color: '#f5f5dc', metallic: 0, roughness: 0.3, opacity: 1, emissive: 0 },
+            gold: { color: '#ffd700', metallic: 1, roughness: 0.1, opacity: 1, emissive: 0 },
+            chrome: { color: '#ffffff', metallic: 1, roughness: 0.05, opacity: 1, emissive: 0 }
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(3, 2, 3);
+            cam.lookAt(0, 0.5, 0);
+
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.4);
+
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(10, 0.1, 10);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.25));
+            ground.setMaterial(groundMat);
+
+            currentMesh = scene.createMesh('preview');
+            currentMesh.setPosition(0, 0.5, 0);
+            currentMesh.setScale(1, 1, 1);
+            currentMaterial = new BoxEngine.Material('previewMat');
+            currentMaterial.setColor(new BoxEngine.Color(0.8, 0.2, 0.2));
+            currentMesh.setMaterial(currentMaterial);
+
+            setupControls();
+
+            engine.startRenderLoop((deltaTime) => {
+                const time = performance.now() * 0.0003;
+                cam.setPosition(Math.sin(time) * 3, 2, Math.cos(time) * 3);
+                cam.lookAt(0, 0.5, 0);
+            });
+        }
+
+        function loadPreset(presetName) {
+            const preset = PRESETS[presetName];
+            if (!preset) return;
+            document.getElementById('baseColor').value = preset.color;
+            document.getElementById('metallicSlider').value = preset.metallic;
+            document.getElementById('metallicVal').textContent = preset.metallic.toFixed(2);
+            document.getElementById('roughnessSlider').value = preset.roughness;
+            document.getElementById('roughnessVal').textContent = preset.roughness.toFixed(2);
+            document.getElementById('opacitySlider').value = preset.opacity;
+            document.getElementById('opacityVal').textContent = preset.opacity.toFixed(2);
+            document.getElementById('emissiveSlider').value = preset.emissive;
+            document.getElementById('emissiveVal').textContent = preset.emissive.toFixed(1);
+            applyMaterialSettings();
+        }
+
+        function applyMaterialSettings() {
+            if (!currentMaterial) return;
+            const colorHex = document.getElementById('baseColor').value;
+            const r = parseInt(colorHex.substr(1, 2), 16) / 255;
+            const g = parseInt(colorHex.substr(3, 2), 16) / 255;
+            const b = parseInt(colorHex.substr(5, 2), 16) / 255;
+            currentMaterial.setColor(new BoxEngine.Color(r, g, b));
+            currentMaterial.setOpacity(parseFloat(document.getElementById('opacitySlider').value));
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => { if (dragging) { const dx = e.clientX - lastX; const pos = cam.getPosition(); const angle = Math.atan2(pos.x, pos.z) + dx * 0.01; const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z); cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius); cam.lookAt(0, 0.5, 0); lastX = e.clientX; } });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('baseColor').addEventListener('input', applyMaterialSettings);
+            document.getElementById('metallicSlider').addEventListener('input', (e) => { document.getElementById('metallicVal').textContent = parseFloat(e.target.value).toFixed(2); applyMaterialSettings(); });
+            document.getElementById('roughnessSlider').addEventListener('input', (e) => { document.getElementById('roughnessVal').textContent = parseFloat(e.target.value).toFixed(2); applyMaterialSettings(); });
+            document.getElementById('opacitySlider').addEventListener('input', (e) => { document.getElementById('opacityVal').textContent = parseFloat(e.target.value).toFixed(2); applyMaterialSettings(); });
+            document.getElementById('emissiveColor').addEventListener('input', applyMaterialSettings);
+            document.getElementById('emissiveSlider').addEventListener('input', (e) => { document.getElementById('emissiveVal').textContent = parseFloat(e.target.value).toFixed(1); applyMaterialSettings(); });
+        }
+
+        init();
+    </script>
+</body>
+</html>

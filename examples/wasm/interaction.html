@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine WASM - 交互控制示例</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0a0a0f; 
+            color: #e0e0e0; 
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            overflow: hidden;
+        }
+        #container { 
+            display: flex; 
+            height: 100vh; 
+        }
+        #sidebar {
+            width: 320px;
+            background: rgba(20,20,30,0.95);
+            border-right: 1px solid rgba(255,255,255,0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        #viewport { 
+            flex: 1; 
+            position: relative; 
+        }
+        canvas { 
+            width: 100%; 
+            height: 100%; 
+            display: block; 
+        }
+        h1 { 
+            font-size: 18px; 
+            color: #2196F3; 
+            margin-bottom: 20px; 
+        }
+        h2 { 
+            font-size: 14px; 
+            color: #888; 
+            text-transform: uppercase; 
+            margin: 15px 0 10px; 
+        }
+        button { 
+            width: 100%; 
+            padding: 10px; 
+            margin: 5px 0; 
+            background: rgba(33,150,243,0.2); 
+            color: #2196F3; 
+            border: 1px solid rgba(33,150,243,0.3); 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 13px; 
+        }
+        button:hover { 
+            background: rgba(33,150,243,0.3); 
+        }
+        button.active {
+            background: rgba(33,150,243,0.5);
+            border-color: #2196F3;
+        }
+        .separator { 
+            height: 1px; 
+            background: rgba(255,255,255,0.1); 
+            margin: 15px 0; 
+        }
+        .info { 
+            position: absolute; 
+            bottom: 10px; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 20px; 
+            border-radius: 6px; 
+            font-size: 13px; 
+            color: #888; 
+        }
+        .stats { 
+            position: absolute; 
+            top: 10px; 
+            right: 10px; 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 15px; 
+            border-radius: 6px; 
+            font-family: monospace; 
+            font-size: 12px; 
+            color: #2196F3; 
+        }
+        .panel { 
+            background: rgba(0,0,0,0.3); 
+            padding: 12px; 
+            border-radius: 6px; 
+            margin: 10px 0; 
+        }
+        .panel h3 { 
+            font-size: 12px; 
+            color: #2196F3; 
+            margin-bottom: 8px; 
+        }
+        .code-block {
+            background: rgba(0,0,0,0.5);
+            padding: 10px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 11px;
+            color: #aaa;
+            overflow-x: auto;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .code-block .keyword { color: #c678dd; }
+        .code-block .string { color: #98c379; }
+        .code-block .comment { color: #5c6370; }
+        .code-block .number { color: #d19a66; }
+        label {
+            display: block;
+            font-size: 12px;
+            color: #aaa;
+            margin: 8px 0 4px;
+        }
+        input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+            accent-color: #2196F3;
+        }
+        .value-display {
+            font-family: monospace;
+            font-size: 11px;
+            color: #2196F3;
+        }
+        .control-mode {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+        .mode-btn {
+            padding: 8px;
+            font-size: 11px;
+        }
+        .keyboard-hint {
+            margin-top: 10px;
+            padding: 10px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 4px;
+            font-size: 11px;
+            line-height: 1.6;
+        }
+        .key {
+            display: inline-block;
+            padding: 2px 6px;
+            background: rgba(33,150,243,0.3);
+            border-radius: 3px;
+            font-family: monospace;
+            margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>交互控制示例</h1>
+            
+            <h2>控制模式</h2>
+            <div class="control-mode">
+                <button class="mode-btn active" onclick="setControlMode('orbit')">轨道控制</button>
+                <button class="mode-btn" onclick="setControlMode('fly')">飞行控制</button>
+                <button class="mode-btn" onclick="setControlMode('first')">第一人称</button>
+                <button class="mode-btn" onclick="setControlMode('top')">顶视图</button>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>物体选择</h2>
+            <div class="panel">
+                <h3>当前选中</h3>
+                <div id="selected-object">无</div>
+            </div>
+            
+            <button onclick="toggleObjectSelection()">切换选择</button>
+            <button onclick="duplicateSelected()">复制物体</button>
+            <button onclick="deleteSelected()">删除物体</button>
+            
+            <div class="separator"></div>
+            
+            <h2>变换控制</h2>
+            <div class="panel">
+                <label>移动速度: <span id="move-speed-val" class="value-display">1.0</span></label>
+                <input type="range" id="move-speed" min="0.1" max="5" step="0.1" value="1.0" 
+                       oninput="updateSpeed()">
+                
+                <label>旋转速度: <span id="rotate-speed-val" class="value-display">1.0</span></label>
+                <input type="range" id="rotate-speed" min="0.1" max="5" step="0.1" value="1.0" 
+                       oninput="updateSpeed()">
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>键盘快捷键</h2>
+            <div class="keyboard-hint">
+                <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> 移动物体</div>
+                <div><span class="key">Q</span><span class="key">E</span> 上下移动</div>
+                <div><span class="key">←</span><span class="key">→</span> 旋转</div>
+                <div><span class="key">+</span><span class="key">-</span> 缩放</div>
+                <div><span class="key">Space</span> 切换选择</div>
+                <div><span class="key">Del</span> 删除物体</div>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>代码示例</h2>
+            <div class="panel">
+                <div class="code-block">
+<span class="comment">// BoxEngine 交互控制</span>
+
+<span class="comment">// 相机控制</span>
+<span class="keyword">const</span> camera = scene.<span class="function">getActiveCamera</span>();
+
+<span class="comment">// 轨道控制</span>
+camera.<span class="function">orbit</span>(angleX, angleY, distance);
+
+<span class="comment">// 飞行控制</span>
+camera.<span class="function">moveForward</span>(speed * dt);
+camera.<span class="function">strafe</span>(speed * dt);
+
+<span class="comment">// 物体选择</span>
+<span class="keyword">const</span> raycaster = <span class="keyword">new</span> <span class="function">Raycaster</span>();
+<span class="keyword">const</span> intersects = raycaster.<span class="function">intersectObjects</span>(scene.children);
+
+<span class="comment">// 变换控制</span>
+mesh.<span class="function">setPosition</span>(x, y, z);
+mesh.<span class="function">setRotation</span>(rx, ry, rz);
+mesh.<span class="function">setScale</span>(sx, sy, sz);
+                </div>
+            </div>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas3d"></canvas>
+            <div class="stats" id="stats">FPS: 0 | Mode: Orbit</div>
+            <div class="info">交互控制示例 • WASD移动 • 点击选择 • 滚轮缩放</div>
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        // ============================================================
+        // 导入BoxEngine
+        // ============================================================
+        
+        let engine, scene;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let time = 0;
+        
+        // 交互状态
+        const interaction = {
+            controlMode: 'orbit',
+            selectedObject: null,
+            selectedIndex: 0,
+            moveSpeed: 1.0,
+            rotateSpeed: 1.0,
+            keys: {},
+            mouse: { x: 0, y: 0, down: false },
+            camera: {
+                angleX: 0.4,
+                angleY: 0,
+                distance: 10,
+                target: [0, 0, 0]
+            }
+        };
+        
+        // 场景物体
+        const sceneObjects = [];
+        
+        // ============================================================
+        // 初始化引擎
+        // ============================================================
+        async function init() {
+            try {
+                console.log('初始化BoxEngine WASM引擎...');
+                
+                engine = new BoxEngine('canvas3d', {
+                    backend: 'auto',
+                    antialias: true,
+                    debug: true
+                });
+                
+                await engine.initialize();
+                console.log('引擎初始化成功');
+                
+                scene = engine.createScene('main');
+                
+                // 创建相机
+                const camera = scene.createCamera('main');
+                camera.setPosition(10, 8, 10);
+                camera.setTarget(0, 0, 0);
+                camera.setPerspective(45, 0.1, 1000);
+                
+                // 创建灯光
+                const sun = scene.createLight('sun', 'directional');
+                sun.setDirection(0.5, 1, 0.3);
+                sun.setColor(1, 0.95, 0.8);
+                sun.setIntensity(1.5);
+                
+                // 创建场景物体
+                createSceneObjects();
+                
+                // 绑定事件
+                bindEvents();
+                
+                // 启动渲染循环
+                animate(performance.now());
+                
+                console.log('交互控制示例初始化完成');
+                
+            } catch (error) {
+                console.error('初始化失败:', error);
+                document.getElementById('stats').textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        // ============================================================
+        // 创建场景物体
+        // ============================================================
+        function createSceneObjects() {
+            // 地面
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 0.1, 20);
+            ground.setColor(0.3, 0.3, 0.3, 1);
+            
+            // 可交互物体
+            const colors = [
+                [0.2, 0.6, 1.0],
+                [1.0, 0.3, 0.3],
+                [0.3, 1.0, 0.3],
+                [1.0, 0.8, 0.2],
+                [0.8, 0.2, 1.0]
+            ];
+            
+            const types = ['box', 'sphere', 'cylinder'];
+            
+            for (let i = 0; i < 5; i++) {
+                const type = types[i % types.length];
+                const name = `${type}_${i + 1}`;
+                const mesh = scene.createMesh(name);
+                
+                const x = (Math.random() - 0.5) * 8;
+                const z = (Math.random() - 0.5) * 8;
+                mesh.setPosition(x, 1, z);
+                mesh.setColor(...colors[i], 1);
+                
+                sceneObjects.push({
+                    name: name,
+                    type: type,
+                    mesh: mesh,
+                    selected: false
+                });
+            }
+            
+            // 选中第一个物体
+            if (sceneObjects.length > 0) {
+                selectObject(0);
+            }
+        }
+        
+        // ============================================================
+        // 事件绑定
+        // ============================================================
+        function bindEvents() {
+            const canvas = document.getElementById('canvas3d');
+            
+            // 鼠标事件
+            canvas.addEventListener('mousedown', (e) => {
+                interaction.mouse.down = true;
+                interaction.mouse.x = e.clientX;
+                interaction.mouse.y = e.clientY;
+            });
+            
+            canvas.addEventListener('mouseup', () => {
+                interaction.mouse.down = false;
+            });
+            
+            canvas.addEventListener('mousemove', (e) => {
+                if (interaction.mouse.down) {
+                    const dx = e.clientX - interaction.mouse.x;
+                    const dy = e.clientY - interaction.mouse.y;
+                    
+                    if (interaction.controlMode === 'orbit') {
+                        interaction.camera.angleY += dx * 0.01;
+                        interaction.camera.angleX += dy * 0.01;
+                        interaction.camera.angleX = Math.max(0.1, Math.min(Math.PI / 2 - 0.1, interaction.camera.angleX));
+                    }
+                    
+                    interaction.mouse.x = e.clientX;
+                    interaction.mouse.y = e.clientY;
+                }
+            });
+            
+            canvas.addEventListener('wheel', (e) => {
+                interaction.camera.distance *= e.deltaY > 0 ? 1.1 : 0.9;
+                interaction.camera.distance = Math.max(5, Math.min(30, interaction.camera.distance));
+                e.preventDefault();
+            });
+            
+            // 键盘事件
+            window.addEventListener('keydown', (e) => {
+                interaction.keys[e.key.toLowerCase()] = true;
+                handleKeyPress(e.key.toLowerCase());
+            });
+            
+            window.addEventListener('keyup', (e) => {
+                interaction.keys[e.key.toLowerCase()] = false;
+            });
+        }
+        
+        // ============================================================
+        // 按键处理
+        // ============================================================
+        function handleKeyPress(key) {
+            switch (key) {
+                case ' ':
+                    toggleObjectSelection();
+                    break;
+                case 'delete':
+                    deleteSelected();
+                    break;
+                case '+':
+                case '=':
+                    scaleSelected(1.1);
+                    break;
+                case '-':
+                    scaleSelected(0.9);
+                    break;
+            }
+        }
+        
+        // ============================================================
+        // 物体选择
+        // ============================================================
+        function selectObject(index) {
+            // 取消之前的选择
+            if (interaction.selectedObject) {
+                interaction.selectedObject.selected = false;
+                const mesh = scene.getMesh(interaction.selectedObject.name);
+                if (mesh) {
+                    // 恢复原始颜色
+                    mesh.setColor(...interaction.selectedObject.color, 1);
+                }
+            }
+            
+            // 选择新物体
+            if (index >= 0 && index < sceneObjects.length) {
+                interaction.selectedIndex = index;
+                interaction.selectedObject = sceneObjects[index];
+                interaction.selectedObject.selected = true;
+                
+                // 高亮显示
+                const mesh = scene.getMesh(interaction.selectedObject.name);
+                if (mesh) {
+                    interaction.selectedObject.color = [
+                        mesh.getColor()[0],
+                        mesh.getColor()[1],
+                        mesh.getColor()[2]
+                    ];
+                    mesh.setColor(1, 1, 0, 1); // 黄色高亮
+                }
+                
+                document.getElementById('selected-object').innerHTML = 
+                    `<span style="color: #2196F3;">${interaction.selectedObject.name}</span>`;
+            }
+        }
+        
+        function toggleObjectSelection() {
+            const newIndex = (interaction.selectedIndex + 1) % sceneObjects.length;
+            selectObject(newIndex);
+        }
+        
+        function duplicateSelected() {
+            if (!interaction.selectedObject) return;
+            
+            const oldMesh = scene.getMesh(interaction.selectedObject.name);
+            if (!oldMesh) return;
+            
+            const newName = `${interaction.selectedObject.type}_${sceneObjects.length + 1}`;
+            const newMesh = scene.createMesh(newName);
+            
+            const pos = oldMesh.getPosition();
+            newMesh.setPosition(pos.x + 2, pos.y, pos.z);
+            newMesh.setScale(...oldMesh.getScale());
+            newMesh.setColor(...oldMesh.getColor());
+            
+            sceneObjects.push({
+                name: newName,
+                type: interaction.selectedObject.type,
+                mesh: newMesh,
+                selected: false,
+                color: [...interaction.selectedObject.color]
+            });
+            
+            console.log('复制物体:', newName);
+        }
+        
+        function deleteSelected() {
+            if (!interaction.selectedObject) return;
+            
+            scene.removeMesh(interaction.selectedObject.name);
+            sceneObjects.splice(interaction.selectedIndex, 1);
+            
+            if (sceneObjects.length > 0) {
+                selectObject(Math.min(interaction.selectedIndex, sceneObjects.length - 1));
+            } else {
+                interaction.selectedObject = null;
+                document.getElementById('selected-object').textContent = '无';
+            }
+            
+            console.log('删除物体');
+        }
+        
+        function scaleSelected(scale) {
+            if (!interaction.selectedObject) return;
+            
+            const mesh = scene.getMesh(interaction.selectedObject.name);
+            if (mesh) {
+                const s = mesh.getScale();
+                mesh.setScale(s.x * scale, s.y * scale, s.z * scale);
+            }
+        }
+        
+        // ============================================================
+        // 控制模式
+        // ============================================================
+        function setControlMode(mode) {
+            interaction.controlMode = mode;
+            
+            // 更新UI
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            console.log('切换控制模式:', mode);
+        }
+        
+        // ============================================================
+        // 速度更新
+        // ============================================================
+        function updateSpeed() {
+            interaction.moveSpeed = parseFloat(document.getElementById('move-speed').value);
+            interaction.rotateSpeed = parseFloat(document.getElementById('rotate-speed').value);
+            
+            document.getElementById('move-speed-val').textContent = interaction.moveSpeed.toFixed(1);
+            document.getElementById('rotate-speed-val').textContent = interaction.rotateSpeed.toFixed(1);
+        }
+        
+        // ============================================================
+        // 键盘控制更新
+        // ============================================================
+        function updateKeyboardControl() {
+            if (!interaction.selectedObject) return;
+            
+            const mesh = scene.getMesh(interaction.selectedObject.name);
+            if (!mesh) return;
+            
+            const speed = interaction.moveSpeed * 0.1;
+            const rotSpeed = interaction.rotateSpeed * 5;
+            
+            const pos = mesh.getPosition();
+            const rot = mesh.getRotation();
+            
+            // WASD移动
+            if (interaction.keys['w']) pos.z -= speed;
+            if (interaction.keys['s']) pos.z += speed;
+            if (interaction.keys['a']) pos.x -= speed;
+            if (interaction.keys['d']) pos.x += speed;
+            if (interaction.keys['q']) pos.y -= speed;
+            if (interaction.keys['e']) pos.y += speed;
+            
+            // 旋转
+            if (interaction.keys['arrowleft']) rot.y -= rotSpeed;
+            if (interaction.keys['arrowright']) rot.y += rotSpeed;
+            
+            mesh.setPosition(pos.x, pos.y, pos.z);
+            mesh.setRotation(rot.x, rot.y, rot.z);
+        }
+        
+        // ============================================================
+        // 渲染循环
+        // ============================================================
+        function animate(timestamp) {
+            const deltaTime = Math.min((timestamp - lastTime) / 1000, 0.05);
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            // 更新键盘控制
+            updateKeyboardControl();
+            
+            // 更新相机
+            updateCamera();
+            
+            // 渲染场景
+            engine.render();
+            
+            // 更新统计
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = 
+                    `FPS: ${fps} | Mode: ${interaction.controlMode} | Objects: ${sceneObjects.length}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // ============================================================
+        // 相机更新
+        // ============================================================
+        function updateCamera() {
+            const camera = scene.getCamera('main');
+            if (!camera) return;
+            
+            const cam = interaction.camera;
+            
+            switch (interaction.controlMode) {
+                case 'orbit':
+                    const x = Math.sin(cam.angleY) * Math.cos(cam.angleX) * cam.distance;
+                    const y = Math.sin(cam.angleX) * cam.distance;
+                    const z = Math.cos(cam.angleY) * Math.cos(cam.angleX) * cam.distance;
+                    camera.setPosition(x, y, z);
+                    camera.setTarget(...cam.target);
+                    break;
+                    
+                case 'fly':
+                    // 飞行模式由键盘控制
+                    break;
+                    
+                case 'first':
+                    // 第一人称模式
+                    break;
+                    
+                case 'top':
+                    camera.setPosition(0, cam.distance, 0);
+                    camera.setTarget(0, 0, 0);
+                    break;
+            }
+        }
+        
+        // 暴露到全局
+        window.setControlMode = setControlMode;
+        window.toggleObjectSelection = toggleObjectSelection;
+        window.duplicateSelected = duplicateSelected;
+        window.deleteSelected = deleteSelected;
+        window.updateSpeed = updateSpeed;
+        
+        // ============================================================
+        // 启动
+        // ============================================================
+        init();
+    </script>
+</body>
+</html>

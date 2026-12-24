@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 3D数据可视化</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #44aaff;
+            text-shadow: 0 0 20px rgba(68,170,255,0.5);
+        }
+        #controls {
+            position: absolute;
+            top: 80px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #44aaff; margin-bottom: 10px; font-size: 14px; }
+        .data-btn {
+            display: block;
+            width: 100%;
+            padding: 8px 12px;
+            margin: 5px 0;
+            background: rgba(68,170,255,0.2);
+            border: 1px solid #44aaff;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+        .data-btn:hover, .data-btn.active {
+            background: rgba(68,170,255,0.4);
+        }
+        #legend {
+            position: absolute;
+            top: 80px;
+            right: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        #legend h3 { color: #ffcc00; margin-bottom: 10px; font-size: 14px; }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 5px 0;
+            font-size: 12px;
+        }
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+        }
+        #tooltip {
+            position: absolute;
+            background: rgba(0,0,0,0.9);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            pointer-events: none;
+            display: none;
+            border: 1px solid #44aaff;
+        }
+        #stats {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 30px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 30px;
+            border-radius: 10px;
+        }
+        .stat { text-align: center; }
+        .stat-label { font-size: 11px; color: #888; }
+        .stat-value { font-size: 20px; font-weight: bold; color: #00ff88; }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">📊 3D数据可视化</div>
+            <div id="controls">
+                <h3>数据集</h3>
+                <button class="data-btn active" onclick="switchData('sales', this)">📈 销售数据</button>
+                <button class="data-btn" onclick="switchData('traffic', this)">🌐 流量分析</button>
+                <button class="data-btn" onclick="switchData('performance', this)">⚡ 性能监控</button>
+            </div>
+            <div id="legend">
+                <h3>图例</h3>
+                <div id="legendItems"></div>
+            </div>
+            <div id="tooltip"></div>
+            <div id="stats">
+                <div class="stat">
+                    <div class="stat-label">总计</div>
+                    <div class="stat-value" id="total">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">平均</div>
+                    <div class="stat-value" id="avg">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">最高</div>
+                    <div class="stat-value" id="max">0</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const DATASETS = {
+            sales: {
+                title: '月度销售数据',
+                labels: ['1月', '2月', '3月', '4月', '5月', '6月'],
+                values: [120, 180, 150, 220, 280, 320],
+                colors: [[0.2, 0.6, 1], [0.4, 0.8, 1], [0.2, 0.8, 0.4], [0.8, 0.8, 0.2], [1, 0.6, 0.2], [1, 0.3, 0.3]]
+            },
+            traffic: {
+                title: '网站流量来源',
+                labels: ['直接访问', '搜索引擎', '社交媒体', '推荐链接', '广告', '邮件'],
+                values: [450, 680, 320, 210, 180, 95],
+                colors: [[1, 0.4, 0.4], [0.4, 1, 0.4], [0.4, 0.4, 1], [1, 1, 0.4], [1, 0.4, 1], [0.4, 1, 1]]
+            },
+            performance: {
+                title: '服务器性能',
+                labels: ['CPU', '内存', '磁盘', '网络', 'GPU', '缓存'],
+                values: [78, 65, 42, 88, 55, 92],
+                colors: [[1, 0.5, 0], [0, 0.8, 0.5], [0.5, 0, 1], [1, 0, 0.5], [0, 0.5, 1], [0.5, 1, 0]]
+            }
+        };
+
+        let currentData = 'sales';
+        let bars = [];
+        let engine, scene;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(10, 8, 10);
+            cam.lookAt(0, 2, 0);
+
+            const light = scene.createLight('sun', 'directional');
+            light.setDirection(-1, -2, -1);
+            light.setColor(new BoxEngine.Color(1, 1, 1));
+            light.setIntensity(1);
+
+            // Platform
+            const platform = scene.createMesh('platform');
+            platform.setPosition(0, -0.1, 0);
+            platform.setScale(12, 0.2, 8);
+            const platMat = new BoxEngine.Material('platMat');
+            platMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.3));
+            platform.setMaterial(platMat);
+
+            // Grid lines
+            for (let i = -5; i <= 5; i++) {
+                const line = scene.createMesh('gridX' + i);
+                line.setPosition(i, 0.05, 0);
+                line.setScale(0.05, 0.1, 8);
+                const lineMat = new BoxEngine.Material('lineMat' + i);
+                lineMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.4));
+                line.setMaterial(lineMat);
+            }
+
+            switchData('sales');
+            engine.startRenderLoop(update);
+        }
+
+        function switchData(type, el) {
+            currentData = type;
+            document.querySelectorAll('.data-btn').forEach(btn => btn.classList.remove('active'));
+            if (el) el.classList.add('active');
+            else document.querySelector('.data-btn').classList.add('active');
+
+            // Remove old bars
+            bars.forEach(b => b.mesh.setScale(0, 0, 0));
+            bars = [];
+
+            const data = DATASETS[type];
+            const maxVal = Math.max(...data.values);
+            const barWidth = 1.2;
+            const spacing = 1.8;
+            const startX = -((data.values.length - 1) * spacing) / 2;
+
+            data.values.forEach((val, i) => {
+                const height = (val / maxVal) * 6;
+                const mesh = scene.createMesh('bar_' + i);
+                mesh.setPosition(startX + i * spacing, height / 2, 0);
+                mesh.setScale(barWidth, height, barWidth);
+                const mat = new BoxEngine.Material('barMat_' + i);
+                mat.setColor(new BoxEngine.Color(...data.colors[i]));
+                mesh.setMaterial(mat);
+                bars.push({ mesh, value: val, label: data.labels[i] });
+            });
+
+            // Legend
+            const legendEl = document.getElementById('legendItems');
+            legendEl.innerHTML = data.labels.map((l, i) => 
+                `<div class="legend-item">
+                    <div class="legend-color" style="background:rgb(${data.colors[i].map(c => c * 255).join(',')})"></div>
+                    <span>${l}: ${data.values[i]}</span>
+                </div>`
+            ).join('');
+
+            // Stats
+            const total = data.values.reduce((a, b) => a + b, 0);
+            document.getElementById('total').textContent = total;
+            document.getElementById('avg').textContent = Math.round(total / data.values.length);
+            document.getElementById('max').textContent = Math.max(...data.values);
+        }
+
+        function update(time) {
+            // Animate bars
+            bars.forEach((bar, i) => {
+                const pos = bar.mesh.getPosition();
+                const bounce = Math.sin(time * 0.002 + i * 0.5) * 0.1;
+                bar.mesh.setPosition(pos.x, pos.y + bounce * 0.01, pos.z);
+            });
+        }
+
+        init();
+    </script>
+</body>
+</html>

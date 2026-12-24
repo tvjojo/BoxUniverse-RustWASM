@@ -1,0 +1,14 @@
+[package]
+name = "boxengine-mesh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine mesh: geometry generation"
+
+[dependencies]
+boxengine-core = { path = "../boxengine-core" }
+boxengine-render = { path = "../boxengine-render" }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+glam = { workspace = true }
+thiserror = "1"

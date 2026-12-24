@@ -1,0 +1,10 @@
+[package]
+name = "boxengine-bvh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "SAH BVH acceleration structure for BoxEngine (AABB queries, ray casts; ported from BoxUniverse)"
+publish = false
+
+[dependencies]
+glam = { workspace = true }

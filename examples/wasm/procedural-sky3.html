@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 程序化天空系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ffd700; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ffd700; float: right; }
+        .sky-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,215,0,0.2);
+            border: 1px solid #ffd700;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .sky-btn:hover { background: rgba(255,215,0,0.4); }
+        .sky-btn.active { background: rgba(255,215,0,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌅 程序化天空系统</div>
+            
+            <div id="controls">
+                <h3>🎛️ 天气预设</h3>
+                <button class="sky-btn" onclick="setWeather('clear')">☀️ 晴朗</button>
+                <button class="sky-btn" onclick="setWeather('cloudy')">☁️ 多云</button>
+                <button class="sky-btn" onclick="setWeather('overcast')">🌫️ 阴天</button>
+                <button class="sky-btn" onclick="setWeather('rain')">🌧️ 雨天</button>
+                <button class="sky-btn" onclick="setWeather('storm')">⛈️ 暴风雨</button>
+                <button class="sky-btn" onclick="setWeather('snow')">❄️ 雪天</button>
+                <button class="sky-btn" onclick="setWeather('sunset')">🌇 日落</button>
+                <button class="sky-btn" onclick="setWeather('night')">🌙 夜晚</button>
+                
+                <div class="control-group" style="margin-top: 15px;">
+                    <label>时间 <span class="value" id="timeVal">12:00</span></label>
+                    <input type="range" min="0" max="24" step="0.5" value="12" id="timeSlider">
+                </div>
+                <div class="control-group">
+                    <label>云量 <span class="value" id="cloudVal">0.3</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.3" id="cloudSlider">
+                </div>
+                <div class="control-group">
+                    <label>云速 <span class="value" id="cloudSpeedVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="cloudSpeedSlider">
+                </div>
+            </div>
+            
+            <div id="info">程序化天空渲染 | 动态天气 | 实时参数调节</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let sunLight;
+        let timeOfDay = 12;
+        let cloudAmount = 0.3;
+        let cloudSpeed = 0.5;
+
+        const WEATHER_PRESETS = {
+            clear: { clouds: 0.1, sunIntensity: 1.2 },
+            cloudy: { clouds: 0.6, sunIntensity: 0.8 },
+            overcast: { clouds: 0.9, sunIntensity: 0.4 },
+            rain: { clouds: 0.8, sunIntensity: 0.3 },
+            storm: { clouds: 0.95, sunIntensity: 0.2 },
+            snow: { clouds: 0.7, sunIntensity: 0.5 },
+            sunset: { clouds: 0.3, sunIntensity: 0.7 },
+            night: { clouds: 0.2, sunIntensity: 0.1 }
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: true });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 15);
+            cam.lookAt(0, 10, 0);
+
+            sunLight = scene.createLight('sun', 'directional');
+            updateSunPosition();
+            sunLight.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sunLight.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.3);
+
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(200, 1, 200);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.25));
+            ground.setMaterial(groundMat);
+
+            const sky = scene.createMesh('sky');
+            sky.setPosition(0, 0, 0);
+            sky.setScale(150, 150, 150);
+            const skyMat = new BoxEngine.Material('skyMat');
+            skyMat.setColor(new BoxEngine.Color(0.4, 0.6, 0.9));
+            sky.setMaterial(skyMat);
+
+            for (let i = 0; i < 20; i++) {
+                const cloud = scene.createMesh('cloud_' + i);
+                cloud.setPosition((Math.random() - 0.5) * 100, 15 + Math.random() * 15, (Math.random() - 0.5) * 100);
+                cloud.setScale(5 + Math.random() * 15, 2 + Math.random() * 3, 3 + Math.random() * 8);
+                const cloudMat = new BoxEngine.Material('cloudMat_' + i);
+                cloudMat.setColor(new BoxEngine.Color(0.9, 0.92, 0.95));
+                cloudMat.setOpacity(cloudAmount * 0.8);
+                cloud.setMaterial(cloudMat);
+            }
+
+            setupControls();
+
+            engine.startRenderLoop((deltaTime) => {
+                updateSunPosition();
+                const time = performance.now() * 0.00005;
+                cam.setPosition(Math.sin(time) * 25, 5, Math.cos(time) * 25);
+                cam.lookAt(0, 10, 0);
+            });
+        }
+
+        function updateSunPosition() {
+            if (sunLight) {
+                const heightRad = (timeOfDay * 15 - 90) * Math.PI / 180;
+                sunLight.setDirection(Math.cos(heightRad), -Math.sin(heightRad), 0.5);
+                const nightFactor = Math.max(0, -Math.sin(heightRad));
+                const dayFactor = 1 - nightFactor;
+                sunLight.setColor(new BoxEngine.Color(dayFactor + nightFactor * 0.2, dayFactor * 0.95 + nightFactor * 0.1, dayFactor * 0.85 + nightFactor * 0.15));
+            }
+        }
+
+        function setWeather(weather) {
+            const preset = WEATHER_PRESETS[weather];
+            cloudAmount = preset.clouds;
+            if (sunLight) sunLight.setIntensity(preset.sunIntensity);
+            document.getElementById('cloudVal').textContent = cloudAmount.toFixed(2);
+            document.getElementById('cloudSlider').value = cloudAmount;
+            document.querySelectorAll('.sky-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => { if (dragging) { const dx = e.clientX - lastX; const pos = cam.getPosition(); const angle = Math.atan2(pos.x, pos.z) + dx * 0.01; const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z); cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius); cam.lookAt(0, 10, 0); lastX = e.clientX; } });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            document.getElementById('timeSlider').addEventListener('input', (e) => { timeOfDay = parseFloat(e.target.value); const h = Math.floor(timeOfDay); const m = Math.floor((timeOfDay - h) * 60); document.getElementById('timeVal').textContent = `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`; });
+            document.getElementById('cloudSlider').addEventListener('input', (e) => { cloudAmount = parseFloat(e.target.value); document.getElementById('cloudVal').textContent = cloudAmount.toFixed(2); });
+            document.getElementById('cloudSpeedSlider').addEventListener('input', (e) => { cloudSpeed = parseFloat(e.target.value); document.getElementById('cloudSpeedVal').textContent = cloudSpeed.toFixed(1); });
+        }
+
+        init();
+    </script>
+</body>
+</html>

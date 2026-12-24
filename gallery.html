@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BoxEngine · Demo Gallery</title>
+<link rel="icon" href="data:," />
+<style>
+  :root {
+    --bg: #070b12;
+    --panel: rgba(10, 16, 27, .86);
+    --line: rgba(120, 160, 230, .18);
+    --text: #d8e4f8;
+    --muted: #8fa6cc;
+    --dim: #6f84a4;
+    --accent: #5b8cff;
+    --real: #7fe0a8;
+    --partial: #ffcf8a;
+    --canvas: #8fb8ff;
+    --mock: #c9a7ff;
+    --broken: #ff8f8f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background:
+    radial-gradient(1200px 600px at 12% -10%, rgba(44, 90, 190, .22), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(120, 50, 180, .14), transparent 60%),
+    var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; }
+  body { padding: 0 0 56px; }
+  header { position: sticky; top: 0; z-index: 5; backdrop-filter: blur(14px);
+    background: rgba(7, 11, 18, .82); border-bottom: 1px solid var(--line); }
+  .wrap { width: min(1280px, calc(100vw - 32px)); margin: 0 auto; }
+  .top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between;
+    gap: 14px; padding: 18px 0 12px; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: .3px; }
+  h1 span { color: var(--accent); }
+  .sub { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stat { border: 1px solid var(--line); background: var(--panel); border-radius: 9px;
+    padding: 7px 11px; font: 11px/1.3 ui-monospace, monospace; color: var(--muted); }
+  .stat b { display: block; color: var(--text); font-size: 15px; margin-bottom: 2px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0 14px; }
+  .search { flex: 1 1 260px; min-width: 200px; }
+  input[type="search"], select { width: 100%; appearance: none; border: 1px solid var(--line);
+    border-radius: 8px; background: rgba(14, 21, 34, .95); color: var(--text);
+    font: 13px/1.2 system-ui, sans-serif; padding: 9px 11px; outline: none; }
+  input[type="search"]:focus, select:focus { border-color: rgba(110, 160, 255, .65); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { appearance: none; border: 1px solid var(--line); border-radius: 999px;
+    background: rgba(18, 27, 43, .9); color: var(--muted); cursor: pointer;
+    font: 600 11px/1 system-ui, sans-serif; padding: 7px 10px; }
+  .chip:hover { color: var(--text); border-color: rgba(130, 170, 240, .4); }
+  .chip.active { background: rgba(70, 115, 225, .28); border-color: rgba(120, 165, 255, .65); color: #fff; }
+  .chip .n { opacity: .7; margin-left: 5px; font-weight: 500; }
+  main { padding-top: 16px; }
+  .meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+    color: var(--dim); font: 11px/1.4 ui-monospace, monospace; margin: 0 0 12px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .card { display: flex; flex-direction: column; gap: 8px; min-height: 128px;
+    padding: 12px 13px; border: 1px solid var(--line); border-radius: 11px;
+    background: linear-gradient(180deg, rgba(17, 26, 42, .9), rgba(10, 16, 27, .9));
+    color: inherit; text-decoration: none; transition: transform .12s ease, border-color .12s ease; }
+  .card:hover { transform: translateY(-2px); border-color: rgba(120, 165, 255, .5); }
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .badge { font: 600 9px/1.4 ui-monospace, monospace; letter-spacing: .4px;
+    border-radius: 999px; padding: 3px 7px; border: 1px solid transparent; white-space: nowrap; }
+  .badge.real { color: var(--real); background: rgba(52, 190, 120, .14); border-color: rgba(80, 210, 140, .3); }
+  .badge.partial { color: var(--partial); background: rgba(230, 175, 60, .13); border-color: rgba(240, 190, 90, .3); }
+  .badge.canvas2d { color: var(--canvas); background: rgba(90, 140, 240, .14); border-color: rgba(120, 170, 255, .3); }
+  .badge.ui-mock { color: var(--mock); background: rgba(160, 110, 250, .13); border-color: rgba(180, 140, 255, .3); }
+  .badge.broken { color: var(--broken); background: rgba(230, 80, 80, .13); border-color: rgba(255, 120, 120, .3); }
+  .badge.unknown, .badge.legacy { color: var(--muted); background: rgba(120, 140, 170, .12); border-color: var(--line); }
+  .title { margin: 0; font-size: 14px; line-height: 1.35; word-break: break-word; }
+  .path { margin: 0; color: var(--dim); font: 10px/1.5 ui-monospace, monospace;
+    word-break: break-all; }
+  .card-foot { margin-top: auto; display: flex; justify-content: space-between; gap: 8px;
+    color: var(--dim); font: 10px/1.4 ui-monospace, monospace; }
+  .card-foot .open { color: var(--accent); }
+  #empty { display: none; text-align: center; color: var(--muted); padding: 48px 12px;
+    border: 1px dashed var(--line); border-radius: 12px; }
+  #empty.show { display: block; }
+  @media (max-width: 620px) {
+    .top { align-items: start; }
+    h1 { font-size: 19px; }
+    .stat { padding: 6px 9px; }
+    #grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>BoxEngine <span>Demo Gallery</span></h1>
+        <p class="sub">目录与真实性徽章来自 <code>demo-manifest.json</code>；没有测试证据的能力不会标成 Real。</p>
+      </div>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="controls">
+      <div class="search"><input id="search" type="search" placeholder="搜索名称或路径（按 / 聚焦）" autocomplete="off" /></div>
+      <div class="chips" id="statusChips"></div>
+      <div class="chips" id="rendererChips"></div>
+      <select id="sort" title="排序">
+        <option value="status">真实性优先</option>
+        <option value="title">名称</option>
+        <option value="bytes">文件大小</option>
+      </select>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="meta">
+    <span id="count">loading…</span>
+    <span>真实性优先：Real → Partial → Canvas2D → UI Mock → Broken</span>
+  </div>
+  <div id="grid"></div>
+  <div id="empty">没有匹配的 demo。清空搜索或切换筛选。</div>
+</main>
+<script type="module">
+const STATUS_ORDER = ['real', 'partial', 'canvas2d', 'ui-mock', 'broken', 'legacy'];
+const STATUS_LABEL = {
+  real: 'Real', partial: 'Partial', canvas2d: 'Canvas2D',
+  'ui-mock': 'UI Mock', broken: 'Broken', legacy: 'Legacy',
+};
+const RENDERER_LABEL = {
+  'wasm-webgl2': 'Rust → WebGL2',
+  'wasm-webgpu': 'Rust → WebGPU',
+  'three-compat-wasm': 'three.js 兼容 → WASM',
+  'php-generated-wasm': 'PHP → WASM',
+  'ts-bundle': 'TS bundle',
+  'legacy-ts-bundle': '历史 TS 兼容层',
+  'unbundled-ts': 'TS 源码',
+  'inline-canvas2d': '内联 Canvas2D',
+  canvas2d: 'Canvas2D',
+  unknown: '未分类',
+};
+const STATUS_RANK = Object.fromEntries(STATUS_ORDER.map((status, index) => [status, index]));
+
+const statsEl = document.getElementById('stats');
+const statusChips = document.getElementById('statusChips');
+const rendererChips = document.getElementById('rendererChips');
+const searchEl = document.getElementById('search');
+const sortEl = document.getElementById('sort');
+const grid = document.getElementById('grid');
+const countEl = document.getElementById('count');
+const emptyEl = document.getElementById('empty');
+
+const state = { status: 'all', renderer: 'all', query: '', sort: 'status' };
+let manifest = null;
+let entries = [];
+let visible = [];
+
+function titleOf(entry) {
+  const parts = entry.path.split('/');
+  let name = parts.pop().replace(/\.html?$/i, '');
+  if (name === 'index' && parts.length) name = parts.pop();
+  return name.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function statusOf(entry) {
+  return entry.status === 'ui-mock' ? 'ui-mock' : entry.status;
+}
+
+function renderStats() {
+  const t = manifest.totals;
+  const cards = [
+    ['页面', t.pages],
+    ['Demo', t.demos],
+    ['Real', t.real],
+    ['Partial', t.partial],
+    ['Canvas2D', t.canvas2d],
+    ['UI Mock', t.uiMock],
+    ['Broken', t.broken],
+  ];
+  statsEl.replaceChildren();
+  for (const [label, value] of cards) {
+    const div = document.createElement('div');
+    div.className = 'stat';
+    const b = document.createElement('b');
+    b.textContent = String(value);
+    div.append(b, document.createTextNode(label));
+    statsEl.append(div);
+  }
+}
+
+function chip(label, value, count, group, active) {
+  const button = document.createElement('button');
+  button.className = `chip${active ? ' active' : ''}`;
+  button.type = 'button';
+  button.dataset.value = value;
+  button.textContent = label;
+  if (count !== null) {
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = count;
+    button.append(n);
+  }
+  button.addEventListener('click', () => {
+    state[group] = value;
+    syncUrl();
+    render();
+  });
+  return button;
+}
+
+function renderChips() {
+  statusChips.replaceChildren();
+  statusChips.append(chip('全部', 'all', entries.length, 'status', state.status === 'all'));
+  for (const status of STATUS_ORDER) {
+    const count = entries.filter((entry) => statusOf(entry) === status).length;
+    if (!count) continue;
+    statusChips.append(chip(STATUS_LABEL[status] || status, status, count, 'status', state.status === status));
+  }
+
+  rendererChips.replaceChildren();
+  const renderers = [...new Set(entries.map((entry) => entry.renderer))].sort();
+  rendererChips.append(chip('全部渲染器', 'all', null, 'renderer', state.renderer === 'all'));
+  for (const renderer of renderers) {
+    const count = entries.filter((entry) => entry.renderer === renderer).length;
+    rendererChips.append(
+      chip(RENDERER_LABEL[renderer] || renderer, renderer, count, 'renderer', state.renderer === renderer),
+    );
+  }
+}
+
+function filtered() {
+  const query = state.query.trim().toLowerCase();
+  const out = entries.filter((entry) => {
+    if (state.status !== 'all' && statusOf(entry) !== state.status) return false;
+    if (state.renderer !== 'all' && entry.renderer !== state.renderer) return false;
+    if (query) {
+      const haystack = `${entry.path} ${titleOf(entry)} ${entry.renderer} ${statusOf(entry)}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  });
+  if (state.sort === 'title') {
+    out.sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+  } else if (state.sort === 'bytes') {
+    out.sort((a, b) => (b.bytes || 0) - (a.bytes || 0));
+  } else {
+    out.sort((a, b) =>
+      (STATUS_RANK[statusOf(a)] ?? 99) - (STATUS_RANK[statusOf(b)] ?? 99) ||
+      a.path.localeCompare(b.path),
+    );
+  }
+  return out;
+}
+
+function cardFor(entry) {
+  const status = statusOf(entry);
+  const link = document.createElement('a');
+  link.className = 'card';
+  link.href = `/${entry.path}`;
+  link.dataset.path = entry.path;
+  link.dataset.status = status;
+  link.dataset.renderer = entry.renderer;
+
+  const top = document.createElement('div');
+  top.className = 'card-top';
+  const badge = document.createElement('span');
+  badge.className = `badge ${status}`;
+  badge.textContent = STATUS_LABEL[status] || status;
+  const kind = document.createElement('span');
+  kind.className = 'badge unknown';
+  kind.textContent = entry.kind === 'aux' ? 'AUX' : 'DEMO';
+  top.append(badge, kind);
+
+  const title = document.createElement('h2');
+  title.className = 'title';
+  title.textContent = titleOf(entry);
+
+  const path = document.createElement('p');
+  path.className = 'path';
+  path.textContent = entry.path;
+
+  const foot = document.createElement('div');
+  foot.className = 'card-foot';
+  const renderer = document.createElement('span');
+  renderer.textContent = RENDERER_LABEL[entry.renderer] || entry.renderer;
+  const open = document.createElement('span');
+  open.className = 'open';
+  open.textContent = '打开 →';
+  foot.append(renderer, open);
+
+  link.append(top, title, path, foot);
+  return link;
+}
+
+function render() {
+  visible = filtered();
+  grid.replaceChildren();
+  const fragment = document.createDocumentFragment();
+  for (const entry of visible) fragment.append(cardFor(entry));
+  grid.append(fragment);
+  emptyEl.classList.toggle('show', visible.length === 0);
+  countEl.textContent = `显示 ${visible.length} / ${entries.length} 页面（${entries.filter((e) => e.kind === 'demo').length} demo）`;
+}
+
+function syncUrl() {
+  const params = new URLSearchParams();
+  if (state.status !== 'all') params.set('status', state.status);
+  if (state.renderer !== 'all') params.set('renderer', state.renderer);
+  if (state.query) params.set('q', state.query);
+  if (state.sort !== 'status') params.set('sort', state.sort);
+  const query = params.toString();
+  history.replaceState(null, '', query ? `?${query}` : location.pathname);
+}
+
+function readUrl() {
+  const params = new URLSearchParams(location.search);
+  state.status = params.get('status') || 'all';
+  state.renderer = params.get('renderer') || 'all';
+  state.query = params.get('q') || '';
+  state.sort = params.get('sort') || 'status';
+  searchEl.value = state.query;
+  sortEl.value = state.sort;
+}
+
+searchEl.addEventListener('input', () => {
+  state.query = searchEl.value;
+  syncUrl();
+  render();
+});
+sortEl.addEventListener('change', () => {
+  state.sort = sortEl.value;
+  syncUrl();
+  render();
+});
+window.addEventListener('keydown', (event) => {
+  if (event.key === '/' && document.activeElement !== searchEl) {
+    event.preventDefault();
+    searchEl.focus();
+  } else if (event.key === 'Escape' && document.activeElement === searchEl) {
+    searchEl.value = '';
+    state.query = '';
+    searchEl.blur();
+    syncUrl();
+    render();
+  }
+});
+
+const response = await fetch('demo-manifest.json', { cache: 'no-store' });
+if (!response.ok) throw new Error(`demo-manifest.json: HTTP ${response.status}`);
+manifest = await response.json();
+entries = manifest.pages.map((entry) => ({ ...entry, title: titleOf(entry), status: statusOf(entry) }));
+
+readUrl();
+renderStats();
+renderChips();
+render();
+
+window.__gallery = {
+  manifest,
+  entries,
+  get visible() {
+    return visible;
+  },
+  setStatus(status) {
+    state.status = status;
+    syncUrl();
+    render();
+    return visible.length;
+  },
+  setRenderer(renderer) {
+    state.renderer = renderer;
+    syncUrl();
+    render();
+    return visible.length;
+  },
+  setQuery(query) {
+    state.query = query;
+    searchEl.value = query;
+    syncUrl();
+    render();
+    return visible.length;
+  },
+  setSort(sort) {
+    state.sort = sort;
+    sortEl.value = sort;
+    syncUrl();
+    render();
+    return visible.length;
+  },
+  report() {
+    return {
+      pages: entries.length,
+      visible: visible.length,
+      status: state.status,
+      renderer: state.renderer,
+      query: state.query,
+      sort: state.sort,
+      totals: manifest.totals,
+    };
+  },
+};
+</script>
+</body>
+</html>

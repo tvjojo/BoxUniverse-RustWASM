@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse WebGL2 渲染示例</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            color: #fff;
+            overflow: hidden;
+        }
+
+        #container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #canvas3d {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #000;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            min-width: 250px;
+        }
+
+        #ui h2 {
+            margin-bottom: 15px;
+            color: #00d4ff;
+            font-size: 18px;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        .control-group input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+        }
+
+        .control-group button {
+            padding: 8px 15px;
+            margin: 5px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-danger {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+
+        #stats {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            font-family: monospace;
+            font-size: 14px;
+        }
+
+        #stats div {
+            margin: 5px 0;
+        }
+
+        .stat-value {
+            color: #00d4ff;
+            font-weight: bold;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 25px;
+            border-radius: 10px;
+            text-align: center;
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        #instructions strong {
+            color: #00d4ff;
+        }
+
+        .color-picker {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .color-picker input[type="color"] {
+            width: 40px;
+            height: 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <canvas id="canvas3d"></canvas>
+        
+        <div id="ui">
+            <h2>BoxUniverse WebGL2 控制面板</h2>
+            
+            <div class="control-group">
+                <label>渲染模式</label>
+                <button class="btn-primary" onclick="setRenderMode('basic')">基础材质</button>
+                <button class="btn-primary" onclick="setRenderMode('phong')">Phong光照</button>
+            </div>
+            
+            <div class="control-group">
+                <label>物体颜色</label>
+                <div class="color-picker">
+                    <input type="color" id="objColor" value="#ff6b6b" onchange="setObjectColor(this.value)">
+                    <input type="color" id="lightColor" value="#ffffff" onchange="setLightColor(this.value)">
+                    <input type="color" id="bgColor" value="#1a1a2e" onchange="setBackgroundColor(this.value)">
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <label>光照强度: <span id="intensityValue">1.0</span></label>
+                <input type="range" id="intensity" min="0" max="2" step="0.1" value="1" oninput="setLightIntensity(this.value)">
+            </div>
+            
+            <div class="control-group">
+                <label>旋转速度: <span id="rotateSpeedValue">1.0</span></label>
+                <input type="range" id="rotateSpeed" min="0" max="5" step="0.1" value="1" oninput="setRotateSpeed(this.value)">
+            </div>
+            
+            <div class="control-group">
+                <label>物体数量: <span id="objectCountValue">5</span></label>
+                <input type="range" id="objectCount" min="1" max="20" step="1" value="5" oninput="setObjectCount(this.value)">
+            </div>
+            
+            <div class="control-group">
+                <button class="btn-secondary" onclick="addRandomObject()">添加物体</button>
+                <button class="btn-danger" onclick="clearScene()">清空场景</button>
+            </div>
+        </div>
+        
+        <div id="stats">
+            <div>渲染后端: <span id="backend" class="stat-value">WebGL2</span></div>
+            <div>帧率: <span id="fps" class="stat-value">0</span> FPS</div>
+            <div>物体数量: <span id="objectNum" class="stat-value">0</span></div>
+            <div>三角形: <span id="triangles" class="stat-value">0</span></div>
+            <div>着色器: <span id="shaderInfo" class="stat-value">Basic</span></div>
+        </div>
+        
+        <div id="instructions">
+            <strong>操作说明:</strong> 
+            左键拖动旋转 | 右键拖动平移 | 滚轮缩放 | 
+            按 <strong>WASD</strong> 移动 | 按 <strong>空格</strong> 上升 | 按 <strong>Shift</strong> 下降
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-bundle.js"></script>
+    <script>
+        // Global variables
+        let engine, scene, camera, controls;
+        let rotateSpeed = 1;
+        let renderMode = 'basic';
+        let currentObjects = [];
+        
+        // Initialize engine
+        async function init() {
+            try {
+                // Create engine
+                engine = new BoxEngine.BoxEngine('canvas3d', {
+                    antialias: true,
+                    alpha: false
+                });
+                
+                await engine.initialize();
+                
+                // Create scene
+                scene = engine.createScene();
+                
+                // Create camera
+                camera = scene.createCamera();
+                camera.setPosition(5, 3, 5);
+                camera.lookAt(0, 0, 0);
+                
+                // Create input manager
+                const canvas = document.getElementById('canvas3d');
+                const input = new BoxEngine.InputManager(canvas);
+                
+                // Create orbit controls
+                controls = new BoxEngine.OrbitControls(camera, input);
+                controls.setDistance(8);
+                
+                // Create lights
+                const directionalLight = scene.createLight('mainLight', 'directional');
+                directionalLight.setDirection(-1, -1, -1);
+                directionalLight.setColor(new BoxEngine.Color(1, 1, 1));
+                directionalLight.setIntensity(1);
+                
+                const pointLight = scene.createLight('pointLight', 'point');
+                pointLight.setPosition(3, 2, 3);
+                pointLight.setColor(new BoxEngine.Color(1, 0.8, 0.6));
+                pointLight.setIntensity(0.5);
+                
+                // Create initial objects
+                createInitialObjects();
+                
+                // Start render loop
+                engine.startRenderLoop((time) => {
+                    update(time);
+                });
+                
+                // Update stats
+                updateStats();
+                
+                console.log('BoxEngine WebGL2 initialized successfully');
+                
+            } catch (error) {
+                console.error('Failed to initialize BoxEngine:', error);
+                alert('初始化失败: ' + error.message);
+            }
+        }
+        
+        // Create initial objects
+        function createInitialObjects() {
+            // Create ground plane
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(10, 0.1, 10);
+            
+            const groundMaterial = new BoxEngine.Material('groundMaterial');
+            groundMaterial.setColor(new BoxEngine.Color(0.3, 0.3, 0.4));
+            currentObjects.push({ mesh: ground, material: groundMaterial });
+            
+            // Create some test objects
+            for (let i = 0; i < 5; i++) {
+                addObject(i * 2 - 4, 0, 0);
+            }
+        }
+        
+        // Add object at position
+        function addObject(x, y, z) {
+            const index = currentObjects.length;
+            const type = index % 4;
+            
+            let mesh;
+            switch (type) {
+                case 0:
+                    mesh = scene.createMesh(`cube${index}`);
+                    break;
+                case 1:
+                    mesh = scene.createMesh(`sphere${index}`);
+                    break;
+                case 2:
+                    mesh = scene.createMesh(`cylinder${index}`);
+                    break;
+                case 3:
+                    mesh = scene.createMesh(`cone${index}`);
+                    break;
+            }
+            
+            mesh.setPosition(x, y, z);
+            
+            // Random color
+            const material = new BoxEngine.Material(`material${index}`);
+            material.setColor(new BoxEngine.Color(
+                Math.random() * 0.8 + 0.2,
+                Math.random() * 0.8 + 0.2,
+                Math.random() * 0.8 + 0.2
+            ));
+            
+            currentObjects.push({ mesh, material });
+            
+            return mesh;
+        }
+        
+        // Add random object
+        function addRandomObject() {
+            const x = (Math.random() - 0.5) * 6;
+            const z = (Math.random() - 0.5) * 6;
+            addObject(x, 0, z);
+            updateStats();
+        }
+        
+        // Clear scene
+        function clearScene() {
+            for (const obj of currentObjects) {
+                scene.removeMesh(obj.mesh.getName());
+            }
+            currentObjects = [];
+            
+            // Recreate ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(10, 0.1, 10);
+            
+            const groundMaterial = new BoxEngine.Material('groundMaterial');
+            groundMaterial.setColor(new BoxEngine.Color(0.3, 0.3, 0.4));
+            currentObjects.push({ mesh: ground, material: groundMaterial });
+            
+            updateStats();
+        }
+        
+        // Update function
+        function update(time) {
+            // Rotate objects
+            const rotationSpeed = rotateSpeed * 0.02;
+            
+            for (let i = 0; i < currentObjects.length; i++) {
+                const obj = currentObjects[i];
+                if (obj.mesh.getName() !== 'ground') {
+                    obj.mesh.setRotation(
+                        obj.mesh.getRotation().x + rotationSpeed,
+                        obj.mesh.getRotation().y + rotationSpeed * 0.5,
+                        obj.mesh.getRotation().z
+                    );
+                }
+            }
+            
+            // Update controls
+            controls.update();
+            
+            // Update FPS
+            updateFPS();
+        }
+        
+        // Update FPS display
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let fps = 0;
+        
+        function updateFPS() {
+            frameCount++;
+            const currentTime = performance.now();
+            
+            if (currentTime - lastTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastTime = currentTime;
+                document.getElementById('fps').textContent = fps;
+            }
+        }
+        
+        // Update stats
+        function updateStats() {
+            document.getElementById('objectNum').textContent = currentObjects.length;
+            document.getElementById('triangles').textContent = currentObjects.length * 12;
+            document.getElementById('backend').textContent = engine.isUsingWebGL() ? 'WebGL2' : 'Canvas 2D';
+            document.getElementById('shaderInfo').textContent = renderMode === 'basic' ? 'Basic' : 'Phong';
+        }
+        
+        // Control functions
+        function setRenderMode(mode) {
+            renderMode = mode;
+            updateStats();
+            console.log('Render mode set to:', mode);
+        }
+        
+        function setObjectColor(hexColor) {
+            const color = hexToRgb(hexColor);
+            for (const obj of currentObjects) {
+                if (obj.mesh.getName() !== 'ground') {
+                    obj.material.setColor(new BoxEngine.Color(
+                        color.r / 255,
+                        color.g / 255,
+                        color.b / 255
+                    ));
+                }
+            }
+        }
+        
+        function setLightColor(hexColor) {
+            const color = hexToRgb(hexColor);
+            const light = scene.getLight('mainLight');
+            if (light) {
+                light.setColor(new BoxEngine.Color(
+                    color.r / 255,
+                    color.g / 255,
+                    color.b / 255
+                ));
+            }
+        }
+        
+        function setBackgroundColor(hexColor) {
+            const color = hexToRgb(hexColor);
+            document.getElementById('canvas3d').style.backgroundColor = hexColor;
+        }
+        
+        function setLightIntensity(value) {
+            document.getElementById('intensityValue').textContent = value;
+            const light = scene.getLight('mainLight');
+            if (light) {
+                light.setIntensity(parseFloat(value));
+            }
+        }
+        
+        function setRotateSpeed(value) {
+            rotateSpeed = parseFloat(value);
+            document.getElementById('rotateSpeedValue').textContent = value;
+        }
+        
+        function setObjectCount(count) {
+            const targetCount = parseInt(count);
+            document.getElementById('objectCountValue').textContent = count;
+            
+            // Add or remove objects to match target count
+            while (currentObjects.length < targetCount) {
+                addRandomObject();
+            }
+        }
+        
+        // Helper function
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16),
+                g: parseInt(result[2], 16),
+                b: parseInt(result[3], 16)
+            } : null;
+        }
+        
+        // Initialize when page loads
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

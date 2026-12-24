@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P0 · Rust WebGL2 · Triangle</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('triangle');
+// Exposed for automated verification (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+// P4-7: deterministic single-frame render at a given timestamp (ms).
+window.__compareTriangle = {
+  renderAt(ms) {
+    engine.render(ms);
+    return true;
+  },
+};
+
+let frames = 0;
+let fps = 0;
+let last = performance.now();
+const fixed = new URLSearchParams(location.search).has('fixed');
+
+function drawHud() {
+  hud.textContent =
+    `demo       ${engine.demo()}\n` +
+    `renderer   ${engine.renderer_name()}\n` +
+    `draw       ${engine.last_draw_ms().toFixed(3)} ms\n` +
+    `fps        ${fps.toFixed(1)}\n` +
+    `path       Rust/WASM -> WebGL2 (no JS gl.*)`;
+}
+
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 500) {
+    fps = (frames * 1000) / (now - last);
+    frames = 0;
+    last = now;
+  }
+  drawHud();
+  requestAnimationFrame(frame);
+}
+if (fixed) {
+  engine.render(0);
+  drawHud();
+} else {
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

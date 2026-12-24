@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P5 · Rust WebGL2 · Inspector overlay</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 12px; align-items: center; padding: 9px 14px; border-radius: 10px;
+    background: rgba(8, 12, 22, .82); color: #cfe0ff; font: 13px/1.4 system-ui, sans-serif;
+    border: 1px solid rgba(120, 160, 230, .25); }
+  #bar kbd { padding: 1px 5px; border: 1px solid rgba(150,180,240,.4); border-radius: 4px;
+    font: 11px ui-monospace, monospace; color: #9fb4d8; }
+  #badge { position: fixed; right: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace;
+    pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="bar">
+  <span>Inspector</span>
+  <kbd>F2</kbd>
+  <span>显示 / 隐藏</span>
+  <span>·</span>
+  <span>右上角 × 关闭</span>
+</div>
+<div id="badge">Rust/WASM → WebGL2 · inspector</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+import { Inspector } from '../../js/dist/inspector/index.js';
+
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(4.5, 3.0, 6.5, 0, 0.8, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.018, 0.024, 0.038, 1);
+engine.set_ambient_color(0.2, 0.23, 0.28);
+
+// A small scene with opaque, transparent and instanced content so the
+// inspector has meaningful draw/state/memory numbers.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.02, 0);
+engine.set_scale('ground', 16, 1, 16);
+engine.set_color('ground', 0.36, 0.4, 0.46, 1);
+engine.set_material('ground', 'standard');
+engine.set_material_roughness('ground', 0.9);
+
+const cubes = [
+  { name: 'cube-a', x: -1.5, color: [0.95, 0.35, 0.28, 1], y: 0.65 },
+  { name: 'cube-b', x: 0.0, color: [0.35, 0.82, 0.55, 1], y: 0.9 },
+  { name: 'cube-c', x: 1.5, color: [0.4, 0.62, 0.98, 1], y: 0.55 },
+];
+for (const cube of cubes) {
+  engine.create_mesh(cube.name, 'box');
+  engine.set_position(cube.name, cube.x, cube.y, 0.15);
+  engine.set_scale(cube.name, 0.9, cube.y * 2, 0.9);
+  engine.set_color(cube.name, ...cube.color);
+  engine.set_material(cube.name, 'standard');
+  engine.set_material_roughness(cube.name, 0.35);
+  engine.set_material_metallic(cube.name, 0.15);
+}
+
+engine.create_mesh('glass', 'sphere');
+engine.set_position('glass', 0.0, 1.35, 1.15);
+engine.set_scale('glass', 1.15, 1.15, 1.15);
+engine.set_color('glass', 0.55, 0.82, 1.0, 0.4);
+engine.set_material('glass', 'standard');
+engine.set_material_roughness('glass', 0.15);
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.75, 0.55, 0);
+engine.set_color('sun', 1.0, 0.95, 0.86, 1);
+engine.set_light_intensity('sun', 1.6);
+
+engine.create_light('fill', 'hemisphere');
+engine.set_color('fill', 0.3, 0.36, 0.5, 1);
+engine.set_light_ground('fill', 0.12, 0.11, 0.1);
+engine.set_light_intensity('fill', 0.45);
+
+engine.set_shadows_enabled(true);
+engine.set_shadow_cascades(2);
+engine.set_shadow_distance(40);
+
+// 4×4 GPU instances behind the cubes: one draw call, visible in the stats.
+const COUNT = 16;
+const group = engine.create_instanced('pebbles', 'sphere', COUNT);
+const matrices = new Float32Array(COUNT * 16);
+for (let i = 0; i < COUNT; i += 1) {
+  const x = (i % 4) * 0.55 - 0.82;
+  const z = -1.4 - Math.floor(i / 4) * 0.55;
+  const s = 0.16 + (i % 3) * 0.04;
+  const o = i * 16;
+  matrices[o] = s;
+  matrices[o + 5] = s;
+  matrices[o + 10] = s;
+  matrices[o + 12] = x;
+  matrices[o + 13] = s * 0.5;
+  matrices[o + 14] = z;
+  matrices[o + 15] = 1;
+}
+if (group !== 0) engine.set_instance_matrices('pebbles', matrices);
+
+const inspector = new Inspector(engine, {
+  title: 'BoxEngine · inspector',
+  intervalMs: 150,
+}).mount();
+
+function frame(now) {
+  engine.render(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Debug/verification surface (js/e2e/inspector.spec.ts).
+window.__boxengine = engine;
+window.__inspector = {
+  engine,
+  inspector,
+  report() {
+    return inspector.snapshot();
+  },
+  text() {
+    return inspector.element?.textContent ?? '';
+  },
+  visible() {
+    return inspector.isVisible;
+  },
+  setVisible(value) {
+    inspector.setVisible(Boolean(value));
+    return inspector.isVisible;
+  },
+  dispose() {
+    inspector.dispose();
+  },
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 程序化城市生成</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff9800;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff9800; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ff9800; float: right; }
+        .city-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,152,0,0.2);
+            border: 1px solid #ff9800;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .city-btn:hover { background: rgba(255,152,0,0.4); }
+        .city-btn.active { background: rgba(255,152,0,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #ff9800; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🏙️ 程序化城市生成</div>
+            
+            <div id="controls">
+                <h3>🎛️ 城市参数</h3>
+                <div class="control-group">
+                    <label>城市规模 <span class="value" id="sizeVal">中等</span></label>
+                    <input type="range" min="1" max="5" step="1" value="3" id="sizeSlider">
+                </div>
+                <div class="control-group">
+                    <label>建筑密度 <span class="value" id="densityVal">0.5</span></label>
+                    <input type="range" min="0.1" max="1" step="0.1" value="0.5" id="densitySlider">
+                </div>
+                <div class="control-group">
+                    <label>平均高度 <span class="value" id="heightVal">10</span></label>
+                    <input type="range" min="2" max="30" step="1" value="10" id="heightSlider">
+                </div>
+                <div class="control-group">
+                    <label>街道宽度 <span class="value" id="streetVal">1.0</span></label>
+                    <input type="range" min="0.5" max="2" step="0.1" value="1" id="streetSlider">
+                </div>
+                <button class="city-btn" onclick="generateCity()">生成城市</button>
+                <button class="city-btn" onclick="randomSeed()">随机种子</button>
+                <button class="city-btn" onclick="addParks()">添加公园</button>
+                <button class="city-btn" onclick="addLandmarks()">添加地标</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#ff9800; margin-bottom:8px;">📊 城市统计</h3>
+                <div class="stat-row"><span class="stat-label">建筑数: </span><span class="stat-value" id="buildingCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">道路数: </span><span class="stat-value" id="roadCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">公园数: </span><span class="stat-value" id="parkCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">地标数: </span><span class="stat-value" id="landmarkCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">生成时间: </span><span class="stat-value" id="genTime">0 ms</span></div>
+            </div>
+            
+            <div id="info">程序化生成城市布局 | 调节参数生成不同风格</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let cityObjects = [];
+        let citySize = 3;
+        let buildingDensity = 0.5;
+        let averageHeight = 10;
+        let streetWidth = 1.0;
+        let seed = 12345;
+        let buildingCount = 0;
+        let roadCount = 0;
+        let parkCount = 0;
+        let landmarkCount = 0;
+
+        const SIZE_NAMES = ['', '小镇', '小城', '中等', '大城市', '大都市'];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 30, 40);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -1, -0.5);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.35, 0.4));
+            ambient.setIntensity(0.4);
+
+            // Generate initial city
+            generateCity();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0001;
+                cam.setPosition(Math.sin(time) * 40, 30, Math.cos(time) * 40);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function generateCity() {
+            const startTime = performance.now();
+            
+            // Clear existing
+            cityObjects.forEach(obj => obj.setScale(0, 0, 0));
+            cityObjects = [];
+
+            const gridSize = citySize * 20;
+            const cellSize = 2;
+            const gridCells = Math.floor(gridSize / cellSize);
+
+            // Generate ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(gridSize, 0.2, gridSize);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.32, 0.35));
+            ground.setMaterial(groundMat);
+            cityObjects.push(ground);
+
+            // Generate roads
+            for (let i = 0; i <= gridCells; i++) {
+                const pos = (i - gridCells / 2) * cellSize;
+                
+                // Horizontal road
+                const roadH = scene.createMesh('roadH_' + i);
+                roadH.setPosition(0, 0.01, pos);
+                roadH.setScale(gridSize, 0.02, streetWidth * cellSize * 0.3);
+                const roadMatH = new BoxEngine.Material('roadMatH_' + i);
+                roadMatH.setColor(new BoxEngine.Color(0.25, 0.25, 0.28));
+                roadH.setMaterial(roadMatH);
+                cityObjects.push(roadH);
+                roadCount++;
+
+                // Vertical road
+                const roadV = scene.createMesh('roadV_' + i);
+                roadV.setPosition(pos, 0.01, 0);
+                roadV.setScale(streetWidth * cellSize * 0.3, 0.02, gridSize);
+                const roadMatV = new BoxEngine.Material('roadMatV_' + i);
+                roadMatV.setColor(new BoxEngine.Color(0.25, 0.25, 0.28));
+                roadV.setMaterial(roadMatV);
+                cityObjects.push(roadV);
+                roadCount++;
+            }
+
+            // Generate buildings
+            for (let x = 0; x < gridCells; x++) {
+                for (let z = 0; z < gridCells; z++) {
+                    if (Math.random() > buildingDensity) continue;
+
+                    const bx = (x - gridCells / 2 + 0.5) * cellSize;
+                    const bz = (z - gridCells / 2 + 0.5) * cellSize;
+
+                    // Random building height based on distance from center
+                    const distFromCenter = Math.sqrt(bx * bx + bz * bz);
+                    const heightFactor = Math.max(0.3, 1 - distFromCenter / (gridSize / 2));
+                    const height = (2 + Math.random() * averageHeight * heightFactor);
+                    const width = cellSize * 0.6 + Math.random() * cellSize * 0.3;
+
+                    const building = scene.createMesh('building_' + buildingCount);
+                    building.setPosition(bx, height / 2, bz);
+                    building.setScale(width, height, width);
+
+                    const buildingMat = new BoxEngine.Material('buildingMat_' + buildingCount);
+                    const shade = 0.4 + Math.random() * 0.3;
+                    const tint = Math.random() * 0.1;
+                    buildingMat.setColor(new BoxEngine.Color(shade, shade - tint, shade - tint * 2));
+                    building.setMaterial(buildingMat);
+                    cityObjects.push(building);
+                    buildingCount++;
+                }
+            }
+
+            genTime = performance.now() - startTime;
+            updateStats();
+        }
+
+        function randomSeed() {
+            seed = Math.floor(Math.random() * 100000);
+            generateCity();
+        }
+
+        function addParks() {
+            for (let i = 0; i < 5; i++) {
+                const x = (Math.random() - 0.5) * 30;
+                const z = (Math.random() - 0.5) * 30;
+
+                const park = scene.createMesh('park_' + parkCount);
+                park.setPosition(x, 0.05, z);
+                park.setScale(3, 0.1, 3);
+                const parkMat = new BoxEngine.Material('parkMat_' + parkCount);
+                parkMat.setColor(new BoxEngine.Color(0.2, 0.5, 0.2));
+                park.setMaterial(parkMat);
+                cityObjects.push(park);
+
+                // Tree
+                const tree = scene.createMesh('parkTree_' + parkCount);
+                tree.setPosition(x, 1, z);
+                tree.setScale(1, 2, 1);
+                const treeMat = new BoxEngine.Material('parkTreeMat_' + parkCount);
+                treeMat.setColor(new BoxEngine.Color(0.15, 0.4, 0.1));
+                tree.setMaterial(treeMat);
+                cityObjects.push(tree);
+
+                parkCount++;
+            }
+            updateStats();
+        }
+
+        function addLandmarks() {
+            const landmarkPositions = [
+                [0, 0], [10, 10], [-10, 10], [10, -10], [-10, -10]
+            ];
+
+            landmarkPositions.forEach((pos, i) => {
+                const landmark = scene.createMesh('landmark_' + landmarkCount);
+                landmark.setPosition(pos[0], averageHeight * 1.5, pos[1]);
+                landmark.setScale(3, averageHeight * 3, 3);
+                const landmarkMat = new BoxEngine.Material('landmarkMat_' + landmarkCount);
+                landmarkMat.setColor(new BoxEngine.Color(0.8, 0.6, 0.2));
+                landmark.setMaterial(landmarkMat);
+                cityObjects.push(landmark);
+                landmarkCount++;
+            });
+            updateStats();
+        }
+
+        function updateStats() {
+            document.getElementById('buildingCount').textContent = buildingCount;
+            document.getElementById('roadCount').textContent = roadCount;
+            document.getElementById('parkCount').textContent = parkCount;
+            document.getElementById('landmarkCount').textContent = landmarkCount;
+            document.getElementById('genTime').textContent = (genTime || 0).toFixed(0) + ' ms';
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('sizeSlider').addEventListener('input', (e) => {
+                citySize = parseInt(e.target.value);
+                document.getElementById('sizeVal').textContent = SIZE_NAMES[citySize];
+            });
+
+            document.getElementById('densitySlider').addEventListener('input', (e) => {
+                buildingDensity = parseFloat(e.target.value);
+                document.getElementById('densityVal').textContent = buildingDensity.toFixed(1);
+            });
+
+            document.getElementById('heightSlider').addEventListener('input', (e) => {
+                averageHeight = parseInt(e.target.value);
+                document.getElementById('heightVal').textContent = averageHeight;
+            });
+
+            document.getElementById('streetSlider').addEventListener('input', (e) => {
+                streetWidth = parseFloat(e.target.value);
+                document.getElementById('streetVal').textContent = streetWidth.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+# Build outputs
+/pkg/
+/js/pkg/
+/webgpu-pkg/
+/gameplay-pkg/
+/js/gameplay-pkg/
+/js/dist/
+/dist-demos/
+/dist-docs/
+/target/
+node_modules/
+
+# Test output
+/test-results/
+/playwright-report/
+/js/test-results/
+/js/playwright-report/
+/.pw-results-*/
+/coverage/
+*.lcov
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+
+# Cache
+.cache/
+*.cache

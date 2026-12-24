@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="truth-banner" content="real">
+    <title>BoxEngine · Rust 与 TS 路径 PBR / 阴影对比</title>
+    <link rel="icon" href="data:," />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0b0d14; color: #e6e8ee; font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; display: flex; flex-direction: column; }
+        header { padding: 14px 20px; border-bottom: 1px solid rgba(255,255,255,.08); background: #12151f; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+        h1 { font-size: 17px; color: #62b6ff; }
+        header p { font-size: 12px; color: #9aa3b4; margin-top: 4px; }
+        .badge { font: 11px/1.4 ui-monospace, monospace; color: #8ef0c0; border: 1px solid rgba(142,240,192,.35); background: rgba(142,240,192,.08); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+        #controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 20px; background: #151925; border-bottom: 1px solid rgba(255,255,255,.08); }
+        button { padding: 7px 12px; background: rgba(98,182,255,0.14); color: #8ccaff; border: 1px solid rgba(98,182,255,.35); border-radius: 6px; cursor: pointer; font-size: 12px; }
+        button.active { background: rgba(98,182,255,0.32); color: #fff; }
+        button.primary { background: rgba(142,240,192,.14); color: #8ef0c0; border-color: rgba(142,240,192,.4); }
+        .slider { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #c3cbd8; }
+        .slider input { width: 110px; }
+        .slider span { font: 12px ui-monospace, monospace; color: #a9d8ff; min-width: 34px; }
+        #status { margin-left: auto; font: 12px ui-monospace, monospace; color: #8fa0b8; }
+        #panes { display: flex; height: 480px; flex: none; }
+        .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100%; }
+        .pane + .pane { border-left: 1px solid rgba(255,255,255,.12); }
+        .pane-bar { padding: 8px 14px; background: #0f121b; border-bottom: 1px solid rgba(255,255,255,.08); display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; flex: none; }
+        .pane-bar strong { font-size: 13px; }
+        .pane-bar .rust { color: #8ef0c0; }
+        .pane-bar .ts { color: #a9d8ff; }
+        .pane-bar small { color: #8fa0b8; }
+        iframe { width: 100%; height: 100%; flex: none; border: 0; background: #0b0d14; display: block; }
+        #metrics { padding: 12px 20px 18px; background: #12151f; border-top: 1px solid rgba(255,255,255,.08); }
+        h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #7f8aa0; margin-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; font: 12px/1.6 ui-monospace, monospace; }
+        th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid rgba(255,255,255,.06); }
+        th { color: #8fa0b8; font-weight: 600; }
+        td.num { text-align: right; }
+        .delta-pos { color: #8ef0c0; }
+        .delta-neg { color: #ffab8a; }
+        #benchmark { margin-top: 12px; }
+        #note { font-size: 11px; color: #7f8aa0; margin-top: 8px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+<header>
+    <div>
+        <h1>PBR + 方向光阴影 · Rust 原生路径 vs 历史 TS 路径</h1>
+        <p>同一组几何、灯光与实时参数同步驱动两条 WebGL2 渲染路径；左右画面可直接目视对照，下方给出像素读回与管线指标。</p>
+    </div>
+    <span class="badge" id="badge">REAL · DUAL PATH</span>
+</header>
+
+<div id="controls">
+    <button id="togglePbr" class="active">PBR：开启</button>
+    <button id="toggleShadow" class="active">方向光阴影：开启</button>
+    <div class="slider">金属度 <input id="metallic" type="range" min="0" max="1" step="0.05" value="0.9"><span id="metallicVal">0.90</span></div>
+    <div class="slider">粗糙度 <input id="roughness" type="range" min="0.05" max="1" step="0.05" value="0.2"><span id="roughnessVal">0.20</span></div>
+    <button id="benchmarkBtn" class="primary">运行量化对比</button>
+    <span id="status">等待两条路径就绪…</span>
+</div>
+
+<div id="panes">
+    <div class="pane">
+        <div class="pane-bar"><strong class="rust">Rust / WASM 原生路径</strong><small>pkg/boxengine_wasm.js · GGX + IBL + 4 级 CSM + ACES</small></div>
+        <iframe id="rustFrame" src="../rust/pbr-shadows.html?embed=1" title="Rust WebGL2 PBR/阴影"></iframe>
+    </div>
+    <div class="pane">
+        <div class="pane-bar"><strong class="ts">历史 TS / WebGL2 路径</strong><small>js/dist/boxengine-browser.js · GGX + 1024² 方向光 PCF + ACES</small></div>
+        <iframe id="tsFrame" src="../wasm/pbr-shadows.html?embed=1" title="TS WebGL2 PBR/阴影"></iframe>
+    </div>
+</div>
+
+<div id="metrics">
+    <h2>实时像素与管线对比</h2>
+    <table>
+        <thead><tr><th>指标</th><th style="text-align:right">Rust 原生</th><th style="text-align:right">历史 TS</th></tr></thead>
+        <tbody id="liveTable"></tbody>
+    </table>
+    <div id="benchmark">
+        <h2>量化基准（同帧状态切换后的亮度差）</h2>
+        <table>
+            <thead><tr><th>状态</th><th style="text-align:right">Rust 亮度</th><th style="text-align:right">TS 亮度</th><th style="text-align:right">Rust 相对基线</th><th style="text-align:right">TS 相对基线</th></tr></thead>
+            <tbody id="benchTable"><tr><td colspan="5" style="color:#7f8aa0">点击「运行量化对比」生成</td></tr></tbody>
+        </table>
+    </div>
+    <div id="note">两者均为真实 WebGL2 渲染（非 Canvas2D 模拟），相机与 PBR/阴影/金属度/粗糙度参数同步；画面差异来自两侧图元基础尺寸、清屏色、光源布置，以及 Rust 路径的 4 级 CSM 与 IBL。Rust 路径为完整特性推荐入口。</div>
+</div>
+
+<script>
+(function () {
+    const state = { pbr: true, shadows: true, metallic: 0.9, roughness: 0.2 };
+    const rustFrame = document.getElementById('rustFrame');
+    const tsFrame = document.getElementById('tsFrame');
+    const togglePbr = document.getElementById('togglePbr');
+    const toggleShadow = document.getElementById('toggleShadow');
+    const metallicInput = document.getElementById('metallic');
+    const roughnessInput = document.getElementById('roughness');
+    const metallicVal = document.getElementById('metallicVal');
+    const roughnessVal = document.getElementById('roughnessVal');
+    const statusEl = document.getElementById('status');
+    const liveTable = document.getElementById('liveTable');
+    const benchTable = document.getElementById('benchTable');
+
+    function rustApi() {
+        const w = rustFrame.contentWindow;
+        return w && w.__pbrShadows && w.__boxengine ? { w, api: w.__pbrShadows, engine: w.__boxengine } : null;
+    }
+    function tsApi() {
+        const w = tsFrame.contentWindow;
+        return w && w.__pbrDemo && w.__pbrDemo.engine ? { w, api: w.__pbrDemo, engine: w.__pbrDemo.engine } : null;
+    }
+    function ready() { return Boolean(rustApi() && tsApi()); }
+
+    /** Draw one frame and read back its canvas pixels inside the same task. */
+    function sampleFrame(win, renderFn) {
+        renderFn();
+        const canvas = win.document.getElementById('canvas3d');
+        const gl = canvas.getContext('webgl2');
+        const w = gl.drawingBufferWidth;
+        const h = gl.drawingBufferHeight;
+        const buf = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        let sum = 0;
+        let dark = 0;
+        const colors = new Set();
+        for (let i = 0; i < buf.length; i += 4) {
+            const lum = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+            sum += lum;
+            if (lum < 60) dark += 1;
+            if (i % 16 === 0) colors.add((buf[i] << 16) | (buf[i + 1] << 8) | buf[i + 2]);
+        }
+        return { width: w, height: h, mean: +(sum / (w * h)).toFixed(3), colors: colors.size, dark };
+    }
+
+    function apply(next) {
+        Object.assign(state, next);
+        const r = rustApi();
+        const t = tsApi();
+        if (r) {
+            r.api.setPbr(state.pbr);
+            r.api.setShadows(state.shadows);
+            r.api.setHeroMaterial(state.metallic, state.roughness);
+        }
+        if (t) {
+            t.api.setPbr(state.pbr);
+            t.api.setShadows(state.shadows);
+            t.api.setHeroMaterial(state.metallic, state.roughness);
+        }
+        syncButtons();
+    }
+
+    function syncButtons() {
+        togglePbr.classList.toggle('active', state.pbr);
+        togglePbr.textContent = 'PBR：' + (state.pbr ? '开启' : '关闭');
+        toggleShadow.classList.toggle('active', state.shadows);
+        toggleShadow.textContent = '方向光阴影：' + (state.shadows ? '开启' : '关闭');
+        metallicVal.textContent = state.metallic.toFixed(2);
+        roughnessVal.textContent = state.roughness.toFixed(2);
+    }
+
+    function sampleBoth() {
+        const r = rustApi();
+        const t = tsApi();
+        if (!r || !t) return null;
+        return {
+            rust: sampleFrame(r.w, () => r.engine.render(r.w.performance.now())),
+            ts: sampleFrame(t.w, () => t.engine.render()),
+            rustStats: r.api.getStats(),
+            tsStats: t.api.getStats(),
+        };
+    }
+
+    function row(label, a, b) {
+        const tr = document.createElement('tr');
+        const cells = [label, a, b];
+        for (const c of cells) {
+            const td = document.createElement('td');
+            if (c !== label) td.className = 'num';
+            td.textContent = String(c);
+            tr.appendChild(td);
+        }
+        liveTable.appendChild(tr);
+    }
+
+    function refreshLive() {
+        const s = sampleBoth();
+        if (!s) {
+            statusEl.textContent = '等待两条路径就绪…';
+            return;
+        }
+        statusEl.textContent = '两条路径已同步 · ' + s.rust.width + '×' + s.rust.height + ' / ' + s.ts.width + '×' + s.ts.height;
+        liveTable.textContent = '';
+        row('renderer', s.rustStats.renderer, s.tsStats.renderer || 'TS WebGL2');
+        row('PBR / 阴影', (s.rustStats.pbr ? 'on' : 'off') + ' / ' + (s.rustStats.shadows ? 'on' : 'off'),
+            (state.pbr ? 'on' : 'off') + ' / ' + (s.tsStats.enabled ? 'on' : 'off'));
+        row('阴影贴图', s.rustStats.shadowCascades + ' 级 CSM', s.tsStats.size + '² PCF (' + s.tsStats.passes + ' pass)');
+        row('programs / draws', s.rustStats.programs + ' / ' + s.rustStats.draws,
+            (state.pbr ? 'PBR' : 'Phong') + ' / ' + s.tsStats.passes + ' pass');
+        row('亮度均值 (0-255)', s.rust.mean, s.ts.mean);
+        row('颜色数', s.rust.colors, s.ts.colors);
+        row('暗像素数 (<60)', s.rust.dark, s.ts.dark);
+    }
+
+    function fmtDelta(v) {
+        const s = (v > 0 ? '+' : '') + v.toFixed(3);
+        return '<span class="' + (v > 0 ? 'delta-pos' : 'delta-neg') + '">' + s + '</span>';
+    }
+
+    function runBenchmark() {
+        if (!ready()) return null;
+        const saved = { ...state };
+        const cases = [
+            { name: '基线（PBR + 阴影）', patch: { pbr: true, shadows: true, metallic: 0.9, roughness: 0.2 } },
+            { name: '关闭方向光阴影', patch: { shadows: false } },
+            { name: '关闭 PBR', patch: { shadows: true, pbr: false } },
+            { name: '哑光介电 (0, 1)', patch: { pbr: true, metallic: 0, roughness: 1 } },
+            { name: '光滑金属 (1, 0.05)', patch: { metallic: 1, roughness: 0.05 } },
+        ];
+        const results = [];
+        const cumulative = { ...saved };
+        for (const c of cases) {
+            Object.assign(cumulative, c.patch);
+            apply(cumulative);
+            const s = sampleBoth();
+            results.push({ name: c.name, rust: s.rust.mean, ts: s.ts.mean });
+        }
+        apply(saved);
+        refreshLive();
+
+        const base = results[0];
+        benchTable.textContent = '';
+        for (const r of results) {
+            const tr = document.createElement('tr');
+            const cells = [
+                r.name,
+                r.rust.toFixed(3),
+                r.ts.toFixed(3),
+                fmtDelta(r.rust - base.rust),
+                fmtDelta(r.ts - base.ts),
+            ];
+            cells.forEach((text, idx) => {
+                const td = document.createElement('td');
+                if (idx > 0) td.className = 'num';
+                if (idx > 2) td.innerHTML = text;
+                else td.textContent = text;
+                tr.appendChild(td);
+            });
+            benchTable.appendChild(tr);
+        }
+        return results;
+    }
+
+    togglePbr.addEventListener('click', () => { apply({ pbr: !state.pbr }); refreshLive(); });
+    toggleShadow.addEventListener('click', () => { apply({ shadows: !state.shadows }); refreshLive(); });
+    metallicInput.addEventListener('input', () => { apply({ metallic: Number(metallicInput.value) }); refreshLive(); });
+    roughnessInput.addEventListener('input', () => { apply({ roughness: Number(roughnessInput.value) }); refreshLive(); });
+    benchmarkBtn.addEventListener('click', runBenchmark);
+
+    window.__compare = {
+        ready,
+        getState: () => ({ ...state }),
+        apply: (patch) => { apply(patch); refreshLive(); },
+        sampleBoth,
+        runBenchmark,
+    };
+
+    function waitReady() {
+        if (ready()) {
+            apply(state);
+            refreshLive();
+        } else {
+            requestAnimationFrame(waitReady);
+        }
+    }
+    syncButtons();
+    waitReady();
+})();
+</script>
+</body>
+</html>

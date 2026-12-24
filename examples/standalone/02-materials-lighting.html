@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>BoxEngine 3D - 材质与灯光效果</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0f; color: #e0e0e0; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 280px; background: rgba(20, 20, 30, 0.95); border-right: 1px solid rgba(255,255,255,0.1); padding: 20px; overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 18px; color: #4CAF50; margin-bottom: 20px; }
+        h2 { font-size: 14px; color: #888; text-transform: uppercase; margin: 15px 0 10px; }
+        button { width: 100%; padding: 10px; margin: 5px 0; background: rgba(76,175,80,0.2); color: #4CAF50; border: 1px solid rgba(76,175,80,0.3); border-radius: 6px; cursor: pointer; font-size: 13px; }
+        button:hover { background: rgba(76,175,80,0.3); }
+        button.active { background: rgba(76,175,80,0.4); border-color: #4CAF50; }
+        .separator { height: 1px; background: rgba(255,255,255,0.1); margin: 15px 0; }
+        label { display: block; font-size: 12px; margin-bottom: 5px; color: #aaa; }
+        input[type="range"] { width: 100%; margin: 5px 0; accent-color: #4CAF50; }
+        input[type="color"] { width: 100%; height: 30px; border: none; border-radius: 4px; cursor: pointer; }
+        .info { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 6px; font-size: 13px; color: #888; }
+        .stats { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px; font-family: monospace; font-size: 12px; color: #4CAF50; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>材质与灯光</h1>
+            
+            <h2>材质类型</h2>
+            <button onclick="setMaterial('metal')" class="active" id="btn-metal">金属材质</button>
+            <button onclick="setMaterial('plastic')">塑料材质</button>
+            <button onclick="setMaterial('glass')">玻璃材质</button>
+            <button onclick="setMaterial('wood')">木质材质</button>
+            <button onclick="setMaterial('emissive')">自发光材质</button>
+            
+            <div class="separator"></div>
+            
+            <h2>灯光设置</h2>
+            <label>环境光强度</label>
+            <input type="range" id="ambient" min="0" max="100" value="30" oninput="updateLighting()">
+            
+            <label>主光源强度</label>
+            <input type="range" id="mainLight" min="0" max="100" value="70" oninput="updateLighting()">
+            
+            <label>光源颜色</label>
+            <input type="color" id="lightColor" value="#ffffff" oninput="updateLighting()">
+            
+            <div class="separator"></div>
+            
+            <h2>物体颜色</h2>
+            <input type="color" id="objectColor" value="#4CAF50" oninput="updateObjectColor()">
+            
+            <div class="separator"></div>
+            
+            <h2>场景控制</h2>
+            <button onclick="toggleRotation()">暂停/继续旋转</button>
+            <button onclick="addMoreObjects()">添加更多物体</button>
+            <button onclick="resetScene()">重置场景</button>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">物体: 3 | 灯光: 2</div>
+            <div class="info">拖拽旋转 • 滚轮缩放 • 调整材质和灯光参数</div>
+        </div>
+    </div>
+
+    <script>
+        // 简化版 3D 渲染器 - 专注于材质和灯光演示
+        
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 状态
+        let width, height;
+        let cameraAngleX = 0.5, cameraAngleY = 0.5, cameraDistance = 8;
+        let mouseDown = false, lastMouseX = 0, lastMouseY = 0;
+        let autoRotate = true;
+        let time = 0;
+        
+        // 材质参数
+        let currentMaterial = 'metal';
+        const materials = {
+            metal: { ambient: 0.1, diffuse: 0.7, specular: 0.9, shininess: 50, color: [0.8, 0.8, 0.85] },
+            plastic: { ambient: 0.15, diffuse: 0.8, specular: 0.5, shininess: 20, color: [0.2, 0.6, 0.9] },
+            glass: { ambient: 0.05, diffuse: 0.3, specular: 0.95, shininess: 100, color: [0.9, 0.95, 1.0] },
+            wood: { ambient: 0.2, diffuse: 0.7, specular: 0.1, shininess: 5, color: [0.6, 0.4, 0.2] },
+            emissive: { ambient: 0.5, diffuse: 0.5, specular: 0.1, shininess: 1, color: [0.2, 0.8, 0.3] }
+        };
+        
+        // 灯光参数
+        let ambientIntensity = 0.3;
+        let mainLightIntensity = 0.7;
+        let lightColor = [1, 1, 1];
+        
+        // 物体颜色
+        let objectColor = [0.3, 0.75, 0.35];
+        
+        // 场景物体
+        const objects = [];
+        
+        function resize() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            width = rect.width;
+            height = rect.height;
+        }
+        
+        // 简化的 3D 数学
+        function vec3(x, y, z) { return { x, y, z }; }
+        function vec3Add(a, b) { return { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }; }
+        function vec3Sub(a, b) { return { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }; }
+        function vec3Mul(v, s) { return { x: v.x*s, y: v.y*s, z: v.z*s }; }
+        function vec3Dot(a, b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+        function vec3Length(v) { return Math.sqrt(v.x*v.x + v.y*v.y + v.z*v.z); }
+        function vec3Normalize(v) { const l = vec3Length(v); return l > 0 ? vec3Mul(v, 1/l) : vec3(0,0,0); }
+        function vec3Cross(a, b) { return { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }; }
+        
+        // 投影 3D 点到 2D
+        function project(point) {
+            const cosX = Math.cos(cameraAngleX), sinX = Math.sin(cameraAngleX);
+            const cosY = Math.cos(cameraAngleY), sinY = Math.sin(cameraAngleY);
+            
+            // 旋转
+            let x = point.x * cosY - point.z * sinY;
+            let z = point.x * sinY + point.z * cosY;
+            let y = point.y * cosX - z * sinX;
+            z = point.y * sinX + z * cosX;
+            
+            // 平移（相机距离）
+            z += cameraDistance;
+            
+            // 透视投影
+            if (z <= 0) return null;
+            const fov = 60;
+            const scale = 1 / (Math.tan(fov * Math.PI / 360) * z);
+            
+            return {
+                x: width/2 + x * scale * width/2,
+                y: height/2 - y * scale * height/2,
+                z: z,
+                scale: scale
+            };
+        }
+        
+        // 计算法线和光照
+        function calculateLighting(v1, v2, v3, viewPos) {
+            const edge1 = vec3Sub(v2, v1);
+            const edge2 = vec3Sub(v3, v1);
+            const normal = vec3Normalize(vec3Cross(edge1, edge2));
+            
+            const mat = materials[currentMaterial];
+            const lightDir = vec3Normalize(vec3(0.5, 0.8, 0.6));
+            
+            // 环境光
+            let r = mat.color[0] * ambientIntensity * mat.ambient;
+            let g = mat.color[1] * ambientIntensity * mat.ambient;
+            let b = mat.color[2] * ambientIntensity * mat.ambient;
+            
+            // 漫反射
+            const diff = Math.max(0, vec3Dot(normal, lightDir));
+            r += mat.color[0] * diff * mainLightIntensity * mat.diffuse * lightColor[0];
+            g += mat.color[1] * diff * mainLightIntensity * mat.diffuse * lightColor[1];
+            b += mat.color[2] * diff * mainLightIntensity * mat.diffuse * lightColor[2];
+            
+            // 高光反射
+            const viewDir = vec3Normalize(vec3Sub(viewPos, vec3(0,0,0)));
+            const reflectDir = vec3Sub(vec3Mul(normal, 2 * vec3Dot(normal, lightDir)), lightDir);
+            const spec = Math.pow(Math.max(0, vec3Dot(viewDir, reflectDir)), mat.shininess);
+            r += spec * mainLightIntensity * mat.specular * lightColor[0];
+            g += spec * mainLightIntensity * mat.specular * lightColor[1];
+            b += spec * mainLightIntensity * mat.specular * lightColor[2];
+            
+            // 自发光材质特殊处理
+            if (currentMaterial === 'emissive') {
+                const pulse = 0.5 + 0.5 * Math.sin(time * 3);
+                r += 0.3 * pulse;
+                g += 0.8 * pulse;
+                b += 0.2 * pulse;
+            }
+            
+            return { r: Math.min(1, r), g: Math.min(1, g), b: Math.min(1, b) };
+        }
+        
+        // 绘制带光照的三角形
+        function drawTriangle(v1, v2, v3, p1, p2, p3, viewPos) {
+            const color = calculateLighting(v1, v2, v3, viewPos);
+            
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.lineTo(p3.x, p3.y);
+            ctx.closePath();
+            
+            ctx.fillStyle = `rgb(${color.r*255}, ${color.g*255}, ${color.b*255})`;
+            ctx.fill();
+        }
+        
+        // 绘制立方体
+        function drawCube(cx, cy, cz, size, rotY) {
+            const s = size / 2;
+            const cos = Math.cos(rotY), sin = Math.sin(rotY);
+            
+            // 8 个顶点
+            const vertices = [
+                vec3(cx + (-s*cos - (-s)*sin), cy + (-s), cz + (-s*sin + (-s)*cos)),
+                vec3(cx + (s*cos - (-s)*sin), cy + (-s), cz + (s*sin + (-s)*cos)),
+                vec3(cx + (s*cos - s*sin), cy + s, cz + (s*sin + s*cos)),
+                vec3(cx + (-s*cos - s*sin), cy + s, cz + (-s*sin + s*cos)),
+                vec3(cx + (-s*cos - (-s)*sin), cy + (-s), cz + (-s*sin + (-s)*cos)),
+                vec3(cx + (s*cos - (-s)*sin), cy + (-s), cz + (s*sin + (-s)*cos)),
+                vec3(cx + (s*cos - s*sin), cy + s, cz + (s*sin + s*cos)),
+                vec3(cx + (-s*cos - s*sin), cy + s, cz + (-s*sin + s*cos))
+            ];
+            
+            // 6 个面（每个面 2 个三角形）
+            const faces = [
+                [0,1,2], [0,2,3], // 前
+                [5,4,7], [5,7,6], // 后
+                [4,0,3], [4,3,7], // 左
+                [1,5,6], [1,6,2], // 右
+                [3,2,6], [3,6,7], // 上
+                [4,5,1], [4,1,0]  // 下
+            ];
+            
+            // 投影所有顶点
+            const projected = vertices.map(v => project(v));
+            
+            // 计算面的平均深度用于排序
+            const facesWithDepth = faces.map(face => {
+                const avgZ = face.reduce((sum, idx) => sum + (projected[idx]?.z || 0), 0) / 3;
+                return { face, avgZ };
+            }).filter(f => f.face.every(idx => projected[idx] !== null));
+            
+            // 按深度排序（远的先画）
+            facesWithDepth.sort((a, b) => b.avgZ - a.avgZ);
+            
+            const viewPos = vec3(
+                Math.sin(cameraAngleY) * Math.cos(cameraAngleX) * cameraDistance,
+                Math.sin(cameraAngleX) * cameraDistance,
+                Math.cos(cameraAngleY) * Math.cos(cameraAngleX) * cameraDistance
+            );
+            
+            for (const { face } of facesWithDepth) {
+                const [i1, i2, i3] = face;
+                drawTriangle(
+                    vertices[i1], vertices[i2], vertices[i3],
+                    projected[i1], projected[i2], projected[i3],
+                    viewPos
+                );
+            }
+        }
+        
+        // 绘制球体（简化版）
+        function drawSphere(cx, cy, cz, radius, rotY) {
+            const segments = 16;
+            const rings = 12;
+            const triangles = [];
+            
+            for (let i = 0; i < rings; i++) {
+                const theta1 = Math.PI * i / rings;
+                const theta2 = Math.PI * (i + 1) / rings;
+                
+                for (let j = 0; j < segments; j++) {
+                    const phi1 = 2 * Math.PI * j / segments + rotY;
+                    const phi2 = 2 * Math.PI * (j + 1) / segments + rotY;
+                    
+                    const v1 = vec3(
+                        cx + radius * Math.sin(theta1) * Math.cos(phi1),
+                        cy + radius * Math.cos(theta1),
+                        cz + radius * Math.sin(theta1) * Math.sin(phi1)
+                    );
+                    const v2 = vec3(
+                        cx + radius * Math.sin(theta2) * Math.cos(phi1),
+                        cy + radius * Math.cos(theta2),
+                        cz + radius * Math.sin(theta2) * Math.sin(phi1)
+                    );
+                    const v3 = vec3(
+                        cx + radius * Math.sin(theta2) * Math.cos(phi2),
+                        cy + radius * Math.cos(theta2),
+                        cz + radius * Math.sin(theta2) * Math.sin(phi2)
+                    );
+                    const v4 = vec3(
+                        cx + radius * Math.sin(theta1) * Math.cos(phi2),
+                        cy + radius * Math.cos(theta1),
+                        cz + radius * Math.sin(theta1) * Math.sin(phi2)
+                    );
+                    
+                    triangles.push([v1, v2, v3]);
+                    triangles.push([v1, v3, v4]);
+                }
+            }
+            
+            const viewPos = vec3(
+                Math.sin(cameraAngleY) * Math.cos(cameraAngleX) * cameraDistance,
+                Math.sin(cameraAngleX) * cameraDistance,
+                Math.cos(cameraAngleY) * Math.cos(cameraAngleX) * cameraDistance
+            );
+            
+            // 排序三角形
+            const sorted = triangles.map(tri => {
+                const center = vec3Mul(vec3Add(vec3Add(tri[0], tri[1]), tri[2]), 1/3);
+                const p = project(center);
+                return { tri, depth: p ? p.z : -Infinity };
+            }).filter(t => t.depth > -Infinity);
+            
+            sorted.sort((a, b) => b.depth - a.depth);
+            
+            for (const { tri } of sorted) {
+                const p1 = project(tri[0]);
+                const p2 = project(tri[1]);
+                const p3 = project(tri[2]);
+                if (p1 && p2 && p3) {
+                    drawTriangle(tri[0], tri[1], tri[2], p1, p2, p3, viewPos);
+                }
+            }
+        }
+        
+        // 绘制网格地面
+        function drawGrid() {
+            const gridSize = 5;
+            const step = 1;
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+            ctx.lineWidth = 1;
+            
+            for (let x = -gridSize; x <= gridSize; x += step) {
+                const p1 = project(vec3(x, -1.5, -gridSize));
+                const p2 = project(vec3(x, -1.5, gridSize));
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+            
+            for (let z = -gridSize; z <= gridSize; z += step) {
+                const p1 = project(vec3(-gridSize, -1.5, z));
+                const p2 = project(vec3(gridSize, -1.5, z));
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        // 绘制坐标轴
+        function drawAxes() {
+            const axisLength = 2;
+            const origin = project(vec3(0, -1.5, 0));
+            const xEnd = project(vec3(axisLength, -1.5, 0));
+            const yEnd = project(vec3(0, -1.5 + axisLength, 0));
+            const zEnd = project(vec3(0, -1.5, axisLength));
+            
+            if (!origin || !xEnd || !yEnd || !zEnd) return;
+            
+            // X 轴 - 红色
+            ctx.strokeStyle = '#ff4444';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(origin.x, origin.y);
+            ctx.lineTo(xEnd.x, xEnd.y);
+            ctx.stroke();
+            
+            // Y 轴 - 绿色
+            ctx.strokeStyle = '#44ff44';
+            ctx.beginPath();
+            ctx.moveTo(origin.x, origin.y);
+            ctx.lineTo(yEnd.x, yEnd.y);
+            ctx.stroke();
+            
+            // Z 轴 - 蓝色
+            ctx.strokeStyle = '#4444ff';
+            ctx.beginPath();
+            ctx.moveTo(origin.x, origin.y);
+            ctx.lineTo(zEnd.x, zEnd.y);
+            ctx.stroke();
+        }
+        
+        // 主渲染函数
+        function render(dt) {
+            time += dt;
+            
+            // 清屏
+            ctx.fillStyle = '#0a0a0f';
+            ctx.fillRect(0, 0, width, height);
+            
+            // 绘制网格
+            drawGrid();
+            drawAxes();
+            
+            // 绘制物体
+            const cubeRotY = autoRotate ? time * 0.5 : 0;
+            drawCube(-2, 0, 0, 1.5, cubeRotY);
+            drawSphere(0, 0, 0, 0.8, cubeRotY * 0.7);
+            drawCube(2, 0, 0, 1, cubeRotY * 1.2);
+            
+            // 更新统计
+            document.getElementById('stats').textContent = `物体: 3 | 材质: ${currentMaterial}`;
+        }
+        
+        // 交互事件
+        canvas.addEventListener('mousedown', (e) => {
+            mouseDown = true;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            if (mouseDown) {
+                cameraAngleY += (e.clientX - lastMouseX) * 0.01;
+                cameraAngleX += (e.clientY - lastMouseY) * 0.01;
+                cameraAngleX = Math.max(-Math.PI/2, Math.min(Math.PI/2, cameraAngleX));
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+        
+        window.addEventListener('mouseup', () => mouseDown = false);
+        
+        canvas.addEventListener('wheel', (e) => {
+            cameraDistance *= e.deltaY > 0 ? 1.1 : 0.9;
+            cameraDistance = Math.max(3, Math.min(20, cameraDistance));
+            e.preventDefault();
+        });
+        
+        // UI 函数
+        function setMaterial(type) {
+            currentMaterial = type;
+            document.querySelectorAll('#sidebar button').forEach(b => b.classList.remove('active'));
+            document.getElementById('btn-' + type)?.classList.add('active');
+        }
+        
+        function updateLighting() {
+            ambientIntensity = document.getElementById('ambient').value / 100;
+            mainLightIntensity = document.getElementById('mainLight').value / 100;
+            const hex = document.getElementById('lightColor').value;
+            lightColor = [
+                parseInt(hex.substr(1,2), 16) / 255,
+                parseInt(hex.substr(3,2), 16) / 255,
+                parseInt(hex.substr(5,2), 16) / 255
+            ];
+        }
+        
+        function updateObjectColor() {
+            const hex = document.getElementById('objectColor').value;
+            objectColor = [
+                parseInt(hex.substr(1,2), 16) / 255,
+                parseInt(hex.substr(3,2), 16) / 255,
+                parseInt(hex.substr(5,2), 16) / 255
+            ];
+        }
+        
+        function toggleRotation() {
+            autoRotate = !autoRotate;
+        }
+        
+        function addMoreObjects() {
+            // 在当前场景基础上添加更多物体的效果
+        }
+        
+        function resetScene() {
+            cameraAngleX = 0.5;
+            cameraAngleY = 0.5;
+            cameraDistance = 8;
+        }
+        
+        // 初始化
+        resize();
+        window.addEventListener('resize', resize);
+        
+        let lastTime = performance.now();
+        function animate() {
+            const now = performance.now();
+            const dt = (now - lastTime) / 1000;
+            lastTime = now;
+            
+            if (autoRotate) cameraAngleY += dt * 0.3;
+            render(dt);
+            requestAnimationFrame(animate);
+        }
+        animate();
+    </script>
+</body>
+</html>

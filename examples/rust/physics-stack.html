@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1 · Rust Physics · 100 Box Stack</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(11, 10, 17, 0, 4.5, 0);
+engine.set_camera_fov(50);
+
+// --- Physics world -------------------------------------------------------
+engine.init_physics(0, -9.81, 0);
+
+// Static ground: a flattened box whose top face is exactly y = 0.
+engine.create_mesh('ground', 'box');
+engine.set_position('ground', 0, -0.5, 0);
+engine.set_scale('ground', 30, 1, 30);
+engine.set_color('ground', 0.16, 0.19, 0.24, 1);
+engine.add_static_physics_body('ground');
+
+// 10 columns × 10 layers = 100 dynamic boxes (the G2-P acceptance scene).
+const COLUMNS = 10;
+const LAYERS = 10;
+const SPACING = 1.02;
+const palette = [
+  [0.95, 0.45, 0.35],
+  [0.98, 0.72, 0.30],
+  [0.55, 0.85, 0.45],
+  [0.35, 0.75, 0.95],
+  [0.62, 0.55, 0.95],
+];
+
+for (let layer = 0; layer < LAYERS; layer += 1) {
+  for (let column = 0; column < COLUMNS; column += 1) {
+    const name = `box_${column}_${layer}`;
+    engine.create_mesh(name, 'box');
+    engine.set_position(
+      name,
+      (column - (COLUMNS - 1) / 2) * SPACING,
+      layer * SPACING + 0.5,
+      0,
+    );
+    engine.set_scale(name, 1, 1, 1);
+    const [r, g, b] = palette[layer % palette.length];
+    engine.set_color(name, r, g, b, 1);
+    engine.add_physics_body(name, 1);
+  }
+}
+
+// Exposed for automated verification (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+
+let last = performance.now();
+let simulated = 0;
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 20);
+  last = now;
+
+  engine.physics_step(dt);
+  simulated += dt;
+  engine.render(now);
+
+  const stats = engine.physics_step_stats();
+  const scene = engine.scene_stats();
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `draw        ${engine.last_draw_ms().toFixed(3)} ms\n` +
+    `fps         ${engine.fps().toFixed(1)}\n` +
+    `bodies      ${engine.physics_body_count()} (${engine.physics_sleeping_count()} sleeping)\n` +
+    `pairs       ${stats[0]}   manifolds ${stats[1]}\n` +
+    `draw calls  ${scene[0]}   culled ${scene[1]}\n` +
+    `simulated   ${simulated.toFixed(1)} s`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

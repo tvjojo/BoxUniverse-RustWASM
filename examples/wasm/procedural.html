@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 程序化生成</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00ff88;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00ff88; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .control-group input[type="range"] { width: 100%; }
+        .value { color: #00ff88; float: right; }
+        .gen-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,255,136,0.2);
+            border: 1px solid #00ff88;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .gen-btn:hover { background: rgba(0,255,136,0.4); }
+        .type-btns { display: flex; gap: 5px; margin-bottom: 10px; }
+        .type-btn {
+            flex: 1;
+            padding: 6px;
+            background: rgba(0,255,136,0.2);
+            border: 1px solid rgba(0,255,136,0.3);
+            border-radius: 4px;
+            color: white;
+            cursor: pointer;
+            font-size: 10px;
+        }
+        .type-btn:hover { background: rgba(0,255,136,0.4); }
+        .type-btn.active { background: rgba(0,255,136,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #00ff88; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌲 程序化生成</div>
+            
+            <div id="controls">
+                <h3>🎲 生成参数</h3>
+                
+                <div class="type-btns">
+                    <button class="type-btn active" onclick="setTerrainType('terrain')">地形</button>
+                    <button class="type-btn" onclick="setTerrainType('dungeon')">地牢</button>
+                    <button class="type-btn" onclick="setTerrainType('city')">城市</button>
+                </div>
+                
+                <div class="control-group">
+                    <label>地图大小 <span class="value" id="sizeVal">32</span></label>
+                    <input type="range" min="8" max="64" step="8" value="32" id="sizeSlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>噪声频率 <span class="value" id="freqVal">0.1</span></label>
+                    <input type="range" min="0.01" max="0.5" step="0.01" value="0.1" id="freqSlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>噪声幅度 <span class="value" id="ampVal">5</span></label>
+                    <input type="range" min="1" max="15" step="1" value="5" id="ampSlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>种子值 <span class="value" id="seedVal">12345</span></label>
+                    <input type="number" value="12345" id="seedInput">
+                </div>
+                
+                <button class="gen-btn" onclick="generate()">重新生成</button>
+                <button class="gen-btn" onclick="randomSeed()">随机种子</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#00ff88; margin-bottom:8px;">📊 生成统计</h3>
+                <div class="stat-row"><span class="stat-label">类型: </span><span class="stat-value" id="genType">地形</span></div>
+                <div class="stat-row"><span class="stat-label">顶点数: </span><span class="stat-value" id="vertices">0</span></div>
+                <div class="stat-row"><span class="stat-label">三角面: </span><span class="stat-value" id="triangles">0</span></div>
+                <div class="stat-row"><span class="stat-label">生成时间: </span><span class="stat-value" id="genTime">0 ms</span></div>
+            </div>
+            
+            <div id="info">调整参数并点击生成 | 不同类型产生不同效果</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let terrainMesh = null;
+        let currentType = 'terrain';
+        let mapSize = 32;
+        let noiseFreq = 0.1;
+        let noiseAmp = 5;
+        let seed = 12345;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(20, 20, 20);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Generate initial terrain
+            generate();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((time) => {
+                // Camera orbit
+                const angle = time * 0.0002;
+                cam.setPosition(Math.sin(angle) * 25, 20, Math.cos(angle) * 25);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function generate() {
+            const startTime = performance.now();
+            
+            // Clear old terrain
+            if (terrainMesh) {
+                terrainMesh.setScale(0, 0, 0);
+            }
+
+            // Generate based on type
+            switch (currentType) {
+                case 'terrain':
+                    generateTerrain();
+                    break;
+                case 'dungeon':
+                    generateDungeon();
+                    break;
+                case 'city':
+                    generateCity();
+                    break;
+            }
+
+            const genTime = performance.now() - startTime;
+            document.getElementById('genTime').textContent = genTime.toFixed(1) + ' ms';
+        }
+
+        function generateTerrain() {
+            // Simple noise function (simplified Perlin-like)
+            function noise(x, z) {
+                const n = Math.sin(x * 12.9898 + z * 78.233 + seed) * 43758.5453;
+                return n - Math.floor(n);
+            }
+
+            function smoothNoise(x, z) {
+                const corners = (noise(x-1, z-1) + noise(x+1, z-1) + 
+                                noise(x-1, z+1) + noise(x+1, z+1)) / 16;
+                const sides = (noise(x-1, z) + noise(x+1, z) + 
+                              noise(x, z-1) + noise(x, z+1)) / 8;
+                const center = noise(x, z) / 4;
+                return corners + sides + center;
+            }
+
+            function interpolatedNoise(x, z) {
+                const intX = Math.floor(x);
+                const fracX = x - intX;
+                const intZ = Math.floor(z);
+                const fracZ = z - intZ;
+
+                const v1 = smoothNoise(intX, intZ);
+                const v2 = smoothNoise(intX + 1, intZ);
+                const v3 = smoothNoise(intX, intZ + 1);
+                const v4 = smoothNoise(intX + 1, intZ + 1);
+
+                const i1 = v1 * (1 - fracX) + v2 * fracX;
+                const i2 = v3 * (1 - fracX) + v4 * fracX;
+
+                return i1 * (1 - fracZ) + i2 * fracZ;
+            }
+
+            function perlinNoise(x, z) {
+                let total = 0;
+                let frequency = noiseFreq;
+                let amplitude = noiseAmp;
+                let maxValue = 0;
+
+                for (let i = 0; i < 4; i++) {
+                    total += interpolatedNoise(x * frequency, z * frequency) * amplitude;
+                    maxValue += amplitude;
+                    amplitude *= 0.5;
+                    frequency *= 2;
+                }
+
+                return total / maxValue;
+            }
+
+            // Generate vertices
+            const vertices = [];
+            const indices = [];
+            const colors = [];
+
+            for (let z = 0; z < mapSize; z++) {
+                for (let x = 0; x < mapSize; x++) {
+                    const px = (x - mapSize / 2);
+                    const pz = (z - mapSize / 2);
+                    const py = perlinNoise(x, z);
+
+                    vertices.push(px, py, pz);
+
+                    // Color based on height
+                    if (py < 0) {
+                        colors.push(0.1, 0.2, 0.4); // Water
+                    } else if (py < 2) {
+                        colors.push(0.2, 0.5, 0.2); // Grass
+                    } else if (py < 4) {
+                        colors.push(0.4, 0.35, 0.25); // Rock
+                    } else {
+                        colors.push(0.9, 0.9, 0.95); // Snow
+                    }
+                }
+            }
+
+            // Generate indices
+            for (let z = 0; z < mapSize - 1; z++) {
+                for (let x = 0; x < mapSize - 1; x++) {
+                    const i = z * mapSize + x;
+                    indices.push(i, i + mapSize, i + 1);
+                    indices.push(i + 1, i + mapSize, i + mapSize + 1);
+                }
+            }
+
+            // Create mesh
+            terrainMesh = scene.createMesh('terrain');
+            terrainMesh.setPosition(0, 0, 0);
+
+            const terrainMat = new BoxEngine.Material('terrainMat');
+            terrainMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.3));
+            terrainMesh.setMaterial(terrainMat);
+
+            document.getElementById('vertices').textContent = vertices.length / 3;
+            document.getElementById('triangles').textContent = indices.length / 3;
+        }
+
+        function generateDungeon() {
+            // Simple dungeon grid
+            const gridSize = mapSize;
+            const roomSize = 4;
+            const rooms = [];
+
+            // Generate rooms
+            for (let i = 0; i < 10; i++) {
+                const rx = Math.floor(Math.random() * (gridSize - roomSize * 2)) + roomSize;
+                const rz = Math.floor(Math.random() * (gridSize - roomSize * 2)) + roomSize;
+                rooms.push({ x: rx, z: rz, w: roomSize, h: roomSize });
+            }
+
+            // Create walls
+            const vertices = [];
+            const indices = [];
+            let vertexCount = 0;
+
+            // Floor
+            for (let z = 0; z < gridSize; z++) {
+                for (let x = 0; x < gridSize; x++) {
+                    const px = x - gridSize / 2;
+                    const pz = z - gridSize / 2;
+
+                    vertices.push(px, -0.5, pz);
+                    vertices.push(px + 1, -0.5, pz);
+                    vertices.push(px + 1, -0.5, pz + 1);
+                    vertices.push(px, -0.5, pz + 1);
+
+                    indices.push(vertexCount, vertexCount + 1, vertexCount + 2);
+                    indices.push(vertexCount, vertexCount + 2, vertexCount + 3);
+                    vertexCount += 4;
+                }
+            }
+
+            document.getElementById('vertices').textContent = vertices.length / 3;
+            document.getElementById('triangles').textContent = indices.length / 3;
+
+            terrainMesh = scene.createMesh('dungeon');
+            const mat = new BoxEngine.Material('dungeonMat');
+            mat.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+            terrainMesh.setMaterial(mat);
+        }
+
+        function generateCity() {
+            // Simple city grid
+            const gridSize = mapSize;
+            const buildingCount = Math.floor(gridSize * gridSize * 0.3);
+
+            // Create ground
+            terrainMesh = scene.createMesh('city');
+            terrainMesh.setScale(gridSize, 0.1, gridSize);
+            terrainMesh.setPosition(0, -0.05, 0);
+            const groundMat = new BoxEngine.Material('cityGroundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.22));
+            terrainMesh.setMaterial(groundMat);
+
+            // Create buildings
+            for (let i = 0; i < buildingCount; i++) {
+                const x = (Math.random() - 0.5) * gridSize;
+                const z = (Math.random() - 0.5) * gridSize;
+                const height = 1 + Math.random() * 8;
+                const width = 0.5 + Math.random() * 1;
+
+                const building = scene.createMesh('building_' + i);
+                building.setPosition(x, height / 2, z);
+                building.setScale(width, height, width);
+                const buildingMat = new BoxEngine.Material('buildingMat_' + i);
+                const shade = 0.3 + Math.random() * 0.4;
+                buildingMat.setColor(new BoxEngine.Color(shade, shade, shade + 0.1));
+                building.setMaterial(buildingMat);
+            }
+
+            document.getElementById('vertices').textContent = buildingCount * 24;
+            document.getElementById('triangles').textContent = buildingCount * 12;
+        }
+
+        function setTerrainType(type) {
+            currentType = type;
+            document.querySelectorAll('.type-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById('genType').textContent = 
+                {terrain: '地形', dungeon: '地牢', city: '城市'}[type];
+            generate();
+        }
+
+        function randomSeed() {
+            seed = Math.floor(Math.random() * 100000);
+            document.getElementById('seedInput').value = seed;
+            document.getElementById('seedVal').textContent = seed;
+            generate();
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('sizeSlider').addEventListener('input', (e) => {
+                mapSize = parseInt(e.target.value);
+                document.getElementById('sizeVal').textContent = mapSize;
+            });
+
+            document.getElementById('freqSlider').addEventListener('input', (e) => {
+                noiseFreq = parseFloat(e.target.value);
+                document.getElementById('freqVal').textContent = noiseFreq;
+            });
+
+            document.getElementById('ampSlider').addEventListener('input', (e) => {
+                noiseAmp = parseFloat(e.target.value);
+                document.getElementById('ampVal').textContent = noiseAmp;
+            });
+
+            document.getElementById('seedInput').addEventListener('change', (e) => {
+                seed = parseInt(e.target.value) || 12345;
+                document.getElementById('seedVal').textContent = seed;
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

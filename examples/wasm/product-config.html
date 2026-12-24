@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 产品配置器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00ccff;
+        }
+        #configPanel {
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: rgba(0,0,0,0.8);
+            padding: 20px;
+            border-radius: 12px;
+            width: 250px;
+            pointer-events: auto;
+        }
+        #configPanel h3 { color: #00ccff; margin-bottom: 15px; font-size: 16px; }
+        .config-group {
+            margin-bottom: 15px;
+        }
+        .config-group label {
+            display: block;
+            font-size: 12px;
+            color: #aaa;
+            margin-bottom: 8px;
+        }
+        .color-options {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .color-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: 3px solid transparent;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .color-btn:hover, .color-btn.active {
+            border-color: white;
+            transform: scale(1.1);
+        }
+        .size-options {
+            display: flex;
+            gap: 8px;
+        }
+        .size-btn {
+            flex: 1;
+            padding: 8px;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid #444;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.2s;
+        }
+        .size-btn:hover, .size-btn.active {
+            border-color: #00ccff;
+            background: rgba(0,204,255,0.2);
+        }
+        .material-options {
+            display: flex;
+            gap: 8px;
+        }
+        .mat-btn {
+            flex: 1;
+            padding: 10px;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid #444;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            text-align: center;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+        .mat-btn:hover, .mat-btn.active {
+            border-color: #00ccff;
+            background: rgba(0,204,255,0.2);
+        }
+        #price {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 36px;
+            font-weight: bold;
+            color: #00ff88;
+        }
+        #buyBtn {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 15px 60px;
+            font-size: 18px;
+            background: linear-gradient(135deg, #00aa00, #00cc00);
+            border: none;
+            border-radius: 10px;
+            color: white;
+            cursor: pointer;
+            pointer-events: auto;
+            transition: all 0.2s;
+        }
+        #buyBtn:hover { transform: translateX(-50%) scale(1.05); }
+        #rotateHint {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🎨 产品配置器</div>
+            <div id="configPanel">
+                <h3>配置选项</h3>
+                
+                <div class="config-group">
+                    <label>颜色</label>
+                    <div class="color-options" id="colorOptions">
+                        <div class="color-btn active" style="background:#e74c3c" data-color="red" onclick="setColor(this)"></div>
+                        <div class="color-btn" style="background:#3498db" data-color="blue" onclick="setColor(this)"></div>
+                        <div class="color-btn" style="background:#2ecc71" data-color="green" onclick="setColor(this)"></div>
+                        <div class="color-btn" style="background:#f39c12" data-color="orange" onclick="setColor(this)"></div>
+                        <div class="color-btn" style="background:#9b59b6" data-color="purple" onclick="setColor(this)"></div>
+                        <div class="color-btn" style="background:#ecf0f1" data-color="white" onclick="setColor(this)"></div>
+                    </div>
+                </div>
+
+                <div class="config-group">
+                    <label>尺寸</label>
+                    <div class="size-options">
+                        <div class="size-btn" onclick="setSize(this, 0.8)">S</div>
+                        <div class="size-btn active" onclick="setSize(this, 1)">M</div>
+                        <div class="size-btn" onclick="setSize(this, 1.2)">L</div>
+                        <div class="size-btn" onclick="setSize(this, 1.4)">XL</div>
+                    </div>
+                </div>
+
+                <div class="config-group">
+                    <label>材质</label>
+                    <div class="material-options">
+                        <div class="mat-btn active" onclick="setMaterial(this, 'matte')">哑光</div>
+                        <div class="mat-btn" onclick="setMaterial(this, 'glossy')">亮面</div>
+                        <div class="mat-btn" onclick="setMaterial(this, 'metallic')">金属</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="price">¥ 299</div>
+            <button id="buyBtn">加入购物车</button>
+            <div id="rotateHint">拖拽旋转 | 滚轮缩放</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const COLORS = {
+            red: [0.9, 0.3, 0.3],
+            blue: [0.2, 0.6, 0.9],
+            green: [0.2, 0.8, 0.4],
+            orange: [0.95, 0.6, 0.1],
+            purple: [0.6, 0.3, 0.7],
+            white: [0.95, 0.95, 0.95]
+        };
+
+        let currentColor = 'red';
+        let currentSize = 1;
+        let currentMaterial = 'matte';
+        let rotation = 0;
+        let engine, scene, productMesh;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(0, 3, 5);
+            cam.lookAt(0, 1, 0);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -2, -1);
+            scene.createLight('fill', 'point').setPosition(3, 2, 3);
+
+            // Platform
+            const platform = scene.createMesh('platform');
+            platform.setPosition(0, -0.1, 0);
+            platform.setScale(6, 0.2, 6);
+            const platMat = new BoxEngine.Material('platMat');
+            platMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+            platform.setMaterial(platMat);
+
+            // Product (shoe shape)
+            createProduct();
+
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function createProduct() {
+            // Main body
+            productMesh = scene.createMesh('product');
+            productMesh.setPosition(0, 0.5, 0);
+            productMesh.setScale(1.5, 0.8, 2.5);
+            const mat = new BoxEngine.Material('productMat');
+            mat.setColor(new BoxEngine.Color(...COLORS[currentColor]));
+            productMesh.setMaterial(mat);
+
+            // Sole
+            const sole = scene.createMesh('sole');
+            sole.setPosition(0, 0.1, 0);
+            sole.setScale(1.6, 0.3, 2.6);
+            const soleMat = new BoxEngine.Material('soleMat');
+            soleMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.2));
+            sole.setMaterial(soleMat);
+
+            // Accent
+            const accent = scene.createMesh('accent');
+            accent.setPosition(0.8, 0.7, 0);
+            accent.setScale(0.3, 0.4, 1.5);
+            const accentMat = new BoxEngine.Material('accentMat');
+            accentMat.setColor(new BoxEngine.Color(1, 1, 1));
+            accent.setMaterial(accentMat);
+        }
+
+        function setColor(el) {
+            currentColor = el.dataset.color;
+            document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+            el.classList.add('active');
+
+            const mat = productMesh.getMaterial();
+            mat.setColor(new BoxEngine.Color(...COLORS[currentColor]));
+
+            if (currentColor === 'white') {
+                document.getElementById('price').textContent = '¥ 349';
+            } else {
+                document.getElementById('price').textContent = '¥ 299';
+            }
+        }
+
+        function setSize(el, size) {
+            currentSize = size;
+            document.querySelectorAll('.size-btn').forEach(b => b.classList.remove('active'));
+            el.classList.add('active');
+            productMesh.setScale(1.5 * size, 0.8 * size, 2.5 * size);
+        }
+
+        function setMaterial(el, material) {
+            currentMaterial = material;
+            document.querySelectorAll('.mat-btn').forEach(b => b.classList.remove('active'));
+            el.classList.add('active');
+
+            const mat = productMesh.getMaterial();
+            if (material === 'metallic') {
+                document.getElementById('price').textContent = '¥ 399';
+            } else if (material === 'glossy') {
+                document.getElementById('price').textContent = '¥ 329';
+            } else {
+                document.getElementById('price').textContent = currentColor === 'white' ? '¥ 349' : '¥ 299';
+            }
+        }
+
+        function setupInput() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    rotation += (e.clientX - lastX) * 0.01;
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+        }
+
+        function update(time) {
+            // Auto rotate
+            rotation += 0.005;
+
+            if (productMesh) {
+                productMesh.setRotation(0, rotation, 0);
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>

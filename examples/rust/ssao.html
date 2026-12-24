@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3 · Rust WebGL2 · SSAO</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const params = new URLSearchParams(location.search);
+const startOn = params.get('ssao') !== '0';
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(10, 7, 14, -2, 2, -4);
+engine.set_camera_fov(50);
+// A fairly strong ambient term is exactly what AO should carve into.
+engine.set_ambient_color(0.30, 0.30, 0.35);
+
+// Room shell: floor plus two walls, so the corner itself gets occluded.
+engine.create_mesh('floor', 'plane');
+engine.set_position('floor', 0, -1, 0);
+engine.set_scale('floor', 30, 1, 30);
+engine.set_color('floor', 0.62, 0.62, 0.66, 1);
+
+engine.create_mesh('back_wall', 'box');
+engine.set_position('back_wall', 0, 5, -14);
+engine.set_scale('back_wall', 30, 12, 1);
+engine.set_color('back_wall', 0.55, 0.56, 0.6, 1);
+
+engine.create_mesh('left_wall', 'box');
+engine.set_position('left_wall', -14, 5, 0);
+engine.set_scale('left_wall', 1, 12, 30);
+engine.set_color('left_wall', 0.5, 0.53, 0.6, 1);
+
+// Crates pushed into the corner, with small boxes resting on top.
+const crates = [
+  { name: 'crate_a', pos: [-10, 1, -10], scale: [5, 4, 5], color: [0.72, 0.42, 0.26] },
+  { name: 'crate_b', pos: [-6.4, 0.6, -11.5], scale: [3.2, 3.2, 3.2], color: [0.35, 0.5, 0.75] },
+  { name: 'crate_c', pos: [4, 0.9, -10.5], scale: [4, 3.8, 4], color: [0.58, 0.6, 0.32] },
+];
+for (const c of crates) {
+  engine.create_mesh(c.name, 'box');
+  engine.set_position(c.name, ...c.pos);
+  engine.set_scale(c.name, ...c.scale);
+  engine.set_color(c.name, ...c.color, 1);
+}
+
+for (let i = 0; i < 3; i += 1) {
+  const name = `top_box_${i}`;
+  engine.create_mesh(name, 'box');
+  engine.set_position(name, -10.8 + i * 1.2, 3.4, -10.2 + (i % 2) * 0.9);
+  engine.set_scale(name, 1.1, 1.1, 1.1);
+  engine.set_color(name, 0.9, 0.78, 0.36, 1);
+}
+
+// Spheres on the floor and a cylinder against the wall.
+for (let i = 0; i < 3; i += 1) {
+  const name = `sphere_${i}`;
+  engine.create_mesh(name, 'sphere');
+  engine.set_position(name, -1 + i * 3, 0.4, -2 - i * 2.5);
+  engine.set_scale(name, 1.6, 1.6, 1.6);
+  engine.set_color(name, 0.3 + i * 0.18, 0.62, 0.55 - i * 0.12, 1);
+}
+
+engine.create_mesh('column', 'cylinder');
+engine.set_position('column', 8, 2.5, -11);
+engine.set_scale('column', 2.2, 7, 2.2);
+engine.set_color('column', 0.72, 0.7, 0.64, 1);
+
+// A warm sun from the upper right; AO still darkens crevices.
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.7, -0.6, 0);
+engine.set_color('sun', 1.0, 0.95, 0.86, 1);
+engine.set_light_intensity('sun', 1.15);
+
+engine.set_ssao_strength(1.0);
+engine.set_ssao_radius(0.7);
+const enabled = startOn ? engine.set_ssao_enabled(true) : false;
+
+window.__boxengine = engine;
+window.__ssao = {
+  setEnabled(value) {
+    return engine.set_ssao_enabled(value);
+  },
+  setStrength(value) {
+    return engine.set_ssao_strength(value);
+  },
+  setRadius(value) {
+    return engine.set_ssao_radius(value);
+  },
+  report() {
+    const info = Array.from(engine.renderer_info());
+    return {
+      enabled: engine.ssao_enabled(),
+      requested: enabled,
+      strength: engine.ssao_strength(),
+      radius: engine.ssao_radius(),
+      programs: engine.shader_program_count(),
+      info,
+      stats: Array.from(engine.scene_stats()),
+      drawMs: engine.last_draw_ms(),
+    };
+  },
+};
+
+function frame(now) {
+  engine.render(now);
+  const report = window.__ssao.report();
+  hud.textContent =
+    `demo        ${engine.demo()}   SSAO\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `ssao        ${report.enabled ? 'on' : 'off'}   ` +
+      `strength ${report.strength.toFixed(2)}   radius ${report.radius.toFixed(2)}\n` +
+    `programs    ${report.programs}   ` +
+      `res ${report.info[1]} tex / ${report.info[4]} fbo / ${report.info[3]} vao\n` +
+    `draw        ${report.drawMs.toFixed(3)} ms\n` +
+    `objects     ${engine.object_count()}   lights ${engine.light_count()}\n` +
+    `draw calls  ${report.stats[0]}   culled ${report.stats[1]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

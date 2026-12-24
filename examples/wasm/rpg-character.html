@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - RPG角色系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { 
+            display: block; 
+            width: 100vw; 
+            height: 100vh; 
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #characterPanel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+            width: 250px;
+        }
+        #characterPanel h3 { color: #0f0; margin-bottom: 10px; }
+        .char-stat {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+        }
+        .char-label { color: #aaa; }
+        .char-value { color: #fff; font-weight: bold; }
+        .bar-container {
+            width: 100%;
+            height: 20px;
+            background: #333;
+            border-radius: 5px;
+            margin: 5px 0;
+            overflow: hidden;
+        }
+        .bar-fill {
+            height: 100%;
+            transition: width 0.3s;
+        }
+        #healthBar .bar-fill { background: linear-gradient(90deg, #f00, #ff0); }
+        #manaBar .bar-fill { background: linear-gradient(90deg, #00f, #0ff); }
+        #expBar .bar-fill { background: linear-gradient(90deg, #0f0, #ff0); }
+        #skillsPanel {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+            display: flex;
+            gap: 10px;
+            pointer-events: auto;
+        }
+        .skill-btn {
+            width: 60px;
+            height: 60px;
+            background: #333;
+            border: 2px solid #555;
+            border-radius: 10px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+        .skill-btn:hover {
+            background: #444;
+            border-color: #0ff;
+        }
+        .skill-btn.onCooldown {
+            opacity: 0.5;
+        }
+        .skill-icon { font-size: 24px; }
+        .skill-key { font-size: 10px; color: #aaa; margin-top: 5px; }
+        #inventoryPanel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+            width: 200px;
+        }
+        #inventoryPanel h3 { color: #ff0; margin-bottom: 10px; }
+        .inventory-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 5px;
+        }
+        .inv-slot {
+            width: 40px;
+            height: 40px;
+            background: #222;
+            border: 1px solid #444;
+            border-radius: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+        #questPanel {
+            position: absolute;
+            bottom: 100px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #444;
+            width: 250px;
+        }
+        #questPanel h3 { color: #f90; margin-bottom: 10px; }
+        .quest-item {
+            padding: 5px;
+            margin: 5px 0;
+            background: #222;
+            border-radius: 5px;
+            font-size: 12px;
+        }
+        .quest-complete { color: #0f0; }
+        .quest-active { color: #ff0; }
+        #dialogBox {
+            position: absolute;
+            bottom: 180px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 20px;
+            border-radius: 10px;
+            border: 2px solid #0ff;
+            width: 500px;
+            display: none;
+            pointer-events: auto;
+        }
+        #dialogText {
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+        #dialogOptions {
+            display: flex;
+            gap: 10px;
+        }
+        .dialog-btn {
+            padding: 8px 15px;
+            background: #333;
+            border: 1px solid #555;
+            border-radius: 5px;
+            color: #fff;
+            cursor: pointer;
+        }
+        .dialog-btn:hover {
+            background: #444;
+            border-color: #0ff;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui">
+        <div id="characterPanel">
+            <h3>🧙 角色信息</h3>
+            <div class="char-stat">
+                <span class="char-label">名称:</span>
+                <span class="char-value">勇者</span>
+            </div>
+            <div class="char-stat">
+                <span class="char-label">等级:</span>
+                <span class="char-value" id="level">1</span>
+            </div>
+            <div class="char-stat">
+                <span class="char-label">HP:</span>
+                <span class="char-value" id="hpText">100/100</span>
+            </div>
+            <div class="bar-container" id="healthBar">
+                <div class="bar-fill" style="width: 100%"></div>
+            </div>
+            <div class="char-stat">
+                <span class="char-label">MP:</span>
+                <span class="char-value" id="mpText">50/50</span>
+            </div>
+            <div class="bar-container" id="manaBar">
+                <div class="bar-fill" style="width: 100%"></div>
+            </div>
+            <div class="char-stat">
+                <span class="char-label">EXP:</span>
+                <span class="char-value" id="expText">0/100</span>
+            </div>
+            <div class="bar-container" id="expBar">
+                <div class="bar-fill" style="width: 0%"></div>
+            </div>
+            <div class="char-stat">
+                <span class="char-label">攻击力:</span>
+                <span class="char-value" id="attack">10</span>
+            </div>
+            <div class="char-stat">
+                <span class="char-label">防御力:</span>
+                <span class="char-value" id="defense">5</span>
+            </div>
+        </div>
+        
+        <div id="skillsPanel">
+            <div class="skill-btn" onclick="useSkill(0)">
+                <div class="skill-icon">⚔️</div>
+                <div class="skill-key">1</div>
+            </div>
+            <div class="skill-btn" onclick="useSkill(1)">
+                <div class="skill-icon">🔥</div>
+                <div class="skill-key">2</div>
+            </div>
+            <div class="skill-btn" onclick="useSkill(2)">
+                <div class="skill-icon">❄️</div>
+                <div class="skill-key">3</div>
+            </div>
+            <div class="skill-btn" onclick="useSkill(3)">
+                <div class="skill-icon">💚</div>
+                <div class="skill-key">4</div>
+            </div>
+        </div>
+        
+        <div id="inventoryPanel">
+            <h3>🎒 背包</h3>
+            <div class="inventory-grid" id="inventoryGrid">
+                <div class="inv-slot">🗡️</div>
+                <div class="inv-slot">🛡️</div>
+                <div class="inv-slot">🧪</div>
+                <div class="inv-slot">💰</div>
+                <div class="inv-slot">🗝️</div>
+                <div class="inv-slot">📜</div>
+                <div class="inv-slot"></div>
+                <div class="inv-slot"></div>
+                <div class="inv-slot"></div>
+                <div class="inv-slot"></div>
+                <div class="inv-slot"></div>
+                <div class="inv-slot"></div>
+            </div>
+        </div>
+        
+        <div id="questPanel">
+            <h3>📋 任务</h3>
+            <div class="quest-item quest-active">• 击败10个史莱姆 (3/10)</div>
+            <div class="quest-item quest-active">• 收集5个魔法水晶 (2/5)</div>
+            <div class="quest-item quest-complete">✓ 寻找村庄 (完成)</div>
+        </div>
+        
+        <div id="dialogBox">
+            <div id="dialogText"></div>
+            <div id="dialogOptions"></div>
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-bundle.js"></script>
+    <script>
+        // Character State
+        const character = {
+            name: '勇者',
+            level: 1,
+            hp: 100,
+            maxHp: 100,
+            mp: 50,
+            maxMp: 50,
+            exp: 0,
+            expToLevel: 100,
+            attack: 10,
+            defense: 5,
+            position: { x: 0, z: 0 },
+            rotation: 0,
+            moveSpeed: 0.08,
+            isMoving: false
+        };
+
+        // Skills
+        const skills = [
+            { name: '斩击', damage: 15, manaCost: 5, cooldown: 500, lastUsed: 0 },
+            { name: '火球', damage: 30, manaCost: 15, cooldown: 1000, lastUsed: 0 },
+            { name: '冰冻', damage: 20, manaCost: 20, cooldown: 1500, lastUsed: 0 },
+            { name: '治愈', heal: 40, manaCost: 25, cooldown: 2000, lastUsed: 0 }
+        ];
+
+        // Input
+        const keys = {};
+
+        // Game objects
+        let engine, scene, camera, player;
+        let npcs = [];
+        let enemies = [];
+        let items = [];
+        let lastTime = 0;
+
+        // Dialog data
+        const dialogs = [
+            {
+                npc: '村长',
+                text: '欢迎来到新手村! 这里有你需要的一切。去打败一些史莱姆来提升等级吧!',
+                options: ['接受任务', '离开']
+            },
+            {
+                npc: '商人',
+                text: '需要购买物品吗? 我这里有各种药水和装备!',
+                options: ['购买药水', '购买装备', '离开']
+            }
+        ];
+
+        // Initialize
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', {
+                antialias: true,
+                alpha: false
+            });
+            
+            await engine.initialize();
+            scene = engine.createScene();
+            
+            // Camera (3rd person)
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 10, 12);
+            camera.lookAt(0, 0, 0);
+            
+            // Lighting
+            const ambientLight = scene.createLight('ambient', 'ambient');
+            ambientLight.setColor(new BoxEngine.Color(0.4, 0.4, 0.5));
+            ambientLight.setIntensity(0.6);
+            
+            const directionalLight = scene.createLight('sun', 'directional');
+            directionalLight.setDirection(-1, -2, -1);
+            directionalLight.setColor(new BoxEngine.Color(1, 0.95, 0.8));
+            directionalLight.setIntensity(1);
+            
+            // Create world
+            createWorld();
+            
+            // Create player
+            createPlayer();
+            
+            // Create NPCs
+            createNPCs();
+            
+            // Create enemies
+            spawnEnemies();
+            
+            // Create items
+            spawnItems();
+            
+            // Input
+            setupInput();
+            
+            // Start game loop
+            engine.startRenderLoop(update);
+            
+            console.log('RPG initialized');
+        }
+
+        function createWorld() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(60, 0.2, 60);
+            
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.3));
+            ground.setMaterial(groundMat);
+            
+            // Trees
+            for (let i = 0; i < 20; i++) {
+                const tree = scene.createMesh(`tree${i}`);
+                const x = (Math.random() - 0.5) * 50;
+                const z = (Math.random() - 0.5) * 50;
+                tree.setPosition(x, 1.5, z);
+                tree.setScale(1, 3, 1);
+                
+                const treeMat = new BoxEngine.Material(`treeMat${i}`);
+                treeMat.setColor(new BoxEngine.Color(0.2, 0.4, 0.2));
+                tree.setMaterial(treeMat);
+                
+                // Tree trunk
+                const trunk = scene.createMesh(`trunk${i}`);
+                trunk.setPosition(x, 0.5, z);
+                trunk.setScale(0.5, 1, 0.5);
+                
+                const trunkMat = new BoxEngine.Material(`trunkMat${i}`);
+                trunkMat.setColor(new BoxEngine.Color(0.4, 0.3, 0.2));
+                trunk.setMaterial(trunkMat);
+            }
+            
+            // Rocks
+            for (let i = 0; i < 10; i++) {
+                const rock = scene.createMesh(`rock${i}`);
+                const x = (Math.random() - 0.5) * 40;
+                const z = (Math.random() - 0.5) * 40;
+                rock.setPosition(x, 0.3, z);
+                rock.setScale(0.5 + Math.random() * 0.5, 0.3 + Math.random() * 0.3, 0.5 + Math.random() * 0.5);
+                
+                const rockMat = new BoxEngine.Material(`rockMat${i}`);
+                rockMat.setColor(new BoxEngine.Color(0.5, 0.5, 0.5));
+                rock.setMaterial(rockMat);
+            }
+            
+            // Village buildings
+            createBuilding(-10, 0, -10, 4, 3, 4, [0.6, 0.4, 0.3]);
+            createBuilding(-10, 0, 5, 3, 2.5, 3, [0.5, 0.5, 0.6]);
+            createBuilding(10, 0, -5, 5, 3.5, 4, [0.4, 0.5, 0.4]);
+        }
+
+        function createBuilding(x, y, z, w, h, d, color) {
+            const building = scene.createMesh(`building${x}${z}`);
+            building.setPosition(x, h / 2, z);
+            building.setScale(w, h, d);
+            
+            const mat = new BoxEngine.Material(`buildingMat${x}${z}`);
+            mat.setColor(new BoxEngine.Color(color[0], color[1], color[2]));
+            building.setMaterial(mat);
+            
+            // Roof
+            const roof = scene.createMesh(`roof${x}${z}`);
+            roof.setPosition(x, h + 0.5, z);
+            roof.setScale(w + 0.5, 1, d + 0.5);
+            
+            const roofMat = new BoxEngine.Material(`roofMat${x}${z}`);
+            roofMat.setColor(new BoxEngine.Color(0.6, 0.2, 0.2));
+            roof.setMaterial(roofMat);
+        }
+
+        function createPlayer() {
+            player = scene.createMesh('player');
+            player.setPosition(0, 1, 0);
+            player.setScale(0.8, 1.5, 0.8);
+            
+            const playerMat = new BoxEngine.Material('playerMat');
+            playerMat.setColor(new BoxEngine.Color(0.2, 0.4, 0.8));
+            player.setMaterial(playerMat);
+        }
+
+        function createNPCs() {
+            const npcData = [
+                { x: -8, z: 0, color: [0.8, 0.6, 0.2], name: '村长' },
+                { x: -8, z: 8, color: [0.6, 0.2, 0.6], name: '商人' }
+            ];
+            
+            npcData.forEach((data, i) => {
+                const npc = scene.createMesh(`npc${i}`);
+                npc.setPosition(data.x, 1, data.z);
+                npc.setScale(0.8, 1.5, 0.8);
+                
+                const npcMat = new BoxEngine.Material(`npcMat${i}`);
+                npcMat.setColor(new BoxEngine.Color(data.color[0], data.color[1], data.color[2]));
+                npc.setMaterial(npcMat);
+                
+                // Name tag
+                const nameTag = scene.createMesh(`nameTag${i}`);
+                nameTag.setPosition(data.x, 2.5, data.z);
+                nameTag.setScale(1, 0.3, 0.1);
+                
+                const nameMat = new BoxEngine.Material(`nameMat${i}`);
+                nameMat.setColor(new BoxEngine.Color(1, 1, 0));
+                nameTag.setMaterial(nameMat);
+                
+                npcs.push({
+                    mesh: npc,
+                    nameTag: nameTag,
+                    name: data.name,
+                    position: { x: data.x, z: data.z }
+                });
+            });
+        }
+
+        function spawnEnemies() {
+            for (let i = 0; i < 8; i++) {
+                const enemy = scene.createMesh(`enemy${i}`);
+                const x = (Math.random() - 0.5) * 30;
+                const z = (Math.random() - 0.5) * 30;
+                enemy.setPosition(x, 0.5, z);
+                enemy.setScale(0.6, 0.8, 0.6);
+                
+                const enemyMat = new BoxEngine.Material(`enemyMat${i}`);
+                enemyMat.setColor(new BoxEngine.Color(0.2, 0.8, 0.2));
+                enemy.setMaterial(enemyMat);
+                
+                enemies.push({
+                    mesh: enemy,
+                    health: 20,
+                    damage: 5,
+                    position: { x, z },
+                    alive: true
+                });
+            }
+        }
+
+        function spawnItems() {
+            const itemData = [
+                { x: 5, z: 5, icon: '🧪', type: 'potion' },
+                { x: -5, z: -5, icon: '💰', type: 'gold' },
+                { x: 10, z: -10, icon: '🗝️', type: 'key' }
+            ];
+            
+            itemData.forEach((data, i) => {
+                const item = scene.createMesh(`item${i}`);
+                item.setPosition(data.x, 0.5, data.z);
+                item.setScale(0.4, 0.4, 0.4);
+                
+                const itemMat = new BoxEngine.Material(`itemMat${i}`);
+                itemMat.setColor(new BoxEngine.Color(1, 1, 0));
+                item.setMaterial(itemMat);
+                
+                items.push({
+                    mesh: item,
+                    type: data.type,
+                    collected: false
+                });
+            });
+        }
+
+        function update(time) {
+            const deltaTime = Math.min(time - lastTime, 50);
+            lastTime = time;
+            
+            // Player movement
+            const pos = player.getPosition();
+            let isMoving = false;
+            
+            if (keys['KeyW'] || keys['ArrowUp']) {
+                pos.z -= character.moveSpeed;
+                isMoving = true;
+            }
+            if (keys['KeyS'] || keys['ArrowDown']) {
+                pos.z += character.moveSpeed;
+                isMoving = true;
+            }
+            if (keys['KeyA'] || keys['ArrowLeft']) {
+                pos.x -= character.moveSpeed;
+                isMoving = true;
+            }
+            if (keys['KeyD'] || keys['ArrowRight']) {
+                pos.x += character.moveSpeed;
+                isMoving = true;
+            }
+            
+            // Clamp to world bounds
+            pos.x = Math.max(-25, Math.min(25, pos.x));
+            pos.z = Math.max(-25, Math.min(25, pos.z));
+            
+            player.setPosition(pos.x, pos.y, pos.z);
+            character.position.x = pos.x;
+            character.position.z = pos.z;
+            
+            // Camera follow
+            camera.setPosition(pos.x, 10, pos.z + 12);
+            camera.lookAt(pos.x, 1, pos.z);
+            
+            // Check NPC interactions
+            npcs.forEach(npc => {
+                const dist = Math.sqrt(
+                    Math.pow(pos.x - npc.position.x, 2) +
+                    Math.pow(pos.z - npc.position.z, 2)
+                );
+                
+                if (dist < 2 && keys['KeyE']) {
+                    showDialog(npc.name);
+                }
+            });
+            
+            // Check item pickups
+            items.forEach(item => {
+                if (!item.collected) {
+                    const iPos = item.mesh.getPosition();
+                    const dist = Math.sqrt(
+                        Math.pow(pos.x - iPos.x, 2) +
+                        Math.pow(pos.z - iPos.z, 2)
+                    );
+                    
+                    if (dist < 1) {
+                        item.collected = true;
+                        scene.removeMesh(item.mesh.getName());
+                        collectItem(item.type);
+                    }
+                }
+                
+                // Animate items
+                if (!item.collected) {
+                    const iPos = item.mesh.getPosition();
+                    item.mesh.setPosition(iPos.x, 0.5 + Math.sin(time * 0.003) * 0.2, iPos.z);
+                    item.mesh.setRotation(0, time * 0.002, 0);
+                }
+            });
+            
+            // Enemy AI (simple patrol)
+            enemies.forEach(enemy => {
+                if (!enemy.alive) return;
+                
+                const ePos = enemy.mesh.getPosition();
+                const dist = Math.sqrt(
+                    Math.pow(pos.x - ePos.x, 2) +
+                    Math.pow(pos.z - ePos.z, 2)
+                );
+                
+                // Chase player if close
+                if (dist < 8) {
+                    const dx = pos.x - ePos.x;
+                    const dz = pos.z - ePos.z;
+                    ePos.x += (dx / dist) * 0.02;
+                    ePos.z += (dz / dist) * 0.02;
+                    enemy.mesh.setPosition(ePos.x, ePos.y, ePos.z);
+                    enemy.mesh.setRotation(0, Math.atan2(dx, dz), 0);
+                }
+                
+                // Attack player
+                if (dist < 1.5) {
+                    // Auto-attack player
+                    if (time - enemy.lastAttack > 1000) {
+                        enemy.lastAttack = time;
+                        character.hp -= Math.max(0, enemy.damage - character.defense / 2);
+                        updateCharacterUI();
+                        
+                        if (character.hp <= 0) {
+                            respawn();
+                        }
+                    }
+                }
+            });
+        }
+
+        function useSkill(index) {
+            const skill = skills[index];
+            const now = Date.now();
+            
+            if (now - skill.lastUsed < skill.cooldown) {
+                return;
+            }
+            
+            if (character.mp < skill.manaCost) {
+                return;
+            }
+            
+            character.mp -= skill.manaCost;
+            skill.lastUsed = now;
+            
+            if (skill.heal) {
+                character.hp = Math.min(character.maxHp, character.hp + skill.heal);
+            } else {
+                // Find nearest enemy
+                let nearestEnemy = null;
+                let nearestDist = Infinity;
+                
+                enemies.forEach(enemy => {
+                    if (!enemy.alive) return;
+                    
+                    const ePos = enemy.mesh.getPosition();
+                    const dist = Math.sqrt(
+                        Math.pow(character.position.x - ePos.x, 2) +
+                        Math.pow(character.position.z - ePos.z, 2)
+                    );
+                    
+                    if (dist < 5 && dist < nearestDist) {
+                        nearestDist = dist;
+                        nearestEnemy = enemy;
+                    }
+                });
+                
+                if (nearestEnemy) {
+                    nearestEnemy.health -= skill.damage;
+                    
+                    if (nearestEnemy.health <= 0) {
+                        nearestEnemy.alive = false;
+                        scene.removeMesh(nearestEnemy.mesh.getName());
+                        character.exp += 25;
+                        character.gold = (character.gold || 0) + 10;
+                        
+                        if (character.exp >= character.expToLevel) {
+                            levelUp();
+                        }
+                    }
+                }
+            }
+            
+            updateCharacterUI();
+        }
+
+        function levelUp() {
+            character.level++;
+            character.exp -= character.expToLevel;
+            character.expToLevel = Math.floor(character.expToLevel * 1.5);
+            character.maxHp += 20;
+            character.hp = character.maxHp;
+            character.maxMp += 10;
+            character.mp = character.maxMp;
+            character.attack += 3;
+            character.defense += 2;
+            
+            alert(`升级到 ${character.level} 级!`);
+            updateCharacterUI();
+        }
+
+        function collectItem(type) {
+            switch (type) {
+                case 'potion':
+                    character.hp = Math.min(character.maxHp, character.hp + 30);
+                    break;
+                case 'gold':
+                    character.gold = (character.gold || 0) + 50;
+                    break;
+                case 'key':
+                    alert('获得钥匙!');
+                    break;
+            }
+            updateCharacterUI();
+        }
+
+        function respawn() {
+            character.hp = character.maxHp;
+            character.mp = character.maxMp;
+            player.setPosition(0, 1, 0);
+            character.position.x = 0;
+            character.position.z = 0;
+            updateCharacterUI();
+        }
+
+        function showDialog(npcName) {
+            const dialog = dialogs.find(d => d.npc === npcName);
+            if (!dialog) return;
+            
+            const dialogBox = document.getElementById('dialogBox');
+            const dialogText = document.getElementById('dialogText');
+            const dialogOptions = document.getElementById('dialogOptions');
+            
+            dialogText.textContent = dialog.text;
+            dialogOptions.innerHTML = '';
+            
+            dialog.options.forEach(option => {
+                const btn = document.createElement('button');
+                btn.className = 'dialog-btn';
+                btn.textContent = option;
+                btn.onclick = () => {
+                    dialogBox.style.display = 'none';
+                };
+                dialogOptions.appendChild(btn);
+            });
+            
+            dialogBox.style.display = 'block';
+        }
+
+        function updateCharacterUI() {
+            document.getElementById('level').textContent = character.level;
+            document.getElementById('hpText').textContent = `${Math.round(character.hp)}/${character.maxHp}`;
+            document.getElementById('mpText').textContent = `${Math.round(character.mp)}/${character.maxMp}`;
+            document.getElementById('expText').textContent = `${character.exp}/${character.expToLevel}`;
+            
+            document.querySelector('#healthBar .bar-fill').style.width = `${(character.hp / character.maxHp) * 100}%`;
+            document.querySelector('#manaBar .bar-fill').style.width = `${(character.mp / character.maxMp) * 100}%`;
+            document.querySelector('#expBar .bar-fill').style.width = `${(character.exp / character.expToLevel) * 100}%`;
+            
+            document.getElementById('attack').textContent = character.attack;
+            document.getElementById('defense').textContent = character.defense;
+        }
+
+        function setupInput() {
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                
+                // Skills
+                if (e.code === 'Digit1') useSkill(0);
+                if (e.code === 'Digit2') useSkill(1);
+                if (e.code === 'Digit3') useSkill(2);
+                if (e.code === 'Digit4') useSkill(3);
+            });
+            
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+        }
+
+        // Start game
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

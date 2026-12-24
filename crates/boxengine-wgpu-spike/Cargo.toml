@@ -1,0 +1,40 @@
+[package]
+name = "boxengine-wgpu-spike"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "P0 Spike 2/3: wgpu triangle on WebGPU and WebGL2 backends"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# `webgl` enables the GLES/WebGL2 backend used by wasm32. On native targets
+# wgpu always exposes Vulkan + GL (see `Instance::enabled_backend_features`),
+# so no extra backend feature is required for the host tests.
+wgpu = { workspace = true, features = ["webgl"] }
+pollster = { workspace = true }
+anyhow = { workspace = true }
+bytemuck = { version = "1", features = ["derive"] }
+glam = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+js-sys = { workspace = true }
+console_error_panic_hook = { workspace = true }
+web-sys = { workspace = true, features = [
+    "Window",
+    "Document",
+    "HtmlCanvasElement",
+    "console",
+] }
+
+[features]
+default = []
+
+# The bundled wasm-opt rejects wgpu's bulk-memory ops unless extra flags are
+# passed; this preview package is not part of the 2.5 MiB core budget.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

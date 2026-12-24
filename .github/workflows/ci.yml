@@ -1,0 +1,239 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust:
+    name: Rust (check + test)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Cache cargo
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-cargo-
+
+    - name: cargo check
+      run: cargo check --workspace
+
+    - name: cargo test
+      run: cargo test --workspace
+
+    - name: Setup Node.js (MCP smoke client)
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    # Speaks MCP over stdio to the debug binary cargo just built: initialize,
+    # tools/list, a few tools/call, resources/read, prompts/get.
+    - name: MCP smoke (stdio handshake + 15 tools)
+      run: node tools/mcp-smoke.mjs
+
+  javascript:
+    name: JavaScript (typecheck + test + build)
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+        cache-dependency-path: js/package-lock.json
+
+    - name: Install dependencies
+      run: npm --prefix js ci --no-audit --no-fund
+
+    - name: Typecheck
+      run: npm --prefix js run typecheck
+
+    - name: Unit tests
+      run: npm --prefix js test
+
+    - name: Build JS + browser bundle
+      run: npm --prefix js run build:js
+
+  packages:
+    name: npm/PHP package installability
+    runs-on: ubuntu-latest
+    needs: [wasm, javascript]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+        cache-dependency-path: js/package-lock.json
+
+    - name: Install JS dependencies
+      run: npm --prefix js ci --no-audit --no-fund
+
+    - name: Download WASM artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: wasm-build
+        path: .
+
+    - name: Mirror WASM into the npm package
+      run: node tools/sync-pkg.mjs
+
+    - name: Build JS bundle
+      run: npm --prefix js run build:js
+
+    - name: Pack, install and import every public entry point
+      run: node tools/verify-packages.mjs --skip-build
+
+  demos:
+    name: Demo manifest + badges
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Install docs dependencies
+      run: npm --prefix js ci --no-audit --no-fund
+
+    - name: Build and verify the static docs site
+      run: |
+        node tools/build-docs-site.mjs
+        node tools/verify-docs-site.mjs
+
+    - name: Verify demo manifest covers every HTML
+      run: node tools/verify-demos.mjs
+
+    - name: Verify the committed texture fixture is byte-stable
+      run: node tools/make-boxscene-texture.mjs --check
+
+    - name: Build badge-injected demos
+      run: node tools/build-demos.mjs
+
+    - name: Verify capability matrix
+      run: node tools/verify-capability-matrix.mjs
+    - name: Verify API surface is up to date
+      run: node tools/build-api-surface.mjs --check
+
+  wasm:
+    name: WASM build
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+
+    - name: Install wasm-pack
+      uses: jetli/wasm-pack-action@v0.4.0
+      with:
+        version: 'latest'
+
+    - name: Cache cargo
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: ${{ runner.os }}-wasm-cargo-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-wasm-cargo-
+
+    - name: Build WASM
+      run: |
+        cd crates/boxengine-wasm
+        wasm-pack build --target web --out-dir ../../pkg --release
+
+    # Gameplay package (ported from BoxUniverse). Its bundled wasm-opt pass is
+    # off in Cargo.toml; -Oz runs here with the features it needs enabled.
+    - name: Build gameplay WASM package
+      run: |
+        cd crates/boxengine-gameplay-wasm
+        wasm-pack build --target web --out-dir ../../gameplay-pkg --release
+        cd ../..
+        node tools/optimize-wasm.mjs gameplay-pkg/boxengine_gameplay_wasm_bg.wasm --enable-bulk-memory --enable-nontrapping-float-to-int
+
+    - name: Upload WASM artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: wasm-build
+        path: |
+          pkg/
+          gameplay-pkg/
+
+  e2e:
+    name: E2E pixel verification (real browser)
+    runs-on: ubuntu-latest
+    needs: [wasm, javascript]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+        cache-dependency-path: js/package-lock.json
+
+    - name: Install JS dependencies
+      run: npm --prefix js ci --no-audit --no-fund
+
+    - name: Download WASM artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: wasm-build
+        path: pkg/
+
+    - name: Install Playwright Chromium
+      run: npx --prefix js playwright install --with-deps chromium
+
+    - name: Build JS bundle
+      run: npm --prefix js run build:js
+
+    - name: Run e2e
+      run: npm --prefix js run test:e2e
+      env:
+        PW_CHANNEL: chromium
+
+    - name: Upload traces on failure
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: playwright-traces
+        path: js/test-results/
+        retention-days: 7

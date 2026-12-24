@@ -1,0 +1,13 @@
+[package]
+name = "boxengine-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine (RustWASM) MCP server: verified capabilities, API surface, demos and docs for AI agents"
+publish = false
+
+[dependencies]
+# `.boxscene` validation runs the same code the engine ships in its WASM build.
+boxengine-format = { path = "../boxengine-format" }
+serde = { workspace = true }
+serde_json = { workspace = true }

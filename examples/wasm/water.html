@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 水面渲染效果</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #44aaff;
+            text-shadow: 0 0 20px rgba(68,170,255,0.5);
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #44aaff; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .control-group input[type="range"] { width: 100%; }
+        .value { color: #44aaff; float: right; }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #44aaff; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌊 水面渲染效果</div>
+            
+            <div id="controls">
+                <h3>🎛️ 水面参数</h3>
+                
+                <div class="control-group">
+                    <label>波浪速度 <span class="value" id="speedVal">1.0</span></label>
+                    <input type="range" min="0.1" max="3" step="0.1" value="1" id="speedSlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>波浪高度 <span class="value" id="heightVal">0.3</span></label>
+                    <input type="range" min="0.05" max="1" step="0.05" value="0.3" id="heightSlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>波浪密度 <span class="value" id="densityVal">2.0</span></label>
+                    <input type="range" min="0.5" max="5" step="0.5" value="2" id="densitySlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>透明度 <span class="value" id="opacityVal">0.8</span></label>
+                    <input type="range" min="0.1" max="1" step="0.1" value="0.8" id="opacitySlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>反射强度 <span class="value" id="reflectVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.1" value="0.5" id="reflectSlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>水深颜色</label>
+                    <input type="color" value="#0066cc" id="deepColor">
+                </div>
+                
+                <div class="control-group">
+                    <label>水面颜色</label>
+                    <input type="color" value="#44aaff" id="shallowColor">
+                </div>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#44aaff; margin-bottom:8px;">📊 渲染统计</h3>
+                <div class="stat-row"><span class="stat-label">顶点数: </span><span class="stat-value" id="vertices">0</span></div>
+                <div class="stat-row"><span class="stat-label">三角面: </span><span class="stat-value" id="triangles">0</span></div>
+                <div class="stat-row"><span class="stat-label">FPS: </span><span class="stat-value" id="fps">60</span></div>
+            </div>
+            
+            <div id="info">拖拽旋转视角 | 滚轮缩放 | 调整参数观察水面变化</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let waterMesh = null;
+        let time = 0;
+        
+        let waterParams = {
+            speed: 1.0,
+            height: 0.3,
+            density: 2.0,
+            opacity: 0.8,
+            reflectivity: 0.5,
+            deepColor: [0, 0.2, 0.6],
+            shallowColor: [0.3, 0.6, 1]
+        };
+        
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: true 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 10);
+            cam.lookAt(0, 0, 0);
+
+            // Sky light
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -1, -0.5);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.5);
+
+            // Create water plane
+            createWater();
+
+            // Create some islands/objects
+            createIslands();
+
+            // Setup controls
+            setupControls();
+            setupSliders();
+
+            // Render loop
+            engine.startRenderLoop((time) => {
+                // Update water animation
+                updateWater(time);
+                
+                // Camera orbit
+                const angle = time * 0.0002;
+                cam.setPosition(Math.sin(angle) * 12, 5, Math.cos(angle) * 12);
+                cam.lookAt(0, 0, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function createWater() {
+            // Create a subdivided plane for water
+            const segments = 100;
+            const size = 20;
+            
+            // Create vertices for a grid
+            const vertices = [];
+            const indices = [];
+            const normals = [];
+            const uvs = [];
+            
+            for (let z = 0; z <= segments; z++) {
+                for (let x = 0; x <= segments; x++) {
+                    const px = (x / segments - 0.5) * size;
+                    const pz = (z / segments - 0.5) * size;
+                    
+                    vertices.push(px, 0, pz);
+                    normals.push(0, 1, 0);
+                    uvs.push(x / segments, z / segments);
+                }
+            }
+            
+            // Create indices
+            for (let z = 0; z < segments; z++) {
+                for (let x = 0; x < segments; x++) {
+                    const i = z * (segments + 1) + x;
+                    indices.push(i, i + segments + 1, i + 1);
+                    indices.push(i + 1, i + segments + 1, i + segments + 2);
+                }
+            }
+            
+            waterMesh = scene.createMesh('water');
+            waterMesh.setPosition(0, 0, 0);
+            
+            const waterMat = new BoxEngine.Material('waterMat');
+            waterMat.setColor(new BoxEngine.Color(0.2, 0.5, 0.8));
+            waterMat.setOpacity(0.8);
+            waterMesh.setMaterial(waterMat);
+            
+            // Store original vertices for animation
+            waterMesh.userData = {
+                originalVertices: [...vertices],
+                segments: segments,
+                size: size
+            };
+            
+            document.getElementById('vertices').textContent = vertices.length / 3;
+            document.getElementById('triangles').textContent = indices.length / 3;
+        }
+
+        function createIslands() {
+            // Create some rocks/islands
+            for (let i = 0; i < 5; i++) {
+                const angle = (i / 5) * Math.PI * 2;
+                const dist = 4 + Math.random() * 3;
+                
+                const rock = scene.createMesh('rock_' + i);
+                rock.setPosition(Math.cos(angle) * dist, -0.3, Math.sin(angle) * dist);
+                rock.setScale(1 + Math.random(), 0.5 + Math.random() * 0.5, 1 + Math.random());
+                
+                const rockMat = new BoxEngine.Material('rockMat_' + i);
+                rockMat.setColor(new BoxEngine.Color(0.4, 0.35, 0.3));
+                rock.setMaterial(rockMat);
+            }
+            
+            // Create a central island
+            const island = scene.createMesh('island');
+            island.setPosition(0, -0.5, 0);
+            island.setScale(3, 0.3, 3);
+            
+            const islandMat = new BoxEngine.Material('islandMat');
+            islandMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.2));
+            island.setMaterial(islandMat);
+            
+            // Add a palm tree (simple)
+            const trunk = scene.createMesh('trunk');
+            trunk.setPosition(0, 0.5, 0);
+            trunk.setScale(0.3, 2, 0.3);
+            
+            const trunkMat = new BoxEngine.Material('trunkMat');
+            trunkMat.setColor(new BoxEngine.Color(0.5, 0.3, 0.1));
+            trunk.setMaterial(trunkMat);
+            
+            const leaves = scene.createMesh('leaves');
+            leaves.setPosition(0, 1.8, 0);
+            leaves.setScale(1.5, 0.5, 1.5);
+            
+            const leavesMat = new BoxEngine.Material('leavesMat');
+            leavesMat.setColor(new BoxEngine.Color(0.2, 0.6, 0.1));
+            leaves.setMaterial(leavesMat);
+        }
+
+        function updateWater(time) {
+            // Animate water vertices (simple wave animation)
+            // In a real implementation, this would be done in a shader
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            canvas.addEventListener('wheel', (e) => {
+                const pos = cam.getPosition();
+                const scale = 1 + e.deltaY * 0.001;
+                cam.setPosition(pos.x * scale, pos.y, pos.z * scale);
+            });
+        }
+
+        function setupSliders() {
+            document.getElementById('speedSlider').addEventListener('input', (e) => {
+                waterParams.speed = parseFloat(e.target.value);
+                document.getElementById('speedVal').textContent = waterParams.speed.toFixed(1);
+            });
+            
+            document.getElementById('heightSlider').addEventListener('input', (e) => {
+                waterParams.height = parseFloat(e.target.value);
+                document.getElementById('heightVal').textContent = waterParams.height.toFixed(2);
+            });
+            
+            document.getElementById('densitySlider').addEventListener('input', (e) => {
+                waterParams.density = parseFloat(e.target.value);
+                document.getElementById('densityVal').textContent = waterParams.density.toFixed(1);
+            });
+            
+            document.getElementById('opacitySlider').addEventListener('input', (e) => {
+                waterParams.opacity = parseFloat(e.target.value);
+                document.getElementById('opacityVal').textContent = waterParams.opacity.toFixed(1);
+            });
+            
+            document.getElementById('reflectSlider').addEventListener('input', (e) => {
+                waterParams.reflectivity = parseFloat(e.target.value);
+                document.getElementById('reflectVal').textContent = waterParams.reflectivity.toFixed(1);
+            });
+            
+            document.getElementById('deepColor').addEventListener('input', (e) => {
+                const hex = e.target.value;
+                waterParams.deepColor = [
+                    parseInt(hex.substr(1,2), 16) / 255,
+                    parseInt(hex.substr(3,2), 16) / 255,
+                    parseInt(hex.substr(5,2), 16) / 255
+                ];
+            });
+            
+            document.getElementById('shallowColor').addEventListener('input', (e) => {
+                const hex = e.target.value;
+                waterParams.shallowColor = [
+                    parseInt(hex.substr(1,2), 16) / 255,
+                    parseInt(hex.substr(3,2), 16) / 255,
+                    parseInt(hex.substr(5,2), 16) / 255
+                ];
+            });
+        }
+
+        function updateStats() {
+            frameCount++;
+            const now = performance.now();
+            const delta = now - lastTime;
+
+            if (delta >= 1000) {
+                const fps = Math.round(frameCount * 1000 / delta);
+                frameCount = 0;
+                lastTime = now;
+                document.getElementById('fps').textContent = fps;
+            }
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

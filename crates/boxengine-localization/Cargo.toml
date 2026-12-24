@@ -1,0 +1,10 @@
+[package]
+name = "boxengine-localization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Localization system for BoxEngine (ported from BoxUniverse)"
+
+[dependencies]
+thiserror = "1"
+tracing = { workspace = true }

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine 历史 TS 路径 — 完整 PBR 纹理绑定</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0b0d14; color: #e6e8ee; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 310px; padding: 18px; background: rgba(18, 20, 30, 0.96); border-right: 1px solid rgba(255,255,255,0.1); overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 16px; color: #62b6ff; margin-bottom: 8px; }
+        p { font-size: 12px; line-height: 1.6; color: #9aa3b4; margin-bottom: 14px; }
+        h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #7f8aa0; margin: 14px 0 6px; }
+        button { width: 100%; padding: 7px 9px; margin: 3px 0; background: rgba(98,182,255,0.12); color: #8ccaff; border: 1px solid rgba(98,182,255,0.3); border-radius: 5px; cursor: pointer; font-size: 12px; text-align: left; }
+        button.active { background: rgba(98,182,255,0.32); color: #fff; }
+        label { display: flex; justify-content: space-between; font-size: 12px; color: #c3cbd8; margin: 9px 0 3px; }
+        input[type=range] { width: 100%; }
+        #stats { position: absolute; top: 12px; right: 12px; padding: 8px 12px; border-radius: 6px; background: rgba(0,0,0,0.65); font: 12px/1.5 monospace; color: #a9d8ff; }
+        #diag { font: 11px/1.6 monospace; color: #93a4bd; white-space: pre; }
+        code { color: #8ccaff; }
+        body.embed #sidebar, body.embed #stats { display: none; }
+    </style>
+</head>
+<body>
+<div id="container">
+    <div id="sidebar">
+        <h1>历史 TS 路径 · 全槽位 PBR 纹理</h1>
+        <p>通过 <code>engine.createTexture()</code> 与 <code>Material.set*Map()</code> 绑定 albedo / normal / roughness / metallic / emissive / occlusion 六个槽位；各槽位独立 UV repeat/offset，贴图由 Canvas2D 程序化生成，页面不直接调用 WebGL。</p>
+        <h2>材质贴图槽位</h2>
+        <button id="slot-albedo" class="active">albedo · 基础色 (sRGB)</button>
+        <button id="slot-normal" class="active">normal · 切线空间法线 (导数 TBN)</button>
+        <button id="slot-roughness" class="active">roughness · 粗糙度 (G 通道)</button>
+        <button id="slot-metallic" class="active">metallic · 金属度 (B 通道)</button>
+        <button id="slot-emissive" class="active">emissive · 自发光 (sRGB)</button>
+        <button id="slot-occlusion" class="active">occlusion · 环境遮蔽 (R 通道)</button>
+        <h2>参数</h2>
+        <label>UV Repeat <span id="repeatVal">2</span></label>
+        <input id="repeat" type="range" min="1" max="4" step="1" value="2">
+        <label>Normal Scale <span id="normalVal">1.0</span></label>
+        <input id="normalScale" type="range" min="0" max="2" step="0.1" value="1">
+        <label>Occlusion Strength <span id="aoVal">1.0</span></label>
+        <input id="occlusionStrength" type="range" min="0" max="1" step="0.1" value="1">
+        <h2>渲染管线</h2>
+        <button id="togglePbr" class="active">PBR：开启</button>
+        <button id="toggleShadow" class="active">方向光阴影：开启</button>
+        <h2>诊断</h2>
+        <div id="diag"></div>
+    </div>
+    <div id="viewport">
+        <canvas id="canvas3d"></canvas>
+        <div id="stats">initializing…</div>
+    </div>
+</div>
+<script src="../../js/dist/boxengine-browser.js"></script>
+<script>
+(async function () {
+    const embedded = new URLSearchParams(location.search).has('embed');
+    if (embedded) document.body.classList.add('embed');
+
+    const engine = new BoxEngine('canvas3d');
+    await engine.initialize();
+    const scene = engine.createScene('main');
+
+    const cam = scene.createCamera('main');
+    cam.setPosition(7, 5.5, 9);
+    cam.setTarget(0, 1, 0);
+    cam.setPerspective(45, 0.1, 200);
+
+    const sun = scene.createLight('sun', 'directional');
+    sun.setDirection(-1, -2, -1);
+    sun.setColor(1, 0.96, 0.88);
+    sun.setIntensity(2.2);
+    sun.setCastShadow(true);
+
+    const fill = scene.createLight('fill', 'point');
+    fill.setPosition(-5, 4, -4);
+    fill.setColor(0.5, 0.65, 1.0);
+    fill.setIntensity(0.7);
+
+    const ambient = scene.createLight('ambient', 'ambient');
+    ambient.setColor(0.55, 0.65, 0.85);
+    ambient.setIntensity(0.6);
+
+    // 256×256 height field shared by albedo, normal and occlusion maps.
+    const SIZE = 256;
+    const CELL = 64;
+    const heightAt = (x, y) => {
+        const gx = x % CELL, gy = y % CELL;
+        const seam = Math.min(gx, CELL - gx, gy, CELL - gy) < 4 ? 0.0 : 1.0;
+        const micro = 0.65 + 0.35 * Math.sin(x * 0.19) * Math.cos(y * 0.19);
+        // Low-frequency macro variation so UV repeat changes are observable.
+        const macro = 0.62 + 0.38 * Math.sin(x * 0.0245 + 0.6) * Math.cos(y * 0.0245 - 0.3);
+        return seam * micro * macro;
+    };
+
+    function paint(kind) {
+        const c = document.createElement('canvas');
+        c.width = SIZE;
+        c.height = SIZE;
+        const ctx = c.getContext('2d');
+        const img = ctx.createImageData(SIZE, SIZE);
+        const d = img.data;
+        for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+                const i = (y * SIZE + x) * 4;
+                const tile = (Math.floor(x / CELL) + Math.floor(y / CELL)) % 2;
+                const h = heightAt(x, y);
+                if (kind === 'albedo') {
+                    const base = tile ? [232, 199, 160] : [77, 111, 154];
+                    const k = 0.35 + 0.65 * h;
+                    d[i] = base[0] * k; d[i + 1] = base[1] * k; d[i + 2] = base[2] * k; d[i + 3] = 255;
+                } else if (kind === 'normal') {
+                    const dx = heightAt(x + 1, y) - heightAt(x - 1, y);
+                    const dy = heightAt(x, y + 1) - heightAt(x, y - 1);
+                    let nx = -dx * 1.4, ny = -dy * 1.4, nz = 1.0;
+                    const len = Math.hypot(nx, ny, nz) || 1;
+                    nx /= len; ny /= len; nz /= len;
+                    d[i] = Math.round(127.5 + nx * 127.5);
+                    d[i + 1] = Math.round(127.5 + ny * 127.5);
+                    d[i + 2] = Math.round(127.5 + nz * 127.5);
+                    d[i + 3] = 255;
+                } else if (kind === 'roughness') {
+                    const v = tile ? 42 : 235;
+                    d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+                } else if (kind === 'metallic') {
+                    const b = tile ? 235 : 15;
+                    d[i] = 0; d[i + 1] = 0; d[i + 2] = b; d[i + 3] = 255;
+                } else if (kind === 'emissive') {
+                    const cx = x - SIZE / 2, cy = y - SIZE / 2;
+                    const glow = Math.sin(cx * 0.16) * Math.sin(cy * 0.16) > 0.25 ? 1 : 0;
+                    d[i] = glow ? 255 : 0;
+                    d[i + 1] = glow ? 150 : 0;
+                    d[i + 2] = glow ? 35 : 0;
+                    d[i + 3] = 255;
+                } else {
+                    const v = Math.round(70 + 185 * h);
+                    d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+                }
+            }
+        }
+        ctx.putImageData(img, 0, 0);
+        return c;
+    }
+
+    const kinds = ['albedo', 'normal', 'roughness', 'metallic', 'emissive', 'occlusion'];
+    const textures = {};
+    for (const kind of kinds) {
+        const tex = engine.createTexture();
+        tex.loadFromCanvas(paint(kind));
+        tex.setRepeat(2, 2);
+        textures[kind] = tex;
+    }
+
+    const groundTex = engine.createTexture();
+    groundTex.loadFromCanvas(paint('albedo'));
+    groundTex.setRepeat(8, 8);
+
+    const pillarTex = engine.createTexture();
+    pillarTex.loadFromCanvas(paint('albedo'));
+    pillarTex.setRepeat(2, 2);
+    const pillarNormalTex = engine.createTexture();
+    pillarNormalTex.loadFromCanvas(paint('normal'));
+    pillarNormalTex.setRepeat(2, 2);
+
+    const ground = scene.createMesh('ground');
+    ground.setGeometry(Geometry.box(18, 0.2, 18));
+    ground.setPosition(0, -0.1, 0);
+    ground.setColor(0.85, 0.85, 0.85, 1);
+    ground.getMaterial().setRoughness(0.85).setMetallic(0.0).setMap(groundTex);
+
+    const hero = scene.createMesh('hero');
+    hero.setGeometry(Geometry.sphere(1.2, 44, 26));
+    hero.setPosition(0, 1.2, 0);
+    hero.setColor(1, 1, 1, 1);
+    // Factor 1.0 so the G/B map channels drive roughness and metallic directly.
+    hero.getMaterial()
+        .setRoughness(1.0).setMetallic(1.0)
+        .setEmissive(1, 0.75, 0.3).setEmissiveIntensity(1.5)
+        .setNormalScale(1.0).setOcclusionStrength(1.0)
+        .setMap(textures.albedo)
+        .setNormalMap(textures.normal)
+        .setRoughnessMap(textures.roughness)
+        .setMetallicMap(textures.metallic)
+        .setEmissiveMap(textures.emissive)
+        .setOcclusionMap(textures.occlusion);
+
+    const pillar = scene.createMesh('pillar');
+    pillar.setGeometry(Geometry.box(1.0, 2.6, 1.0));
+    pillar.setPosition(2.7, 1.3, -1.4);
+    pillar.setColor(1, 1, 1, 1);
+    pillar.getMaterial().setRoughness(0.6).setMetallic(0.1)
+        .setMap(pillarTex).setNormalMap(pillarNormalTex);
+
+    const enabled = { albedo: true, normal: true, roughness: true, metallic: true, emissive: true, occlusion: true };
+    let repeat = 2;
+    let pbrOn = true;
+    let shadowOn = true;
+
+    const setters = {
+        albedo: (v) => {
+            hero.getMaterial().setMap(v ? textures.albedo : null);
+            ground.getMaterial().setMap(v ? groundTex : null);
+            pillar.getMaterial().setMap(v ? pillarTex : null);
+        },
+        normal: (v) => {
+            hero.getMaterial().setNormalMap(v ? textures.normal : null);
+            pillar.getMaterial().setNormalMap(v ? pillarNormalTex : null);
+        },
+        roughness: (v) => hero.getMaterial().setRoughnessMap(v ? textures.roughness : null),
+        metallic: (v) => hero.getMaterial().setMetallicMap(v ? textures.metallic : null),
+        emissive: (v) => hero.getMaterial().setEmissiveMap(v ? textures.emissive : null),
+        occlusion: (v) => hero.getMaterial().setOcclusionMap(v ? textures.occlusion : null),
+    };
+
+    function apply() {
+        for (const kind of kinds) {
+            setters[kind](enabled[kind]);
+            const btn = document.getElementById('slot-' + kind);
+            btn.classList.toggle('active', enabled[kind]);
+            btn.textContent = kind + ' · ' + (enabled[kind] ? '开' : '关');
+        }
+        for (const kind of kinds) textures[kind].setRepeat(repeat, repeat);
+        pillarTex.setRepeat(repeat, repeat);
+        pillarNormalTex.setRepeat(repeat, repeat);
+        document.getElementById('repeatVal').textContent = String(repeat);
+        document.getElementById('normalVal').textContent = hero.getMaterial().getNormalScale().toFixed(1);
+        document.getElementById('aoVal').textContent = hero.getMaterial().getOcclusionStrength().toFixed(1);
+        document.getElementById('togglePbr').classList.toggle('active', pbrOn);
+        document.getElementById('togglePbr').textContent = 'PBR：' + (pbrOn ? '开启' : '关闭');
+        document.getElementById('toggleShadow').classList.toggle('active', shadowOn);
+        document.getElementById('toggleShadow').textContent = '方向光阴影：' + (shadowOn ? '开启' : '关闭');
+        engine.render();
+        const texStats = engine.getTextureStats();
+        const shadowStats = engine.getShadowStats();
+        document.getElementById('diag').textContent =
+            Object.keys(texStats.slots).map((k) => k + ': ' + (texStats.slots[k] ? 'bound' : '—')).join('\n') +
+            '\nunique textures: ' + texStats.boundTextures +
+            '\nPBR: ' + pbrOn + '  shadow passes: ' + shadowStats.passes;
+        document.getElementById('stats').textContent =
+            'WebGL2 · legacy TS · ' + texStats.boundTextures + ' PBR maps · PBR ' +
+            (pbrOn ? 'on' : 'off') + ' · shadows ' + (shadowOn ? 'on' : 'off');
+    }
+
+    for (const kind of kinds) {
+        document.getElementById('slot-' + kind).addEventListener('click', () => {
+            enabled[kind] = !enabled[kind];
+            apply();
+        });
+    }
+    document.getElementById('repeat').addEventListener('input', (e) => { repeat = parseInt(e.target.value, 10); apply(); });
+    document.getElementById('normalScale').addEventListener('input', (e) => {
+        hero.getMaterial().setNormalScale(parseFloat(e.target.value)); apply();
+    });
+    document.getElementById('occlusionStrength').addEventListener('input', (e) => {
+        hero.getMaterial().setOcclusionStrength(parseFloat(e.target.value)); apply();
+    });
+    document.getElementById('togglePbr').addEventListener('click', () => {
+        pbrOn = !pbrOn; engine.setPbrEnabled(pbrOn); apply();
+    });
+    document.getElementById('toggleShadow').addEventListener('click', () => {
+        shadowOn = !shadowOn; engine.setShadowsEnabled(shadowOn); apply();
+    });
+
+    apply();
+    requestAnimationFrame(function frame() { engine.render(); requestAnimationFrame(frame); });
+
+    window.__pbrMapsDemo = {
+        engine,
+        scene,
+        hero,
+        toggleSlot: (kind, on) => { enabled[kind] = on !== false; apply(); },
+        setRepeat: (n) => { repeat = n; apply(); },
+        setNormalScale: (v) => { hero.getMaterial().setNormalScale(v); apply(); },
+        setOcclusionStrength: (v) => { hero.getMaterial().setOcclusionStrength(v); apply(); },
+        setPbr: (v) => { pbrOn = v; engine.setPbrEnabled(v); apply(); },
+        setShadows: (v) => { shadowOn = v; engine.setShadowsEnabled(v); apply(); },
+        getStats: () => ({ texture: engine.getTextureStats(), shadow: engine.getShadowStats() }),
+    };
+})();
+</script>
+</body>
+</html>

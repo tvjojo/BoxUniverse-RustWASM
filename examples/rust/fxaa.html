@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3 · Rust WebGL2 · FXAA</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const params = new URLSearchParams(location.search);
+const startOn = params.get('fxaa') !== '0';
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 4.5, 13, 0, 2, -3);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.025, 0.035, 0.06, 1);
+engine.set_ambient_color(0.18, 0.18, 0.22);
+// FXAA is a display-space pass: disable MSAA so the comparison is honest.
+engine.set_msaa(1);
+
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, -2);
+engine.set_scale('ground', 26, 1, 26);
+engine.set_color('ground', 0.28, 0.29, 0.33, 1);
+
+// Rotated silhouettes are the clearest aliasing targets.
+const boxes = [
+  { name: 'slab', pos: [0, 2.2, -3], scale: [7.5, 5.5, 7.5], rot: [0.18, 0.38, 0.12], color: [0.85, 0.38, 0.28] },
+  { name: 'wedge', pos: [-5, 1.2, 0.5], scale: [3.2, 3.8, 3.2], rot: [0.3, -0.5, 0.25], color: [0.3, 0.58, 0.88] },
+  { name: 'tower', pos: [5.2, 2.4, -4.5], scale: [2.0, 6.5, 2.0], rot: [0.05, 0.7, 0.08], color: [0.88, 0.78, 0.34] },
+];
+for (const b of boxes) {
+  engine.create_mesh(b.name, 'box');
+  engine.set_position(b.name, ...b.pos);
+  engine.set_scale(b.name, ...b.scale);
+  engine.set_rotation(b.name, ...b.rot);
+  engine.set_color(b.name, ...b.color, 1);
+}
+
+const tubes = [
+  { name: 'tube_a', pos: [-2.2, 1.0, -5.5], scale: [1.6, 4.0, 1.6], rot: [0.1, 0.2, 0.35], color: [0.42, 0.8, 0.55] },
+  { name: 'tube_b', pos: [2.4, 1.2, -6.5], scale: [1.4, 4.6, 1.4], rot: [0.25, -0.3, 0.2], color: [0.8, 0.55, 0.9] },
+];
+for (const t of tubes) {
+  engine.create_mesh(t.name, 'cylinder');
+  engine.set_position(t.name, ...t.pos);
+  engine.set_scale(t.name, ...t.scale);
+  engine.set_rotation(t.name, ...t.rot);
+  engine.set_color(t.name, ...t.color, 1);
+}
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.8, 0.5, 0);
+engine.set_color('sun', 1.0, 0.97, 0.9, 1);
+engine.set_light_intensity('sun', 1.2);
+
+const enabled = startOn ? engine.set_fxaa_enabled(true) : false;
+
+window.__boxengine = engine;
+window.__fxaa = {
+  setEnabled(value) {
+    return engine.set_fxaa_enabled(value);
+  },
+  report() {
+    return {
+      enabled: engine.fxaa_enabled(),
+      requested: enabled,
+      msaa: engine.msaa_samples(),
+      info: Array.from(engine.renderer_info()),
+      stats: Array.from(engine.scene_stats()),
+      drawMs: engine.last_draw_ms(),
+    };
+  },
+};
+
+function frame(now) {
+  engine.render(now);
+  const report = window.__fxaa.report();
+  hud.textContent =
+    `demo        ${engine.demo()}   FXAA\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `fxaa        ${report.enabled ? 'on' : 'off'}   msaa ${report.msaa}\n` +
+    `res         ${report.info[1]} tex / ${report.info[4]} fbo / ${report.info[3]} vao\n` +
+    `draw        ${report.drawMs.toFixed(3)} ms\n` +
+    `objects     ${engine.object_count()}   lights ${engine.light_count()}\n` +
+    `draw calls  ${report.stats[0]}   culled ${report.stats[1]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

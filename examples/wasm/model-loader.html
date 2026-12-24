@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 3D模型加载</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff9800;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 250px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff9800; margin-bottom: 10px; font-size: 14px; }
+        .model-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 4px 0;
+            background: rgba(255,152,0,0.2);
+            border: 1px solid #ff9800;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+            text-align: left;
+        }
+        .model-btn:hover { background: rgba(255,152,0,0.4); }
+        .model-btn.active { background: rgba(255,152,0,0.6); }
+        .control-group { margin-bottom: 12px; margin-top: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ff9800; float: right; }
+        #model-info {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+        }
+        #model-info h3 { color: #ff9800; margin-bottom: 10px; font-size: 14px; }
+        .info-row { font-size: 12px; margin: 4px 0; }
+        .info-label { color: #888; }
+        .info-value { color: #ff9800; }
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 18px;
+            display: none;
+        }
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(255,152,0,0.3);
+            border-top-color: #ff9800;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">📦 3D模型加载</div>
+            
+            <div id="controls">
+                <h3>📁 模型库</h3>
+                <button class="model-btn active" onclick="loadModel('cube')">📦 立方体</button>
+                <button class="model-btn" onclick="loadModel('sphere')">⚽ 球体</button>
+                <button class="model-btn" onclick="loadModel('cylinder')">🥫 圆柱体</button>
+                <button class="model-btn" onclick="loadModel('torus')">🍩 圆环</button>
+                <button class="model-btn" onclick="loadModel('knot')">🪢 环面结</button>
+                <button class="model-btn" onclick="loadModel('humanoid')">🚶 人形模型</button>
+                <button class="model-btn" onclick="loadModel('vehicle')">🚗 车辆模型</button>
+                <button class="model-btn" onclick="loadModel('building')">🏛️ 建筑模型</button>
+                
+                <div class="control-group">
+                    <label>旋转速度 <span class="value" id="rotSpeedVal">1.0</span></label>
+                    <input type="range" min="0" max="5" step="0.5" value="1" id="rotSpeedSlider">
+                </div>
+                <div class="control-group">
+                    <label>缩放 <span class="value" id="scaleVal">1.0</span></label>
+                    <input type="range" min="0.1" max="3" step="0.1" value="1" id="scaleSlider">
+                </div>
+                <div class="control-group">
+                    <label>
+                        <input type="checkbox" id="autoRotate" checked> 自动旋转
+                    </label>
+                </div>
+                <div class="control-group">
+                    <label>
+                        <input type="checkbox" id="wireframe"> 线框模式
+                    </label>
+                </div>
+            </div>
+            
+            <div id="model-info">
+                <h3>📊 模型信息</h3>
+                <div class="info-row"><span class="info-label">名称: </span><span class="info-value" id="modelName">立方体</span></div>
+                <div class="info-row"><span class="info-label">顶点数: </span><span class="info-value" id="vertCount">8</span></div>
+                <div class="info-row"><span class="info-label">三角面: </span><span class="info-value" id="triCount">12</span></div>
+                <div class="info-row"><span class="info-label">材质: </span><span class="info-value" id="matCount">1</span></div>
+                <div class="info-row"><span class="info-label">纹理: </span><span class="info-value" id="texCount">0</span></div>
+                <div class="info-row"><span class="info-label">加载时间: </span><span class="info-value" id="loadTime">0 ms</span></div>
+            </div>
+            
+            <div id="loading">
+                <div class="spinner"></div>
+                <div>加载模型中...</div>
+            </div>
+            
+            <div id="info">选择模型库中的模型 | 调节旋转和缩放</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentModel = null;
+        let autoRotate = true;
+        let rotationSpeed = 1;
+        let modelScale = 1;
+        let isWireframe = false;
+
+        const MODEL_DATA = {
+            cube: { name: '立方体', vertices: 8, triangles: 12, materials: 1, textures: 0 },
+            sphere: { name: '球体', vertices: 42, triangles: 80, materials: 1, textures: 0 },
+            cylinder: { name: '圆柱体', vertices: 48, triangles: 48, materials: 1, textures: 0 },
+            torus: { name: '圆环', vertices: 256, triangles: 256, materials: 1, textures: 0 },
+            knot: { name: '环面结', vertices: 1024, triangles: 1024, materials: 1, textures: 0 },
+            humanoid: { name: '人形模型', vertices: 1250, triangles: 2500, materials: 3, textures: 2 },
+            vehicle: { name: '车辆模型', vertices: 3500, triangles: 6000, materials: 5, textures: 3 },
+            building: { name: '建筑模型', vertices: 2800, triangles: 4200, materials: 4, textures: 2 }
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 2, 5);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Ground grid
+            createGroundGrid();
+
+            // Load initial model
+            loadModel('cube');
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Rotate model
+                if (currentModel && autoRotate) {
+                    currentModel.rotation.y += deltaTime * 0.001 * rotationSpeed;
+                }
+                
+                // Camera orbit
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 5, 2, Math.cos(time) * 5);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createGroundGrid() {
+            // Ground plane
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -1, 0);
+            ground.setScale(20, 0.01, 20);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.15, 0.15, 0.2));
+            ground.setMaterial(groundMat);
+
+            // Grid lines
+            for (let i = -5; i <= 5; i++) {
+                const lineH = scene.createMesh('gridH_' + i);
+                lineH.setPosition(0, -0.99, i);
+                lineH.setScale(10, 0.01, 0.02);
+                const lineMatH = new BoxEngine.Material('gridMatH_' + i);
+                lineMatH.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+                lineH.setMaterial(lineMatH);
+
+                const lineV = scene.createMesh('gridV_' + i);
+                lineV.setPosition(i, -0.99, 0);
+                lineV.setScale(0.02, 0.01, 10);
+                const lineMatV = new BoxEngine.Material('gridMatV_' + i);
+                lineMatV.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+                lineV.setMaterial(lineMatV);
+            }
+        }
+
+        function loadModel(modelType) {
+            const startTime = performance.now();
+            
+            // Show loading
+            document.getElementById('loading').style.display = 'block';
+            
+            // Remove old model
+            if (currentModel) {
+                currentModel.setScale(0, 0, 0);
+            }
+
+            // Simulate loading delay
+            setTimeout(() => {
+                // Create model based on type
+                currentModel = createModelByType(modelType);
+                
+                // Hide loading
+                document.getElementById('loading').style.display = 'none';
+                
+                // Update info
+                const info = MODEL_DATA[modelType];
+                const loadTime = performance.now() - startTime;
+                
+                document.getElementById('modelName').textContent = info.name;
+                document.getElementById('vertCount').textContent = info.vertices.toLocaleString();
+                document.getElementById('triCount').textContent = info.triangles.toLocaleString();
+                document.getElementById('matCount').textContent = info.materials;
+                document.getElementById('texCount').textContent = info.textures;
+                document.getElementById('loadTime').textContent = loadTime.toFixed(0) + ' ms';
+                
+                // Update UI
+                document.querySelectorAll('.model-btn').forEach(btn => {
+                    btn.classList.remove('active');
+                    if (btn.textContent.includes(info.name)) {
+                        btn.classList.add('active');
+                    }
+                });
+            }, 200);
+        }
+
+        function createModelByType(type) {
+            const model = scene.createMesh('model');
+            model.setScale(modelScale, modelScale, modelScale);
+            
+            const mat = new BoxEngine.Material('modelMat');
+            
+            switch (type) {
+                case 'cube':
+                    mat.setColor(new BoxEngine.Color(0.6, 0.4, 0.2));
+                    break;
+                case 'sphere':
+                    mat.setColor(new BoxEngine.Color(0.2, 0.6, 0.8));
+                    break;
+                case 'cylinder':
+                    mat.setColor(new BoxEngine.Color(0.5, 0.5, 0.55));
+                    break;
+                case 'torus':
+                    mat.setColor(new BoxEngine.Color(0.8, 0.4, 0.6));
+                    break;
+                case 'knot':
+                    mat.setColor(new BoxEngine.Color(0.4, 0.8, 0.4));
+                    break;
+                case 'humanoid':
+                    mat.setColor(new BoxEngine.Color(0.9, 0.7, 0.5));
+                    break;
+                case 'vehicle':
+                    mat.setColor(new BoxEngine.Color(0.2, 0.4, 0.8));
+                    break;
+                case 'building':
+                    mat.setColor(new BoxEngine.Color(0.7, 0.7, 0.72));
+                    break;
+            }
+            
+            model.setMaterial(mat);
+            return model;
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            canvas.addEventListener('wheel', (e) => {
+                const pos = cam.getPosition();
+                const scale = 1 + e.deltaY * 0.001;
+                cam.setPosition(pos.x * scale, pos.y, pos.z * scale);
+            });
+
+            document.getElementById('rotSpeedSlider').addEventListener('input', (e) => {
+                rotationSpeed = parseFloat(e.target.value);
+                document.getElementById('rotSpeedVal').textContent = rotationSpeed.toFixed(1);
+            });
+
+            document.getElementById('scaleSlider').addEventListener('input', (e) => {
+                modelScale = parseFloat(e.target.value);
+                document.getElementById('scaleVal').textContent = modelScale.toFixed(1);
+                if (currentModel) {
+                    currentModel.setScale(modelScale, modelScale, modelScale);
+                }
+            });
+
+            document.getElementById('autoRotate').addEventListener('change', (e) => {
+                autoRotate = e.target.checked;
+            });
+
+            document.getElementById('wireframe').addEventListener('change', (e) => {
+                isWireframe = e.target.checked;
+                if (currentModel) {
+                    const mat = currentModel.getMaterial();
+                    if (mat.setWireframe) mat.setWireframe(isWireframe);
+                }
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

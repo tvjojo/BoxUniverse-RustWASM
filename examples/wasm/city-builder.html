@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 城市建造</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+        }
+        #hud h2 { color: #00ccff; font-size: 16px; margin-bottom: 8px; }
+        .stat-row {
+            display: flex;
+            gap: 20px;
+            font-size: 13px;
+        }
+        .stat-row span { color: #ffcc00; }
+        #buildPanel {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            background: rgba(0,0,0,0.8);
+            padding: 12px 20px;
+            border-radius: 10px;
+            pointer-events: auto;
+        }
+        .build-btn {
+            width: 70px;
+            height: 80px;
+            border: 2px solid #444;
+            border-radius: 8px;
+            background: rgba(50,50,50,0.8);
+            color: white;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+        .build-btn:hover, .build-btn.active { border-color: #00ccff; }
+        .build-btn .icon { font-size: 28px; }
+        .build-btn .name { font-size: 10px; margin-top: 4px; }
+        .build-btn .cost { font-size: 9px; color: #ffcc00; }
+        #info {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-size: 13px;
+        }
+        #info h3 { color: #ff6600; margin-bottom: 5px; }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <h2>🏙️ 城市建造</h2>
+                <div class="stat-row">
+                    <div>💰 <span id="money">1000</span></div>
+                    <div>👥 <span id="pop">0</span></div>
+                    <div>😊 <span id="happy">100</span>%</div>
+                    <div>📅 第<span id="day">1</span>天</div>
+                </div>
+            </div>
+            <div id="buildPanel">
+                <button class="build-btn" onclick="selectBuilding('house')">
+                    <span class="icon">🏠</span>
+                    <span class="name">住宅</span>
+                    <span class="cost">$100</span>
+                </button>
+                <button class="build-btn" onclick="selectBuilding('shop')">
+                    <span class="icon">🏪</span>
+                    <span class="name">商店</span>
+                    <span class="cost">$200</span>
+                </button>
+                <button class="build-btn" onclick="selectBuilding('factory')">
+                    <span class="icon">🏭</span>
+                    <span class="name">工厂</span>
+                    <span class="cost">$300</span>
+                </button>
+                <button class="build-btn" onclick="selectBuilding('park')">
+                    <span class="icon">🌳</span>
+                    <span class="name">公园</span>
+                    <span class="cost">$150</span>
+                </button>
+                <button class="build-btn" onclick="selectBuilding('road')">
+                    <span class="icon">🛣️</span>
+                    <span class="name">道路</span>
+                    <span class="cost">$50</span>
+                </button>
+            </div>
+            <div id="info">
+                <h3 id="buildingTitle">选择建筑</h3>
+                <div id="buildingInfo">点击下方按钮选择要建造的建筑</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const GRID_SIZE = 20;
+        const CELL_SIZE = 2;
+
+        const BUILDINGS = {
+            house: { cost: 100, color: [0.6, 0.4, 0.3], height: 2, popAdd: 4, name: '住宅' },
+            shop: { cost: 200, color: [0.3, 0.5, 0.7], height: 2.5, income: 20, name: '商店' },
+            factory: { cost: 300, color: [0.5, 0.5, 0.5], height: 3, income: 50, name: '工厂', happyDec: 10 },
+            park: { cost: 150, color: [0.2, 0.7, 0.3], height: 0.5, happyAdd: 15, name: '公园' },
+            road: { cost: 50, color: [0.3, 0.3, 0.3], height: 0.1, name: '道路' }
+        };
+
+        let money = 1000, population = 0, happiness = 100, day = 1;
+        let grid = [];
+        let selectedBuilding = null;
+        let engine, scene;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(0, 25, 20);
+            cam.lookAt(0, 0, 0);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -3, -1);
+
+            // Init grid
+            for (let r = 0; r < GRID_SIZE; r++) {
+                grid[r] = [];
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    grid[r][c] = null;
+                }
+            }
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(GRID_SIZE * CELL_SIZE, 0.2, GRID_SIZE * CELL_SIZE);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.3));
+            ground.setMaterial(groundMat);
+
+            // Grid lines
+            for (let r = 0; r <= GRID_SIZE; r++) {
+                const line = scene.createMesh('hline' + r);
+                line.setPosition(0, 0.05, (r - GRID_SIZE/2) * CELL_SIZE);
+                line.setScale(GRID_SIZE * CELL_SIZE, 0.1, 0.1);
+                const lineMat = new BoxEngine.Material('lineMat' + r);
+                lineMat.setColor(new BoxEngine.Color(0.4, 0.6, 0.4));
+                line.setMaterial(lineMat);
+            }
+
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function setupInput() {
+            const canvas = document.getElementById('gameCanvas');
+            canvas.addEventListener('click', (e) => {
+                if (!selectedBuilding) return;
+
+                const rect = canvas.getBoundingClientRect();
+                const x = ((e.clientX - rect.left) / rect.width * 2 - 1) * 20;
+                const z = ((e.clientY - rect.top) / rect.height * 2 - 1) * 20;
+
+                const gridX = Math.floor((x + GRID_SIZE * CELL_SIZE / 2) / CELL_SIZE);
+                const gridZ = Math.floor((z + GRID_SIZE * CELL_SIZE / 2) / CELL_SIZE);
+
+                if (gridX >= 0 && gridX < GRID_SIZE && gridZ >= 0 && gridZ < GRID_SIZE) {
+                    placeBuilding(gridX, gridZ);
+                }
+            });
+        }
+
+        function selectBuilding(type) {
+            selectedBuilding = type;
+            const b = BUILDINGS[type];
+            document.getElementById('buildingTitle').textContent = b.name;
+            document.getElementById('buildingInfo').textContent = `费用: $${b.cost}`;
+            document.querySelectorAll('.build-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.closest('.build-btn').classList.add('active');
+        }
+
+        function placeBuilding(gridX, gridZ) {
+            if (grid[gridZ][gridX]) return;
+            const b = BUILDINGS[selectedBuilding];
+            if (money < b.cost) return;
+
+            money -= b.cost;
+            grid[gridZ][gridX] = selectedBuilding;
+
+            const x = (gridX - GRID_SIZE/2 + 0.5) * CELL_SIZE;
+            const z = (gridZ - GRID_SIZE/2 + 0.5) * CELL_SIZE;
+
+            const mesh = scene.createMesh('bld_' + gridX + '_' + gridZ);
+            mesh.setPosition(x, b.height / 2, z);
+            mesh.setScale(CELL_SIZE * 0.8, b.height, CELL_SIZE * 0.8);
+            const mat = new BoxEngine.Material('bldMat_' + gridX + '_' + gridZ);
+            mat.setColor(new BoxEngine.Color(...b.color));
+            mesh.setMaterial(mat);
+
+            if (b.popAdd) population += b.popAdd;
+            if (b.happyAdd) happiness = Math.min(100, happiness + b.happyAdd);
+            if (b.happyDec) happiness = Math.max(0, happiness - b.happyDec);
+
+            updateHUD();
+        }
+
+        function update(time) {
+            // Daily income
+            if (Math.floor(time / 5000) > day - 1) {
+                day++;
+                let income = population * 2;
+                document.querySelectorAll('.build-btn').forEach(btn => {
+                    // Count income from shops/factories
+                });
+                money += income;
+                updateHUD();
+            }
+        }
+
+        function updateHUD() {
+            document.getElementById('money').textContent = money;
+            document.getElementById('pop').textContent = population;
+            document.getElementById('happy').textContent = happiness;
+            document.getElementById('day').textContent = day;
+        }
+
+        init();
+    </script>
+</body>
+</html>

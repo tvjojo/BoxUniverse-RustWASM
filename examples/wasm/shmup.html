@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 纵版射击</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #000; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+        }
+        #hud h2 { color: #ff4444; font-size: 16px; margin-bottom: 8px; }
+        .stat { font-size: 13px; margin: 3px 0; }
+        .stat span { color: #ffcc00; }
+        #powerBar {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+        }
+        #powerBar h3 { color: #44aaff; margin-bottom: 5px; font-size: 14px; }
+        .power-level {
+            display: flex;
+            gap: 5px;
+        }
+        .power-dot {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #333;
+        }
+        .power-dot.active { background: #44aaff; box-shadow: 0 0 10px #44aaff; }
+        #bossHp {
+            position: absolute;
+            top: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 300px;
+            display: none;
+        }
+        #bossHpLabel { font-size: 12px; color: #ff4444; text-align: center; }
+        #bossHpBar {
+            width: 100%;
+            height: 8px;
+            background: #333;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        #bossHpFill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff0000, #ff6600);
+        }
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            display: none;
+        }
+        #gameOver h1 { font-size: 48px; color: #ff4444; margin-bottom: 20px; }
+        #gameOver p { font-size: 18px; color: #aaa; margin-bottom: 20px; }
+        #restartBtn {
+            padding: 12px 30px;
+            font-size: 16px;
+            background: #44aaff;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+        }
+        #controls {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <h2>🚀 纵版射击</h2>
+                <div class="stat">得分: <span id="score">0</span></div>
+                <div class="stat">生命: <span id="lives">❤️❤️❤️</span></div>
+                <div class="stat">波次: <span id="wave">1</span></div>
+            </div>
+            <div id="powerBar">
+                <h3>火力等级</h3>
+                <div class="power-level" id="powerLevel">
+                    <div class="power-dot active"></div>
+                    <div class="power-dot"></div>
+                    <div class="power-dot"></div>
+                    <div class="power-dot"></div>
+                    <div class="power-dot"></div>
+                </div>
+            </div>
+            <div id="bossHp">
+                <div id="bossHpLabel">👹 BOSS</div>
+                <div id="bossHpBar"><div id="bossHpFill"></div></div>
+            </div>
+            <div id="gameOver">
+                <h1>GAME OVER</h1>
+                <p>最终得分: <span id="finalScore">0</span></p>
+                <button id="restartBtn" onclick="restart()">重新开始</button>
+            </div>
+            <div id="controls">方向键/WASD 移动 | 空格 特殊攻击 | 自动射击</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let score = 0, lives = 3, power = 1, wave = 1;
+        let player = { x: 0, y: 0, speed: 0.2 };
+        let bullets = [], enemies = [], particles = [], powerups = [];
+        let keys = {};
+        let gameOver = false;
+        let engine, scene;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(0, 15, 20);
+            cam.lookAt(0, 0, 0);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -2, -1);
+
+            // Player ship
+            const ship = scene.createMesh('player');
+            ship.setPosition(0, 0.5, 0);
+            ship.setScale(1, 0.5, 1.5);
+            const shipMat = new BoxEngine.Material('shipMat');
+            shipMat.setColor(new BoxEngine.Color(0.2, 0.6, 1));
+            ship.setMaterial(shipMat);
+
+            spawnWave();
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function setupInput() {
+            document.addEventListener('keydown', (e) => { keys[e.key] = true; });
+            document.addEventListener('keyup', (e) => { keys[e.key] = false; });
+        }
+
+        function spawnWave() {
+            const count = 5 + wave * 2;
+            for (let i = 0; i < count; i++) {
+                setTimeout(() => spawnEnemy(), i * 500);
+            }
+        }
+
+        function spawnEnemy() {
+            if (gameOver) return;
+            const mesh = scene.createMesh('enemy_' + Math.random());
+            const x = -8 + Math.random() * 16;
+            mesh.setPosition(x, 0.5, -15);
+            mesh.setScale(0.8, 0.5, 0.8);
+            const mat = new BoxEngine.Material('eMat_' + Math.random());
+            mat.setColor(new BoxEngine.Color(1, 0.3, 0.3));
+            mesh.setMaterial(mat);
+
+            enemies.push({ mesh, hp: 1 + Math.floor(wave / 3), speed: 0.05 + Math.random() * 0.03 });
+        }
+
+        function shoot() {
+            const pos = scene.getMesh('player')?.getPosition();
+            if (!pos) return;
+
+            const mesh = scene.createMesh('bullet_' + Math.random());
+            mesh.setPosition(pos.x, pos.y, pos.z + 1);
+            mesh.setScale(0.2, 0.2, 0.5);
+            const mat = new BoxEngine.Material('bMat_' + Math.random());
+            mat.setColor(new BoxEngine.Color(1, 1, 0));
+            mesh.setMaterial(mat);
+
+            bullets.push({ mesh, speed: 0.5 });
+
+            // Power shots
+            if (power >= 3) {
+                [-0.3, 0.3].forEach(offset => {
+                    const m = scene.createMesh('bullet_' + Math.random());
+                    m.setPosition(pos.x + offset, pos.y, pos.z + 1);
+                    m.setScale(0.15, 0.15, 0.4);
+                    const mt = new BoxEngine.Material('bMat_' + Math.random());
+                    mt.setColor(new BoxEngine.Color(0.5, 1, 1));
+                    m.setMaterial(mt);
+                    bullets.push({ mesh: m, speed: 0.5, dx: offset * 0.02 });
+                });
+            }
+        }
+
+        let shootTimer = 0;
+        function update(time) {
+            if (gameOver) return;
+
+            // Player movement
+            const ship = scene.getMesh('player');
+            if (ship) {
+                const pos = ship.getPosition();
+                if (keys['ArrowLeft'] || keys['a']) player.x -= player.speed;
+                if (keys['ArrowRight'] || keys['d']) player.x += player.speed;
+                if (keys['ArrowUp'] || keys['w']) player.y += player.speed;
+                if (keys['ArrowDown'] || keys['s']) player.y -= player.speed;
+                player.x = Math.max(-9, Math.min(9, player.x));
+                player.y = Math.max(-6, Math.min(6, player.y));
+                ship.setPosition(player.x, 0.5, player.y);
+            }
+
+            // Auto shoot
+            shootTimer++;
+            if (shootTimer % 10 === 0) shoot();
+
+            // Update bullets
+            bullets = bullets.filter(b => {
+                const pos = b.mesh.getPosition();
+                b.mesh.setPosition(pos.x + (b.dx || 0), pos.y, pos.z - b.speed);
+                if (pos.z < -20) {
+                    b.mesh.setScale(0, 0, 0);
+                    return false;
+                }
+                return true;
+            });
+
+            // Update enemies
+            enemies = enemies.filter(e => {
+                const pos = e.mesh.getPosition();
+                e.mesh.setPosition(pos.x, pos.y, pos.z + e.speed);
+                
+                // Check bullet collision
+                for (let i = bullets.length - 1; i >= 0; i--) {
+                    const bp = bullets[i].mesh.getPosition();
+                    const dist = Math.sqrt((bp.x - pos.x) ** 2 + (bp.z - pos.z) ** 2);
+                    if (dist < 1) {
+                        e.hp--;
+                        bullets[i].mesh.setScale(0, 0, 0);
+                        bullets.splice(i, 1);
+                        if (e.hp <= 0) {
+                            score += 10 * wave;
+                            e.mesh.setScale(0, 0, 0);
+                            updateHUD();
+                            // Random powerup
+                            if (Math.random() < 0.1 && power < 5) {
+                                powerups.push({ x: pos.x, z: pos.z, type: 'power' });
+                            }
+                            return false;
+                        }
+                        break;
+                    }
+                }
+
+                // Player collision
+                if (Math.sqrt((player.x - pos.x) ** 2 + (player.y - pos.z) ** 2) < 1.2) {
+                    lives--;
+                    e.mesh.setScale(0, 0, 0);
+                    updateHUD();
+                    if (lives <= 0) endGame();
+                    return false;
+                }
+
+                if (pos.z > 20) {
+                    e.mesh.setScale(0, 0, 0);
+                    return false;
+                }
+                return true;
+            });
+
+            // Powerups
+            powerups = powerups.filter(p => {
+                p.z += 0.05;
+                if (Math.abs(player.x - p.x) < 1 && Math.abs(player.y - p.z) < 1) {
+                    power = Math.min(5, power + 1);
+                    updatePowerUI();
+                    return false;
+                }
+                return p.z < 20;
+            });
+
+            // Wave complete
+            if (enemies.length === 0) {
+                wave++;
+                updateHUD();
+                setTimeout(spawnWave, 1000);
+            }
+        }
+
+        function endGame() {
+            gameOver = true;
+            document.getElementById('gameOver').style.display = 'block';
+            document.getElementById('finalScore').textContent = score;
+        }
+
+        function restart() {
+            score = 0; lives = 3; power = 1; wave = 1; gameOver = false;
+            player = { x: 0, y: 0, speed: 0.2 };
+            document.getElementById('gameOver').style.display = 'none';
+            updateHUD();
+            updatePowerUI();
+            spawnWave();
+        }
+
+        function updateHUD() {
+            document.getElementById('score').textContent = score;
+            document.getElementById('lives').textContent = '❤️'.repeat(Math.max(0, lives));
+            document.getElementById('wave').textContent = wave;
+        }
+
+        function updatePowerUI() {
+            document.querySelectorAll('.power-dot').forEach((dot, i) => {
+                dot.classList.toggle('active', i < power);
+            });
+        }
+
+        init();
+    </script>
+</body>
+</html>

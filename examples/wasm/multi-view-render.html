@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 多视图渲染</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00bcd4;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00bcd4; margin-bottom: 10px; font-size: 14px; }
+        .view-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,188,212,0.2);
+            border: 1px solid #00bcd4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .view-btn:hover { background: rgba(0,188,212,0.4); }
+        .view-btn.active { background: rgba(0,188,212,0.6); }
+        #viewports {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .viewport {
+            width: 160px;
+            height: 120px;
+            background: rgba(0,0,0,0.7);
+            border: 2px solid #333;
+            border-radius: 8px;
+            position: relative;
+        }
+        .viewport.active { border-color: #00bcd4; }
+        .viewport-label {
+            position: absolute;
+            bottom: 5px;
+            left: 5px;
+            font-size: 10px;
+            color: #aaa;
+            background: rgba(0,0,0,0.5);
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">📷 多视图渲染</div>
+            
+            <div id="controls">
+                <h3>🎥 渲染模式</h3>
+                <button class="view-btn active" onclick="setViewMode('single')">单一视图</button>
+                <button class="view-btn" onclick="setViewMode('split2')">双视图</button>
+                <button class="view-btn" onclick="setViewMode('split4')">四视图</button>
+                <button class="view-btn" onclick="setViewMode('picture')">画中画</button>
+                <button class="view-btn" onclick="setViewMode('vr')">VR立体</button>
+                <button class="view-btn" onclick="toggleSync()">同步旋转</button>
+            </div>
+            
+            <div id="viewports">
+                <div class="viewport active"><div class="viewport-label">主视图</div></div>
+                <div class="viewport"><div class="viewport-label">俯视图</div></div>
+                <div class="viewport"><div class="viewport-label">侧视图</div></div>
+                <div class="viewport"><div class="viewport-label">自由视图</div></div>
+            </div>
+            
+            <div id="info">多视图渲染 | 分屏/画中画/VR立体</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentViewMode = 'single';
+        let syncRotation = true;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(5, 5, 5);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Create scene
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                if (syncRotation) {
+                    const time = performance.now() * 0.0002;
+                    cam.setPosition(Math.sin(time) * 6, 4, Math.cos(time) * 6);
+                    cam.lookAt(0, 0, 0);
+                }
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(10, 0.1, 10);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.22, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Objects
+            const objects = [
+                { pos: [0, 0.5, 0], scale: [1, 1, 1], color: [0.8, 0.2, 0.2] },
+                { pos: [2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.8, 0.2] },
+                { pos: [-2, 0.5, -2], scale: [0.6, 1.2, 0.6], color: [0.2, 0.2, 0.8] },
+                { pos: [2, 0.5, -2], scale: [0.7, 0.7, 0.7], color: [0.8, 0.8, 0.2] },
+                { pos: [-2, 0.5, 2], scale: [0.9, 0.9, 0.9], color: [0.8, 0.2, 0.8] },
+                { pos: [0, 1.5, 0], scale: [0.5, 0.5, 0.5], color: [0.5, 0.5, 0.5] }
+            ];
+
+            objects.forEach((obj, i) => {
+                const mesh = scene.createMesh('obj_' + i);
+                mesh.setPosition(obj.pos[0], obj.pos[1], obj.pos[2]);
+                mesh.setScale(obj.scale[0], obj.scale[1], obj.scale[2]);
+                const mat = new BoxEngine.Material('mat_' + i);
+                mat.setColor(new BoxEngine.Color(obj.color[0], obj.color[1], obj.color[2]));
+                mesh.setMaterial(mat);
+            });
+        }
+
+        function setViewMode(mode) {
+            currentViewMode = mode;
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function toggleSync() {
+            syncRotation = !syncRotation;
+            event.target.classList.toggle('active', syncRotation);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                    syncRotation = false;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

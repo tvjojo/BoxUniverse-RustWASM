@@ -1,0 +1,32 @@
+[package]
+name = "boxengine-gameplay-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine gameplay wasm package: RNG / localization / behavior trees / tilemap / 2D physics / navigation (ported from BoxUniverse)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+boxengine-ecs = { path = "../boxengine-ecs" }
+boxengine-random = { path = "../boxengine-random" }
+boxengine-localization = { path = "../boxengine-localization" }
+boxengine-ai = { path = "../boxengine-ai" }
+boxengine-tilemap = { path = "../boxengine-tilemap" }
+boxengine-physics2d = { path = "../boxengine-physics2d" }
+boxengine-nav = { path = "../boxengine-nav" }
+boxengine-bvh = { path = "../boxengine-bvh" }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+wasm-bindgen = { workspace = true }
+console_error_panic_hook = { workspace = true }
+
+# The wasm-opt bundled with wasm-pack rejects this module's bulk-memory and
+# saturating-conversion instructions unless they are enabled explicitly (the
+# core pkg/ module is accepted as-is), and wasm-pack cannot pass flags to its
+# own built-in pass. Disable it here; the build scripts run
+# tools/optimize-wasm.mjs with the flags enabled instead.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E4 · three.js compat · Raycaster</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>raycaster · click to pick</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Mesh,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  Scene,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat, createHud } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const scene = new Scene();
+scene.background = new Color(0x0b1020);
+
+const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 200);
+camera.position.set(0, 1.2, 7);
+
+scene.add(new AmbientLight(0x8fa6c8, 0.6));
+
+const sun = new DirectionalLight(0xffffff, 2.2);
+sun.position.set(4, 8, 6);
+sun.target.position.set(0, 1, 0);
+scene.add(sun);
+
+const floor = new Mesh('plane', new MeshLambertMaterial({ color: 0x1d2636 }));
+floor.name = 'floor';
+floor.position.y = -0.02;
+floor.scale.set(40, 1, 40);
+scene.add(floor);
+
+const palette = [
+  ['cube_left', -3, 0xff6b6b],
+  ['cube_mid', 0, 0x6bcb77],
+  ['cube_right', 3, 0x4d96ff],
+];
+for (const [name, x, colour] of palette) {
+  const cube = new Mesh('box', new MeshLambertMaterial({ color: colour }));
+  cube.name = name;
+  cube.position.set(x, 1, 0);
+  scene.add(cube);
+}
+
+const raycaster = new Raycaster();
+const originalColours = new Map();
+
+/** NDC pick: highlight the nearest mesh and remember it for the e2e test. */
+function pick(x, y) {
+  raycaster.setFromCamera({ x, y }, camera);
+  const hits = raycaster.intersectObjects(scene.children);
+
+  // Restore the previous highlight.
+  for (const [mesh, colour] of originalColours) {
+    mesh.material.color.set(colour);
+  }
+  originalColours.clear();
+
+  const hit = hits[0] ?? null;
+  if (hit) {
+    const mesh = hit.object;
+    originalColours.set(mesh, mesh.material.color.getHex());
+    mesh.material.color.set(0xffd93d);
+  }
+  window.__compat.lastPick = hit
+    ? { name: hit.object.name, distance: hit.distance, faceIndex: hit.faceIndex }
+    : null;
+  updateHud();
+  return window.__compat.lastPick;
+}
+
+bindResize(renderer, camera);
+const updateHud = createHud(document.getElementById('hud'), 'compat raycaster');
+
+// Real pointer events drive the same path a three.js app would use.
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
+  pick(x, y);
+});
+
+renderer.setAnimationLoop(() => {
+  renderer.render(scene, camera);
+  updateHud();
+});
+
+// Handles for the Playwright acceptance test (P1-E4).
+window.__compat = { renderer, scene, camera, raycaster, pick, lastPick: null };
+</script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1/P3 · Rust WebGL2 · Shadows</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const params = new URLSearchParams(location.search);
+// `directional` keeps the P1-D5 fixture byte-compatible; the punctual modes
+// exercise the P3-12 atlas with one point light, one spot light, or both.
+const mode = (params.get('mode') || 'directional').toLowerCase();
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 9, 16, 0, 1.5, 0);
+engine.set_camera_fov(45);
+
+// Ground: the surface the shadows land on.
+//
+// Kept deliberately small: the shadow camera fits the scene bounds, so a
+// huge ground plane would spread the shadow texels over dozens of units and
+// turn every shadow into mush.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, 0);
+engine.set_scale('ground', 18, 1, 18);
+engine.set_color('ground', 0.55, 0.55, 0.58, 1);
+
+// Casters at different heights so the shadow offsets differ visibly.
+const casters = [
+  { name: 'pillar', kind: 'cylinder', pos: [-3, 1.5, 0], scale: [1.4, 4, 1.4], color: [0.85, 0.3, 0.25] },
+  { name: 'block', kind: 'box', pos: [1, 0.5, -1], scale: [2, 3, 2], color: [0.3, 0.55, 0.9] },
+  { name: 'ball', kind: 'sphere', pos: [4, 0.5, 2], scale: [1.6, 1.6, 1.6], color: [0.35, 0.8, 0.45] },
+  { name: 'cone', kind: 'cone', pos: [-1, 0.5, 3], scale: [1.8, 2.4, 1.8], color: [0.9, 0.8, 0.3] },
+];
+for (const c of casters) {
+  engine.create_mesh(c.name, c.kind);
+  engine.set_position(c.name, ...c.pos);
+  engine.set_scale(c.name, ...c.scale);
+  engine.set_color(c.name, ...c.color, 1);
+}
+
+let lightCount = 0;
+if (mode !== 'directional') {
+  // Punctual lights fall off with distance, so the default 0.16 ambient would
+  // wash their shadows out. Dim the ambient to keep the shadow contrast clear.
+  engine.set_ambient_color(0.035, 0.035, 0.045);
+}
+
+if (mode === 'point' || mode === 'both') {
+  const x = mode === 'both' ? -4 : 0;
+  engine.create_light('lamp', 'point');
+  engine.set_position('lamp', x, 7, 1);
+  engine.set_color('lamp', 1.0, 0.86, 0.68, 1);
+  engine.set_light_intensity('lamp', mode === 'both' ? 24 : 40);
+  engine.set_light_range('lamp', mode === 'both' ? 22 : 28);
+  lightCount += 1;
+}
+
+if (mode === 'spot' || mode === 'both') {
+  const both = mode === 'both';
+  // In `spot` the cone points straight down over the cluster so the radial
+  // shadow pattern is clearly visible; `both` angles it in from the side.
+  engine.create_light('spot', 'spot');
+  engine.set_position('spot', both ? 4 : 0, both ? 7 : 8, both ? 4 : 1);
+  if (both) {
+    engine.set_light_direction('spot', -4, -7, -4);
+  } else {
+    engine.set_light_direction('spot', 0, -1, 0);
+  }
+  engine.set_color('spot', 0.82, 0.9, 1.0, 1);
+  engine.set_light_intensity('spot', both ? 30 : 45);
+  engine.set_light_range('spot', both ? 32 : 30);
+  engine.set_light_cone_degrees('spot', 20, both ? 36 : 50);
+  lightCount += 1;
+}
+
+if (lightCount === 0) {
+  // A sun from the upper left; the shadows fall to the lower right.
+  engine.create_light('sun', 'directional');
+  engine.set_rotation('sun', -0.85, 0.55, 0);
+  engine.set_color('sun', 1.0, 0.97, 0.9, 1);
+  engine.set_light_intensity('sun', 1.1);
+}
+
+// Shadows start ON; the e2e toggles them and compares brightness.
+const enabled = engine.set_shadows_enabled(true);
+
+window.__boxengine = engine;
+window.__shadows = {
+  mode,
+  setEnabled(value) {
+    return engine.set_shadows_enabled(value);
+  },
+  setIntensity(value) {
+    if (mode === 'directional') return engine.set_light_intensity('sun', value);
+    if (mode === 'spot') return engine.set_light_intensity('spot', value);
+    return engine.set_light_intensity('lamp', value);
+  },
+  setRange(value) {
+    if (mode === 'point') return engine.set_light_range('lamp', value);
+    if (mode === 'spot') return engine.set_light_range('spot', value);
+    return false;
+  },
+  setCone(inner, outer) {
+    return mode === 'spot' ? engine.set_light_cone_degrees('spot', inner, outer) : false;
+  },
+  moveLight(x, y, z) {
+    const name = mode === 'spot' ? 'spot' : mode === 'directional' ? 'sun' : 'lamp';
+    return engine.set_position(name, x, y, z);
+  },
+  resources() {
+    return Array.from(engine.renderer_info());
+  },
+};
+
+function frame(now) {
+  engine.render(now);
+  const stats = engine.scene_stats();
+  hud.textContent =
+    `demo        ${engine.demo()}   mode ${mode}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `shadows     ${engine.shadows_enabled() ? 'on' : 'off'} (requested ${enabled})\n` +
+    `programs    ${engine.shader_program_count()}   ` +
+      `hits ${engine.shader_cache_stats()[0]}  misses ${engine.shader_cache_stats()[1]}\n` +
+    `draw        ${engine.last_draw_ms().toFixed(3)} ms\n` +
+    `objects     ${engine.object_count()}   lights ${engine.light_count()}\n` +
+    `draw calls  ${stats[0]}   culled ${stats[1]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

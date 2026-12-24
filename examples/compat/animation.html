@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · AnimationMixer</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>AnimationMixer · keyframe tracks · loop / ping-pong</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  AnimationClip,
+  AnimationMixer,
+  Color,
+  ColorKeyframeTrack,
+  DirectionalLight,
+  LoopPingPong,
+  LoopRepeat,
+  Mesh,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  NumberKeyframeTrack,
+  PerspectiveCamera,
+  QuaternionKeyframeTrack,
+  Scene,
+  Vector3,
+  VectorKeyframeTrack,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+
+const scene = new Scene();
+scene.background = new Color(0x080c16);
+
+const camera = new PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(7.4, 4.8, 10.5);
+camera.lookAt(new Vector3(0, 1.5, 0));
+
+scene.add(new AmbientLight(0x93a7c8, 0.4));
+
+const sun = new DirectionalLight(0xfff1d6, 2.2);
+sun.name = 'sun';
+sun.position.set(6, 9, 5);
+sun.target.position.set(0, 1, 0);
+sun.castShadow = true;
+scene.add(sun);
+
+const floor = new Mesh('plane', new MeshLambertMaterial({ color: 0x18202e }));
+floor.name = 'floor';
+floor.position.y = -0.02;
+floor.scale.set(38, 1, 38);
+scene.add(floor);
+
+// Four static pillars frame the stage.
+const pillarPositions = [
+  [-4.8, 1.3, -3.2],
+  [4.8, 1.3, -3.2],
+  [-4.8, 1.3, 3.2],
+  [4.8, 1.3, 3.2],
+];
+pillarPositions.forEach(([x, y, z], i) => {
+  const pillar = new Mesh('cylinder', new MeshLambertMaterial({ color: 0x263244 }));
+  pillar.name = `pillar_${i}`;
+  pillar.position.set(x, y, z);
+  pillar.scale.set(0.35, 2.6, 0.35);
+  scene.add(pillar);
+});
+
+// Hero cube: position / quaternion / material colour / opacity tracks.
+const hero = new Mesh(
+  'box',
+  new MeshStandardMaterial({
+    color: 0x4d96ff,
+    roughness: 0.35,
+    metalness: 0.25,
+    transparent: true,
+    opacity: 1,
+  }),
+);
+hero.name = 'hero';
+hero.position.set(0, 1.2, 0);
+hero.scale.set(1.4, 1.4, 1.4);
+hero.castShadow = true;
+scene.add(hero);
+
+// Beacon sphere: scale + colour tracks; the same clip also pulses the sun.
+const beacon = new Mesh(
+  'sphere',
+  new MeshStandardMaterial({ color: 0x6bcb77, roughness: 0.3, metalness: 0.2 }),
+);
+beacon.name = 'beacon';
+beacon.position.set(3.2, 1.1, 0.6);
+beacon.castShadow = true;
+scene.add(beacon);
+
+const heroClip = new AnimationClip('hero-move', 2, [
+  new VectorKeyframeTrack(
+    'hero.position',
+    [0, 0.5, 1, 1.5, 2],
+    [
+      0, 1.2, 0,
+      2, 3, 0,
+      0, 1.2, -1.2,
+      -2, 3, 0,
+      0, 1.2, 0,
+    ],
+  ),
+  new QuaternionKeyframeTrack(
+    'hero.quaternion',
+    [0, 1, 2],
+    [
+      0, 0, 0, 1,
+      0, Math.SQRT1_2, 0, Math.SQRT1_2,
+      0, 1, 0, 0,
+    ],
+  ),
+  new ColorKeyframeTrack(
+    'hero.material.color',
+    [0, 1, 2],
+    [
+      0.25, 0.55, 1.0,
+      1.0, 0.45, 0.3,
+      0.25, 0.55, 1.0,
+    ],
+  ),
+  new NumberKeyframeTrack(
+    'hero.material.opacity',
+    [0, 0.5, 1, 1.5, 2],
+    [1, 0.6, 1, 0.6, 1],
+  ),
+]);
+
+const pulseClip = new AnimationClip('pulse', 1.5, [
+  new VectorKeyframeTrack('beacon.scale', [0, 1.5], [1, 1, 1, 1.45, 1.45, 1.45]),
+  new ColorKeyframeTrack(
+    'beacon.material.color',
+    [0, 1.5],
+    [0.3, 1.0, 0.7, 1.0, 0.5, 0.15],
+  ),
+  new NumberKeyframeTrack('sun.intensity', [0, 1.5], [1.4, 3.6]),
+]);
+
+const mixer = new AnimationMixer(scene);
+
+const heroAction = mixer.clipAction(heroClip);
+heroAction.setLoop(LoopRepeat, Infinity);
+heroAction.play();
+
+const pulseAction = mixer.clipAction(pulseClip);
+pulseAction.setLoop(LoopPingPong, Infinity);
+pulseAction.play();
+
+const stats = { loops: 0, heroLoops: 0, pulseLoops: 0, finished: 0 };
+
+mixer.addEventListener('loop', (event) => {
+  stats.loops += 1;
+  if (event.action === heroAction) stats.heroLoops += 1;
+  else if (event.action === pulseAction) stats.pulseLoops += 1;
+});
+
+mixer.addEventListener('finished', () => {
+  stats.finished += 1;
+});
+
+let paused = false;
+let lastFrame = performance.now();
+
+const compat = {
+  renderer,
+  scene,
+  camera,
+  mixer,
+  hero,
+  beacon,
+  sun,
+  heroAction,
+  pulseAction,
+  clips: { hero: heroClip, pulse: pulseClip },
+  stats,
+  setPaused(value) {
+    paused = Boolean(value);
+    lastFrame = performance.now();
+  },
+  isPaused: () => paused,
+};
+window.__compat = compat;
+
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Space') {
+    event.preventDefault();
+    compat.setPaused(!paused);
+    renderHud();
+  } else if (event.code === 'KeyR') {
+    stats.loops = 0;
+    stats.heroLoops = 0;
+    stats.pulseLoops = 0;
+    stats.finished = 0;
+    heroAction.reset().play();
+    pulseAction.reset().play();
+    renderHud();
+  }
+});
+
+bindResize(renderer, camera);
+
+const hud = document.getElementById('hud');
+let lastHud = performance.now();
+let hudFrames = 0;
+
+function renderHud(fps = null) {
+  const suffix = fps === null ? '' : ` · ${fps.toFixed(0)} fps`;
+  hud.textContent =
+    `compat AnimationMixer${suffix}\n` +
+    `t=${mixer.time.toFixed(2)}s · loops=${stats.loops} · ${paused ? 'paused' : 'playing'}\n` +
+    'space pause · R reset';
+}
+
+renderHud();
+
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = Math.min((now - lastFrame) / 1000, 0.1);
+  lastFrame = now;
+
+  if (!paused) mixer.update(dt);
+  renderer.render(scene, camera);
+
+  hudFrames += 1;
+  if (now - lastHud >= 500) {
+    const fps = (hudFrames * 1000) / (now - lastHud);
+    hudFrames = 0;
+    lastHud = now;
+    renderHud(fps);
+  }
+});
+</script>
+</body>
+</html>

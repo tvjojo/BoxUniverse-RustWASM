@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>BoxEngine 3D - 动画系统演示</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0f; color: #e0e0e0; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 280px; background: rgba(20,20,30,0.95); border-right: 1px solid rgba(255,255,255,0.1); padding: 20px; overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 18px; color: #4CAF50; margin-bottom: 20px; }
+        h2 { font-size: 14px; color: #888; text-transform: uppercase; margin: 15px 0 10px; }
+        button { width: 100%; padding: 10px; margin: 5px 0; background: rgba(76,175,80,0.2); color: #4CAF50; border: 1px solid rgba(76,175,80,0.3); border-radius: 6px; cursor: pointer; font-size: 13px; }
+        button:hover { background: rgba(76,175,80,0.3); }
+        button.active { background: rgba(76,175,80,0.4); border-color: #4CAF50; }
+        .separator { height: 1px; background: rgba(255,255,255,0.1); margin: 15px 0; }
+        label { display: block; font-size: 12px; margin-bottom: 5px; color: #aaa; }
+        input[type="range"] { width: 100%; margin: 5px 0; accent-color: #4CAF50; }
+        select { width: 100%; padding: 8px; background: rgba(255,255,255,0.1); color: #e0e0e0; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; font-size: 13px; margin: 5px 0; }
+        .info { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 6px; font-size: 13px; color: #888; }
+        .stats { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px; font-family: monospace; font-size: 12px; color: #4CAF50; }
+        .timeline { position: absolute; bottom: 50px; left: 50%; transform: translateX(-50%); width: 60%; height: 6px; background: rgba(255,255,255,0.2); border-radius: 3px; }
+        .timeline-progress { height: 100%; background: #4CAF50; border-radius: 3px; transition: width 0.05s linear; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>动画系统</h1>
+            
+            <h2>动画类型</h2>
+            <button onclick="setAnimation('rotate')" class="active" id="btn-rotate">旋转动画</button>
+            <button onclick="setAnimation('bounce')">弹跳动画</button>
+            <button onclick="setAnimation('scale')">缩放动画</button>
+            <button onclick="setAnimation('orbit')">轨道动画</button>
+            <button onclick="setAnimation('wave')">波浪动画</button>
+            <button onclick="setAnimation('dance')">组合动画</button>
+            
+            <div class="separator"></div>
+            
+            <h2>动画参数</h2>
+            <label>播放速度: <span id="speedVal">1.0</span>x</label>
+            <input type="range" id="speed" min="1" max="30" value="10" oninput="updateSpeed()">
+            
+            <label>振幅: <span id="amplitudeVal">1.0</span></label>
+            <input type="range" id="amplitude" min="1" max="30" value="10" oninput="updateAmplitude()">
+            
+            <div class="separator"></div>
+            
+            <h2>缓动函数</h2>
+            <select id="easing" onchange="updateEasing()">
+                <option value="linear">线性</option>
+                <option value="easeIn">缓入</option>
+                <option value="easeOut">缓出</option>
+                <option value="easeInOut">缓入缓出</option>
+                <option value="bounce">弹跳</option>
+                <option value="elastic">弹性</option>
+            </select>
+            
+            <div class="separator"></div>
+            
+            <h2>骨骼动画</h2>
+            <button onclick="toggleSkeleton()">显示/隐藏骨骼</button>
+            <label>骨骼数量: <span id="boneCountVal">5</span></label>
+            <input type="range" id="boneCount" min="3" max="10" value="5" oninput="updateBoneCount()">
+            
+            <div class="separator"></div>
+            
+            <h2>控制</h2>
+            <button onclick="togglePause()">暂停/继续</button>
+            <button onclick="resetAnimation()">重置动画</button>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">动画: 旋转 | 时间: 0.00s</div>
+            <div class="timeline"><div class="timeline-progress" id="timeline"></div></div>
+            <div class="info">拖拽旋转 • 滚轮缩放 • 观察动画效果</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 状态
+        let width, height;
+        let cameraAngleX = 0.4, cameraAngleY = 0, cameraDistance = 12;
+        let mouseDown = false, lastMouseX = 0, lastMouseY = 0;
+        let paused = false;
+        let time = 0;
+        let fps = 0, frameCount = 0, lastFpsTime = performance.now();
+        
+        // 动画参数
+        let currentAnimation = 'rotate';
+        let animSpeed = 1.0;
+        let amplitude = 1.0;
+        let easingType = 'linear';
+        let showSkeleton = true;
+        let boneCount = 5;
+        
+        // 缓动函数
+        const easings = {
+            linear: t => t,
+            easeIn: t => t * t,
+            easeOut: t => t * (2 - t),
+            easeInOut: t => t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t,
+            bounce: t => {
+                if (t < 1/2.75) return 7.5625 * t * t;
+                if (t < 2/2.75) { t -= 1.5/2.75; return 7.5625 * t * t + 0.75; }
+                if (t < 2.5/2.75) { t -= 2.25/2.75; return 7.5625 * t * t + 0.9375; }
+                t -= 2.625/2.75; return 7.5625 * t * t + 0.984375;
+            },
+            elastic: t => {
+                if (t === 0 || t === 1) return t;
+                return -Math.pow(2, 10 * (t - 1)) * Math.sin((t - 1.1) * 5 * Math.PI);
+            }
+        };
+        
+        // 骨骼系统
+        class Bone {
+            constructor(length, parent = null) {
+                this.length = length;
+                this.parent = parent;
+                this.angle = 0;
+                this.worldAngle = 0;
+                this.x = 0;
+                this.y = 0;
+            }
+            
+            update(parentX, parentY, parentAngle) {
+                this.worldAngle = parentAngle + this.angle;
+                this.x = parentX + Math.cos(this.worldAngle) * this.length;
+                this.y = parentY + Math.sin(this.worldAngle) * this.length;
+            }
+        }
+        
+        // 创建骨骼链
+        let bones = [];
+        function createBones() {
+            bones = [];
+            for (let i = 0; i < boneCount; i++) {
+                const parent = i > 0 ? bones[i-1] : null;
+                bones.push(new Bone(1.5, parent));
+            }
+        }
+        createBones();
+        
+        function resize() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            width = rect.width;
+            height = rect.height;
+        }
+        
+        // 3D 投影
+        function project(x, y, z) {
+            const cosX = Math.cos(cameraAngleX), sinX = Math.sin(cameraAngleX);
+            const cosY = Math.cos(cameraAngleY), sinY = Math.sin(cameraAngleY);
+            
+            let rx = x * cosY - z * sinY;
+            let rz = x * sinY + z * cosY;
+            let ry = y * cosX - rz * sinX;
+            rz = y * sinX + rz * cosX;
+            
+            rz += cameraDistance;
+            if (rz <= 0) return null;
+            
+            const fov = 60;
+            const scale = 1 / (Math.tan(fov * Math.PI / 360) * rz);
+            
+            return {
+                x: width/2 + rx * scale * width/2,
+                y: height/2 - ry * scale * height/2,
+                z: rz,
+                scale: scale
+            };
+        }
+        
+        // 计算动画值
+        function getAnimationValue(t) {
+            const easing = easings[easingType] || easings.linear;
+            const easedT = easing(t % 1);
+            
+            switch (currentAnimation) {
+                case 'rotate':
+                    return {
+                        rotation: easedT * Math.PI * 2,
+                        position: { x: 0, y: 0, z: 0 },
+                        scale: { x: 1, y: 1, z: 1 }
+                    };
+                    
+                case 'bounce':
+                    const bounceY = Math.abs(Math.sin(easedT * Math.PI * 2)) * amplitude * 3;
+                    return {
+                        rotation: 0,
+                        position: { x: 0, y: bounceY - 2, z: 0 },
+                        scale: { x: 1, y: 1, z: 1 }
+                    };
+                    
+                case 'scale':
+                    const scaleX = 1 + Math.sin(easedT * Math.PI * 2) * amplitude * 0.5;
+                    const scaleY = 1 + Math.cos(easedT * Math.PI * 2) * amplitude * 0.5;
+                    return {
+                        rotation: 0,
+                        position: { x: 0, y: 0, z: 0 },
+                        scale: { x: scaleX, y: scaleY, z: 1 }
+                    };
+                    
+                case 'orbit':
+                    const orbitX = Math.cos(easedT * Math.PI * 2) * amplitude * 4;
+                    const orbitZ = Math.sin(easedT * Math.PI * 2) * amplitude * 4;
+                    return {
+                        rotation: easedT * Math.PI * 2,
+                        position: { x: orbitX, y: 0, z: orbitZ },
+                        scale: { x: 1, y: 1, z: 1 }
+                    };
+                    
+                case 'wave':
+                    const waveX = easedT * 10 - 5;
+                    const waveY = Math.sin(easedT * Math.PI * 4) * amplitude * 2;
+                    return {
+                        rotation: Math.sin(easedT * Math.PI * 4) * 0.5,
+                        position: { x: waveX, y: waveY, z: 0 },
+                        scale: { x: 1, y: 1, z: 1 }
+                    };
+                    
+                case 'dance':
+                    const danceTime = easedT * Math.PI * 2;
+                    return {
+                        rotation: Math.sin(danceTime * 3) * amplitude,
+                        position: {
+                            x: Math.sin(danceTime) * amplitude * 2,
+                            y: Math.abs(Math.sin(danceTime * 2)) * amplitude,
+                            z: Math.cos(danceTime) * amplitude * 2
+                        },
+                        scale: {
+                            x: 1 + Math.sin(danceTime * 4) * 0.2,
+                            y: 1 + Math.cos(danceTime * 4) * 0.2,
+                            z: 1
+                        }
+                    };
+                    
+                default:
+                    return {
+                        rotation: 0,
+                        position: { x: 0, y: 0, z: 0 },
+                        scale: { x: 1, y: 1, z: 1 }
+                    };
+            }
+        }
+        
+        // 绘制立方体
+        function drawCube(x, y, z, rotY, scaleX, scaleY, scaleZ, color) {
+            const s = 0.8;
+            const cos = Math.cos(rotY), sin = Math.sin(rotY);
+            
+            const vertices = [
+                [-s*scaleX, -s*scaleY, -s*scaleZ],
+                [s*scaleX, -s*scaleY, -s*scaleZ],
+                [s*scaleX, s*scaleY, -s*scaleZ],
+                [-s*scaleX, s*scaleY, -s*scaleZ],
+                [-s*scaleX, -s*scaleY, s*scaleZ],
+                [s*scaleX, -s*scaleY, s*scaleZ],
+                [s*scaleX, s*scaleY, s*scaleZ],
+                [-s*scaleX, s*scaleY, s*scaleZ]
+            ];
+            
+            // 旋转和平移
+            const transformed = vertices.map(v => {
+                const rx = v[0] * cos - v[2] * sin + x;
+                const rz = v[0] * sin + v[2] * cos + z;
+                return [rx, v[1] + y, rz];
+            });
+            
+            const faces = [
+                [0,1,2,3], [4,5,6,7],
+                [0,1,5,4], [2,3,7,6],
+                [0,3,7,4], [1,2,6,5]
+            ];
+            
+            const projected = transformed.map(v => project(v[0], v[1], v[2]));
+            
+            // 按深度排序
+            const facesWithDepth = faces.map(face => {
+                const avgZ = face.reduce((sum, idx) => sum + (projected[idx]?.z || 0), 0) / 4;
+                return { face, avgZ };
+            }).filter(f => f.face.every(idx => projected[idx] !== null));
+            
+            facesWithDepth.sort((a, b) => b.avgZ - a.avgZ);
+            
+            for (const { face } of facesWithDepth) {
+                ctx.beginPath();
+                const p0 = projected[face[0]];
+                ctx.moveTo(p0.x, p0.y);
+                for (let i = 1; i < face.length; i++) {
+                    ctx.lineTo(projected[face[i]].x, projected[face[i]].y);
+                }
+                ctx.closePath();
+                
+                const [r, g, b] = color;
+                ctx.fillStyle = `rgba(${r*255}, ${g*255}, ${b*255}, 0.7)`;
+                ctx.fill();
+                ctx.strokeStyle = `rgba(${r*255}, ${g*255}, ${b*255}, 0.9)`;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+        
+        // 绘制骨骼
+        function drawSkeleton(baseX, baseY, baseZ) {
+            if (!showSkeleton) return;
+            
+            let x = baseX, y = baseY, angle = -Math.PI/2;
+            
+            for (let i = 0; i < bones.length; i++) {
+                const bone = bones[i];
+                bone.angle = Math.sin(time * 2 + i * 0.5) * 0.3 * amplitude;
+                bone.update(x, y, angle);
+                
+                const p1 = project(x, y, baseZ);
+                const p2 = project(bone.x, bone.y, baseZ);
+                
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.strokeStyle = `hsl(${i * 30}, 80%, 60%)`;
+                    ctx.lineWidth = 4 - i * 0.3;
+                    ctx.stroke();
+                    
+                    // 关节
+                    ctx.beginPath();
+                    ctx.arc(p2.x, p2.y, 4, 0, Math.PI * 2);
+                    ctx.fillStyle = `hsl(${i * 30}, 80%, 70%)`;
+                    ctx.fill();
+                }
+                
+                x = bone.x;
+                y = bone.y;
+                angle = bone.worldAngle;
+            }
+        }
+        
+        // 绘制网格地面
+        function drawGrid() {
+            const gridSize = 8;
+            const y = -3;
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+            
+            for (let x = -gridSize; x <= gridSize; x += 2) {
+                const p1 = project(x, y, -gridSize);
+                const p2 = project(x, y, gridSize);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+            
+            for (let z = -gridSize; z <= gridSize; z += 2) {
+                const p1 = project(-gridSize, y, z);
+                const p2 = project(gridSize, y, z);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        // 主渲染
+        function render(dt) {
+            if (!paused) {
+                time += dt * animSpeed;
+            }
+            
+            // 清屏
+            ctx.fillStyle = '#0a0a0f';
+            ctx.fillRect(0, 0, width, height);
+            
+            // 绘制背景
+            drawGrid();
+            
+            // 计算动画
+            const anim = getAnimationValue(time * 0.5);
+            
+            // 绘制动画物体
+            drawCube(
+                anim.position.x, anim.position.y, anim.position.z,
+                anim.rotation,
+                anim.scale.x, anim.scale.y, anim.scale.z,
+                [0.3, 0.7, 0.9]
+            );
+            
+            // 绘制骨骼动画
+            drawSkeleton(-3, 0, 3);
+            
+            // 绘制参考物体
+            drawCube(3, 0, 0, time * 0.3, 1, 1, 1, [0.8, 0.3, 0.3]);
+            drawCube(-3, 0, -3, 0, 1, 1, 1, [0.3, 0.8, 0.3]);
+            
+            // 更新时间线
+            const progress = (time * 0.5 % 1) * 100;
+            document.getElementById('timeline').style.width = `${progress}%`;
+            
+            // 更新统计
+            document.getElementById('stats').textContent = 
+                `动画: ${currentAnimation} | 时间: ${(time * 0.5 % 1).toFixed(2)}s`;
+        }
+        
+        // UI 函数
+        function setAnimation(type) {
+            currentAnimation = type;
+            document.querySelectorAll('#sidebar button').forEach(b => b.classList.remove('active'));
+            document.getElementById('btn-' + type)?.classList.add('active');
+        }
+        
+        function updateSpeed() {
+            animSpeed = parseInt(document.getElementById('speed').value) / 10;
+            document.getElementById('speedVal').textContent = animSpeed.toFixed(1);
+        }
+        
+        function updateAmplitude() {
+            amplitude = parseInt(document.getElementById('amplitude').value) / 10;
+            document.getElementById('amplitudeVal').textContent = amplitude.toFixed(1);
+        }
+        
+        function updateEasing() {
+            easingType = document.getElementById('easing').value;
+        }
+        
+        function toggleSkeleton() {
+            showSkeleton = !showSkeleton;
+        }
+        
+        function updateBoneCount() {
+            boneCount = parseInt(document.getElementById('boneCount').value);
+            document.getElementById('boneCountVal').textContent = boneCount;
+            createBones();
+        }
+        
+        function togglePause() {
+            paused = !paused;
+        }
+        
+        function resetAnimation() {
+            time = 0;
+        }
+        
+        // 鼠标控制
+        canvas.addEventListener('mousedown', (e) => {
+            mouseDown = true;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            if (mouseDown) {
+                cameraAngleY += (e.clientX - lastMouseX) * 0.01;
+                cameraAngleX += (e.clientY - lastMouseY) * 0.01;
+                cameraAngleX = Math.max(0.1, Math.min(Math.PI/2 - 0.1, cameraAngleX));
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+        
+        window.addEventListener('mouseup', () => mouseDown = false);
+        
+        canvas.addEventListener('wheel', (e) => {
+            cameraDistance *= e.deltaY > 0 ? 1.1 : 0.9;
+            cameraDistance = Math.max(5, Math.min(30, cameraDistance));
+            e.preventDefault();
+        });
+        
+        // 初始化
+        resize();
+        window.addEventListener('resize', resize);
+        
+        // 渲染循环
+        let lastTime = performance.now();
+        function animate() {
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+            
+            // 更新 FPS
+            frameCount++;
+            if (now - lastFpsTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastFpsTime = now;
+            }
+            
+            render(dt);
+            requestAnimationFrame(animate);
+        }
+        animate();
+    </script>
+</body>
+</html>

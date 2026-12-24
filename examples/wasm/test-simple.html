@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine 简单测试</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0a0a0f; 
+            color: #e0e0e0; 
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            padding: 20px;
+        }
+        h1 { 
+            color: #4CAF50; 
+            margin-bottom: 20px; 
+        }
+        #canvas3d {
+            width: 800px;
+            height: 600px;
+            background: #000;
+            border: 1px solid #333;
+        }
+        .info {
+            margin-top: 20px;
+            padding: 10px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <h1>BoxEngine 简单测试</h1>
+    <canvas id="canvas3d"></canvas>
+    <div class="info" id="info">加载中...</div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        async function test() {
+            const info = document.getElementById('info');
+            
+            try {
+                info.textContent = '正在初始化BoxEngine...';
+                
+                // 检查BoxEngine是否已加载
+                if (typeof BoxEngine === 'undefined') {
+                    info.textContent = '错误: BoxEngine未加载';
+                    return;
+                }
+                
+                // 创建引擎
+                const engine = new BoxEngine('canvas3d', {
+                    backend: 'auto',
+                    antialias: true,
+                    debug: true
+                });
+                
+                // 初始化
+                await engine.initialize();
+                info.textContent = 'BoxEngine初始化成功！';
+                
+                // 创建场景
+                const scene = engine.createScene('main');
+                
+                // 创建相机
+                const camera = scene.createCamera('main');
+                camera.setPosition(5, 5, 5);
+                camera.setTarget(0, 0, 0);
+                camera.setPerspective(45, 0.1, 1000);
+                
+                // 创建灯光
+                const sun = scene.createLight('sun', 'directional');
+                sun.setDirection(0.5, 1, 0.3);
+                sun.setColor(1, 0.95, 0.8);
+                sun.setIntensity(1.5);
+                
+                // 创建立方体
+                const cube = scene.createMesh('cube');
+                cube.setPosition(0, 1, 0);
+                cube.setScale(2, 2, 2);
+                cube.setColor(0.2, 0.6, 1.0, 1);
+                
+                // 创建球体
+                const sphere = scene.createMesh('sphere');
+                sphere.setPosition(3, 1, 0);
+                sphere.setColor(1.0, 0.3, 0.3, 1);
+                
+                // 创建地面
+                const ground = scene.createMesh('ground');
+                ground.setPosition(0, -0.5, 0);
+                ground.setScale(10, 0.1, 10);
+                ground.setColor(0.3, 0.3, 0.3, 1);
+                
+                info.textContent = `场景创建成功！物体数量: ${scene.object_count()}`;
+                
+                // 渲染循环
+                let frameCount = 0;
+                let lastTime = performance.now();
+                
+                function animate(time) {
+                    const deltaTime = (time - lastTime) / 1000;
+                    lastTime = time;
+                    
+                    // 旋转立方体
+                    cube.setRotation(
+                        cube.getRotation().x + deltaTime * 50,
+                        cube.getRotation().y + deltaTime * 30,
+                        cube.getRotation().z
+                    );
+                    
+                    // 渲染
+                    engine.render();
+                    
+                    // 更新信息
+                    frameCount++;
+                    if (frameCount % 30 === 0) {
+                        const fps = Math.round(1 / deltaTime);
+                        info.textContent = `FPS: ${fps} | 物体数量: ${scene.object_count()}`;
+                    }
+                    
+                    requestAnimationFrame(animate);
+                }
+                
+                requestAnimationFrame(animate);
+                
+            } catch (error) {
+                info.textContent = `错误: ${error.message}`;
+                console.error(error);
+            }
+        }
+        
+        test();
+    </script>
+</body>
+</html>

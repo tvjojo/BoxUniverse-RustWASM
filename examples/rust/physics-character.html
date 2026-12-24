@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-C · Rust Character Controller · 楼梯 / 斜坡 / 跳跃</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(13, 8, 21, 10, 2.4, 0);
+engine.set_camera_fov(50);
+engine.set_clear_color(0.02, 0.03, 0.05, 1);
+
+// --- 物理世界 -------------------------------------------------------------
+engine.init_physics(0, -9.81, 0);
+
+// 地面（顶面 y = 0），延伸到斜坡下方。
+engine.create_mesh('ground', 'box');
+engine.set_position('ground', 2, -0.5, 0);
+engine.set_scale('ground', 28, 1, 24);
+engine.set_color('ground', 0.16, 0.19, 0.24, 1);
+engine.add_static_physics_body('ground');
+
+// 6 级楼梯：每级 0.25m 高、0.7m 宽，从 x=-3.2 升到 x=0.65。
+const STAIR_RISE = 0.25;
+const STAIR_RUN = 0.7;
+for (let i = 0; i < 6; i += 1) {
+  const height = STAIR_RISE * (i + 1);
+  const name = `stair_${i}`;
+  engine.create_mesh(name, 'box');
+  engine.set_position(name, -3.2 + i * STAIR_RUN, height * 0.5, 0);
+  engine.set_scale(name, STAIR_RUN, height, 4);
+  const shade = 0.26 + i * 0.05;
+  engine.set_color(name, shade, shade + 0.08, shade + 0.16, 1);
+  engine.add_static_physics_body(name);
+}
+
+// 楼梯顶部的平台（顶面 y = 1.5）。
+engine.create_mesh('plateau', 'box');
+engine.set_position('plateau', 3.5, 0.75, 0);
+engine.set_scale('plateau', 5.7, 1.5, 4);
+engine.set_color('plateau', 0.32, 0.42, 0.54, 1);
+engine.add_static_physics_body('plateau');
+
+// 20° 斜坡：视觉是旋转盒，碰撞是解析平面（n = (-sin, cos, 0)）。
+const slopeAngle = (20 * Math.PI) / 180;
+const slopeNormal = [-Math.sin(slopeAngle), Math.cos(slopeAngle), 0];
+const slopeBase = [20, 0.5, 0];
+const slopeDistance =
+  slopeNormal[0] * slopeBase[0] + slopeNormal[1] * slopeBase[1] + slopeNormal[2] * slopeBase[2];
+
+engine.create_mesh('ramp', 'box');
+engine.set_position(
+  'ramp',
+  24.7 + slopeNormal[0] * 0.2,
+  2.21 + slopeNormal[1] * 0.2,
+  0,
+);
+engine.set_rotation('ramp', 0, 0, slopeAngle);
+engine.set_scale('ramp', 14, 0.4, 8);
+engine.set_color('ramp', 0.30, 0.50, 0.40, 1);
+engine.add_static_plane('ramp', ...slopeNormal, slopeDistance);
+
+// 斜坡尽头的高台，给自动演示一个落脚点。
+engine.create_mesh('ramp_top', 'box');
+engine.set_position('ramp_top', 33, 4.98, 0);
+engine.set_scale('ramp_top', 4, 0.5, 8);
+engine.set_color('ramp_top', 0.34, 0.44, 0.36, 1);
+engine.add_static_physics_body('ramp_top');
+
+// --- 角色 ---------------------------------------------------------------
+// 视觉胶囊：半径 0.25、圆柱段 0.5（网格基础尺寸），缩放后与碰撞体一致。
+engine.create_mesh('hero', 'capsule');
+engine.set_position('hero', -6, 0.75, 0);
+engine.set_scale('hero', 1.2, 1.6, 1.2);
+engine.set_color('hero', 0.95, 0.62, 0.28, 1);
+if (!engine.init_character('hero', 0.3, 0.8, 0.35)) {
+  hud.textContent = 'character init failed';
+  throw new Error('character init failed');
+}
+
+// Exposed for automated verification (js/e2e/rust-demos.spec.ts).
+window.__boxengine = engine;
+
+const START = [-6, 0.75, 0];
+const RAMP_START = [20, 1.3, 0];
+let auto = true;
+let phase = 'stairs';
+let last = performance.now();
+
+window.__physicsCharacter = {
+  setAuto(value) {
+    auto = Boolean(value);
+  },
+  setPhase(value) {
+    phase = value;
+  },
+  place(x, y, z) {
+    auto = false;
+    engine.character_set_position(x, y, z);
+  },
+  reset() {
+    auto = false;
+    phase = 'stairs';
+    engine.character_set_position(...START);
+  },
+  run(frames, speed = 2.4, dt = 1 / 60) {
+    let lastResult = null;
+    for (let i = 0; i < frames; i += 1) {
+      lastResult = engine.character_move(speed, 0, 0, dt);
+    }
+    return {
+      position: Array.from(engine.character_position() ?? []),
+      grounded: engine.character_grounded(),
+      last: lastResult ? Array.from(lastResult) : [],
+    };
+  },
+  jump(speed = 4.5) {
+    return engine.character_jump(speed);
+  },
+};
+
+function stepAuto(dt) {
+  if (phase === 'stairs') {
+    engine.character_move(2.4, 0, 0, dt);
+    const position = engine.character_position();
+    if (position[0] > 3.6) {
+      phase = 'jump';
+      engine.character_jump(4.5);
+    }
+  } else if (phase === 'jump') {
+    engine.character_move(1.4, 0, 0, dt);
+    const position = engine.character_position();
+    if (engine.character_grounded() && position[0] > 4.1 && position[1] > 1.8) {
+      phase = 'ramp';
+      engine.character_set_position(...RAMP_START);
+    }
+  } else if (phase === 'ramp') {
+    engine.character_move(2.2, 0, 0, dt);
+    const position = engine.character_position();
+    if (position[0] > 32.5) {
+      phase = 'stairs';
+      engine.character_set_position(...START);
+    }
+  }
+}
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 20);
+  last = now;
+
+  if (auto) {
+    stepAuto(dt);
+  }
+  engine.render(now);
+
+  const position = engine.character_position() ?? [0, 0, 0];
+  const scene = engine.scene_stats();
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `phase       ${phase}\n` +
+    `character   x ${position[0].toFixed(2)}  y ${position[1].toFixed(2)}  z ${position[2].toFixed(2)}\n` +
+    `grounded    ${engine.character_grounded()}\n` +
+    `joints      ${engine.joint_count()}\n` +
+    `draw calls  ${scene[0]}   culled ${scene[1]}\n` +
+    `fps         ${engine.fps().toFixed(1)}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

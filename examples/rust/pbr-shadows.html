@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="truth-banner" content="real">
+    <title>Rust WebGL2 · PBR 与方向光阴影</title>
+    <link rel="icon" href="data:," />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0b0d14; color: #e6e8ee; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 300px; padding: 20px; background: rgba(18, 20, 30, 0.96); border-right: 1px solid rgba(255,255,255,0.1); overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 17px; color: #62b6ff; margin-bottom: 8px; }
+        p { font-size: 12px; line-height: 1.6; color: #9aa3b4; margin-bottom: 16px; }
+        h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #7f8aa0; margin: 18px 0 8px; }
+        button { width: 100%; padding: 9px; margin: 5px 0; background: rgba(98,182,255,0.14); color: #8ccaff; border: 1px solid rgba(98,182,255,0.35); border-radius: 6px; cursor: pointer; font-size: 13px; }
+        button.active { background: rgba(98,182,255,0.32); color: #fff; }
+        label { display: flex; justify-content: space-between; font-size: 12px; color: #c3cbd8; margin: 10px 0 4px; }
+        input[type=range] { width: 100%; }
+        #stats { position: absolute; top: 12px; right: 12px; padding: 8px 12px; border-radius: 6px; background: rgba(0,0,0,0.65); font: 12px/1.5 monospace; color: #a9d8ff; white-space: pre; }
+        code { color: #8ccaff; }
+        body.embed #sidebar, body.embed #stats { display: none; }
+    </style>
+</head>
+<body>
+<div id="container">
+    <div id="sidebar">
+        <h1>Rust WebGL2 · PBR + 阴影</h1>
+        <p>直接由 Rust/WASM 驱动：Cook-Torrance GGX（金属度/粗糙度/自发光）、方向光级联深度图 + 3×3 PCF 与 ACES 色调映射。不经过旧 TS 兼容层。</p>
+        <h2>渲染管线</h2>
+        <button id="togglePbr" class="active">PBR：开启</button>
+        <button id="toggleShadow" class="active">方向光阴影：开启</button>
+        <h2>中心材质</h2>
+        <label>金属度 <span id="metallicVal">0.90</span></label>
+        <input id="metallic" type="range" min="0" max="1" step="0.05" value="0.9">
+        <label>粗糙度 <span id="roughnessVal">0.20</span></label>
+        <input id="roughness" type="range" min="0.05" max="1" step="0.05" value="0.2">
+        <h2>诊断</h2>
+        <div id="diag" style="font:12px/1.6 monospace;color:#8fa0b8"></div>
+    </div>
+    <div id="viewport">
+        <canvas id="canvas3d"></canvas>
+        <div id="stats">initializing…</div>
+    </div>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+await init();
+
+const embedded = new URLSearchParams(location.search).has('embed');
+if (embedded) document.body.classList.add('embed');
+
+const engine = new BoxEngineWasm('canvas3d');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(7, 5.5, 9, 0, 1, 0);
+engine.set_camera_fov(45);
+engine.set_tone_mapping('aces');
+engine.set_ambient_color(0.05, 0.06, 0.08);
+
+// Ground receives the directional shadow; use a matte dielectric so the
+// shadow contrast is not masked by a specular reflection.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.1, 0);
+engine.set_scale('ground', 18, 1, 18);
+engine.set_color('ground', 0.38, 0.41, 0.47, 1);
+engine.set_material('ground', 'lambert');
+
+// PBR objects: metallic/roughness drive the GGX specular lobe.
+const pbrObjects = [
+  { name: 'hero',  kind: 'sphere',   pos: [0, 1.15, 0],     scale: [1.15, 1.15, 1.15], color: [0.95, 0.68, 0.22, 1], metallic: 0.9,  roughness: 0.2 },
+  { name: 'matte', kind: 'sphere',   pos: [-2.8, 0.85, 1.4], scale: [0.85, 0.85, 0.85], color: [0.28, 0.62, 0.92, 1], metallic: 0.0,  roughness: 0.85 },
+  { name: 'pillar',kind: 'box',      pos: [2.8, 1.6, -1.2],  scale: [0.9, 3.2, 0.9],    color: [0.72, 0.30, 0.32, 1], metallic: 0.35, roughness: 0.35 },
+  { name: 'cone',  kind: 'cone',     pos: [-1.5, 0.9, -2.5], scale: [1.6, 1.8, 1.6],    color: [0.34, 0.82, 0.56, 1], metallic: 0.15, roughness: 0.5 },
+];
+for (const o of pbrObjects) {
+  engine.create_mesh(o.name, o.kind);
+  engine.set_position(o.name, ...o.pos);
+  engine.set_scale(o.name, ...o.scale);
+  engine.set_color(o.name, ...o.color);
+  engine.set_material(o.name, 'standard');
+  engine.set_material_metallic(o.name, o.metallic);
+  engine.set_material_roughness(o.name, o.roughness);
+}
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.85, 0.55, 0);
+engine.set_color('sun', 1.0, 0.97, 0.9, 1);
+engine.set_light_intensity('sun', 1.55);
+
+engine.create_light('rim', 'point');
+engine.set_position('rim', -5, 4, -4);
+engine.set_color('rim', 0.45, 0.62, 1.0, 1);
+engine.set_light_intensity('rim', 5);
+engine.set_light_range('rim', 24);
+
+engine.set_shadows_enabled(true);
+
+let pbrEnabled = true;
+let metallic = 0.9;
+let roughness = 0.2;
+
+function applyShade() {
+  for (const o of pbrObjects) {
+    engine.set_material(o.name, pbrEnabled ? 'standard' : 'lambert');
+  }
+}
+
+function applyHeroMaterial() {
+  engine.set_material_metallic('hero', metallic);
+  engine.set_material_roughness('hero', roughness);
+}
+
+const togglePbr = document.getElementById('togglePbr');
+const toggleShadow = document.getElementById('toggleShadow');
+const metallicInput = document.getElementById('metallic');
+const roughnessInput = document.getElementById('roughness');
+const metallicVal = document.getElementById('metallicVal');
+const roughnessVal = document.getElementById('roughnessVal');
+const diag = document.getElementById('diag');
+const stats = document.getElementById('stats');
+
+togglePbr.addEventListener('click', () => {
+  pbrEnabled = !pbrEnabled;
+  applyShade();
+  togglePbr.classList.toggle('active', pbrEnabled);
+  togglePbr.textContent = `PBR：${pbrEnabled ? '开启' : '关闭'}`;
+});
+toggleShadow.addEventListener('click', () => {
+  const next = !engine.shadows_enabled();
+  engine.set_shadows_enabled(next);
+  toggleShadow.classList.toggle('active', next);
+  toggleShadow.textContent = `方向光阴影：${next ? '开启' : '关闭'}`;
+});
+metallicInput.addEventListener('input', () => {
+  metallic = Number(metallicInput.value);
+  metallicVal.textContent = metallic.toFixed(2);
+  applyHeroMaterial();
+});
+roughnessInput.addEventListener('input', () => {
+  roughness = Number(roughnessInput.value);
+  roughnessVal.textContent = roughness.toFixed(2);
+  applyHeroMaterial();
+});
+
+function getStats() {
+  const sceneStats = Array.from(engine.scene_stats());
+  return {
+    renderer: engine.renderer_name(),
+    shadows: engine.shadows_enabled(),
+    shadowCascades: engine.shadow_cascades(),
+    toneMapping: engine.tone_mapping(),
+    pbr: pbrEnabled,
+    heroShade: engine.material('hero'),
+    metallic,
+    roughness: engine.material_roughness('hero'),
+    programs: engine.shader_program_count(),
+    draws: sceneStats[0],
+    culled: sceneStats[1],
+  };
+}
+
+window.__boxengine = engine;
+window.__pbrShadows = {
+  setShadows(value) { return engine.set_shadows_enabled(Boolean(value)); },
+  setPbr(value) {
+    pbrEnabled = Boolean(value);
+    applyShade();
+    togglePbr.classList.toggle('active', pbrEnabled);
+    togglePbr.textContent = `PBR：${pbrEnabled ? '开启' : '关闭'}`;
+    return pbrEnabled;
+  },
+  setHeroMaterial(m, r) {
+    metallic = Number(m);
+    roughness = Number(r);
+    applyHeroMaterial();
+    return { metallic, roughness };
+  },
+  getStats,
+};
+
+function frame(now) {
+  engine.render(now);
+  const s = getStats();
+  stats.textContent =
+    `renderer   ${s.renderer}\n` +
+    `shadows    ${s.shadows ? 'on' : 'off'}  cascades ${s.shadowCascades}\n` +
+    `tone       ${s.toneMapping}   pbr ${s.pbr ? 'on' : 'off'}\n` +
+    `programs   ${s.programs}   draws ${s.draws}  culled ${s.culled}`;
+  diag.textContent =
+    `Rust/WASM WebGL2\n` +
+    `hero shade ${s.heroShade}\n` +
+    `metallic ${metallic.toFixed(2)}\n` +
+    `roughness ${roughness.toFixed(2)}\n` +
+    `shadow_update_count ${engine.shadow_update_count()}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

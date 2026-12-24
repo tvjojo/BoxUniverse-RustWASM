@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>BoxEngine 3D - 场景编辑器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0f; color: #e0e0e0; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 300px; background: rgba(20,20,30,0.95); border-right: 1px solid rgba(255,255,255,0.1); padding: 20px; overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 18px; color: #4CAF50; margin-bottom: 20px; }
+        h2 { font-size: 14px; color: #888; text-transform: uppercase; margin: 15px 0 10px; }
+        h3 { font-size: 12px; color: #666; margin: 10px 0 5px; }
+        button { width: 100%; padding: 10px; margin: 5px 0; background: rgba(76,175,80,0.2); color: #4CAF50; border: 1px solid rgba(76,175,80,0.3); border-radius: 6px; cursor: pointer; font-size: 13px; transition: all 0.2s; }
+        button:hover { background: rgba(76,175,80,0.3); }
+        button.active { background: rgba(76,175,80,0.4); border-color: #4CAF50; }
+        button.danger { background: rgba(244,67,54,0.2); color: #F44336; border-color: rgba(244,67,54,0.3); }
+        button.danger:hover { background: rgba(244,67,54,0.3); }
+        .separator { height: 1px; background: rgba(255,255,255,0.1); margin: 15px 0; }
+        label { display: block; font-size: 12px; margin-bottom: 5px; color: #aaa; }
+        input[type="range"] { width: 100%; margin: 5px 0; accent-color: #4CAF50; }
+        input[type="number"] { width: 100%; padding: 8px; background: rgba(255,255,255,0.1); color: #e0e0e0; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; font-size: 12px; margin: 2px 0; }
+        input[type="color"] { width: 100%; height: 30px; border: none; border-radius: 4px; cursor: pointer; }
+        select { width: 100%; padding: 8px; background: rgba(255,255,255,0.1); color: #e0e0e0; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; font-size: 13px; margin: 5px 0; }
+        .info { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 6px; font-size: 13px; color: #888; }
+        .stats { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px; font-family: monospace; font-size: 12px; color: #4CAF50; }
+        .object-list { max-height: 200px; overflow-y: auto; margin: 10px 0; }
+        .object-item { padding: 8px; margin: 4px 0; background: rgba(255,255,255,0.05); border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+        .object-item:hover { background: rgba(255,255,255,0.1); }
+        .object-item.selected { background: rgba(76,175,80,0.3); border: 1px solid rgba(76,175,80,0.5); }
+        .object-item .name { flex: 1; }
+        .object-item .delete { color: #F44336; cursor: pointer; padding: 0 5px; }
+        .transform-inputs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+        .transform-inputs input { width: 100%; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>场景编辑器</h1>
+            
+            <h2>添加物体</h2>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
+                <button onclick="addObject('cube')">立方体</button>
+                <button onclick="addObject('sphere')">球体</button>
+                <button onclick="addObject('cylinder')">圆柱体</button>
+                <button onclick="addObject('cone')">圆锥体</button>
+                <button onclick="addObject('torus')">甜甜圈</button>
+                <button onclick="addObject('plane')">平面</button>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>物体列表</h2>
+            <div class="object-list" id="objectList"></div>
+            <button class="danger" onclick="deleteSelected()">删除选中</button>
+            <button onclick="duplicateSelected()">复制选中</button>
+            
+            <div class="separator"></div>
+            
+            <h2>变换属性</h2>
+            <h3>位置</h3>
+            <div class="transform-inputs">
+                <div>
+                    <label>X</label>
+                    <input type="number" id="posX" value="0" step="0.1" onchange="updateTransform()">
+                </div>
+                <div>
+                    <label>Y</label>
+                    <input type="number" id="posY" value="0" step="0.1" onchange="updateTransform()">
+                </div>
+                <div>
+                    <label>Z</label>
+                    <input type="number" id="posZ" value="0" step="0.1" onchange="updateTransform()">
+                </div>
+            </div>
+            
+            <h3>旋转</h3>
+            <div class="transform-inputs">
+                <div>
+                    <label>X</label>
+                    <input type="number" id="rotX" value="0" step="5" onchange="updateTransform()">
+                </div>
+                <div>
+                    <label>Y</label>
+                    <input type="number" id="rotY" value="0" step="5" onchange="updateTransform()">
+                </div>
+                <div>
+                    <label>Z</label>
+                    <input type="number" id="rotZ" value="0" step="5" onchange="updateTransform()">
+                </div>
+            </div>
+            
+            <h3>缩放</h3>
+            <div class="transform-inputs">
+                <div>
+                    <label>X</label>
+                    <input type="number" id="scaleX" value="1" step="0.1" min="0.1" onchange="updateTransform()">
+                </div>
+                <div>
+                    <label>Y</label>
+                    <input type="number" id="scaleY" value="1" step="0.1" min="0.1" onchange="updateTransform()">
+                </div>
+                <div>
+                    <label>Z</label>
+                    <input type="number" id="scaleZ" value="1" step="0.1" min="0.1" onchange="updateTransform()">
+                </div>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>材质设置</h2>
+            <label>颜色</label>
+            <input type="color" id="objectColor" value="#4CAF50" onchange="updateMaterial()">
+            <label>金属度: <span id="metallicVal">0.5</span></label>
+            <input type="range" id="metallic" min="0" max="100" value="50" oninput="updateMaterial()">
+            <label>粗糙度: <span id="roughnessVal">0.5</span></label>
+            <input type="range" id="roughness" min="0" max="100" value="50" oninput="updateMaterial()">
+            
+            <div class="separator"></div>
+            
+            <h2>场景设置</h2>
+            <button onclick="clearScene()">清空场景</button>
+            <button onclick="resetCamera()">重置视角</button>
+            <button onclick="exportScene()">导出场景 JSON</button>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">物体: 0 | 选中: 无</div>
+            <div class="info">点击物体选中 • 拖拽旋转视角 • 滚轮缩放</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 状态
+        let width, height;
+        let cameraAngleX = 0.5, cameraAngleY = 0.5, cameraDistance = 12;
+        let mouseDown = false, lastMouseX = 0, lastMouseY = 0;
+        let time = 0;
+        let fps = 0, frameCount = 0, lastFpsTime = performance.now();
+        
+        // 场景物体
+        const objects = [];
+        let selectedObject = null;
+        let objectIdCounter = 0;
+        
+        // 物体类
+        class SceneObject {
+            constructor(type) {
+                this.id = ++objectIdCounter;
+                this.type = type;
+                this.name = `${type}_${this.id}`;
+                this.position = { x: 0, y: 0, z: 0 };
+                this.rotation = { x: 0, y: 0, z: 0 };
+                this.scale = { x: 1, y: 1, z: 1 };
+                this.color = [Math.random(), Math.random(), Math.random()];
+                this.metallic = 0.5;
+                this.roughness = 0.5;
+            }
+        }
+        
+        function resize() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            width = rect.width;
+            height = rect.height;
+        }
+        
+        // 3D 投影
+        function project(x, y, z) {
+            const cosX = Math.cos(cameraAngleX), sinX = Math.sin(cameraAngleX);
+            const cosY = Math.cos(cameraAngleY), sinY = Math.sin(cameraAngleY);
+            
+            let rx = x * cosY - z * sinY;
+            let rz = x * sinY + z * cosY;
+            let ry = y * cosX - rz * sinX;
+            rz = y * sinX + rz * cosX;
+            
+            rz += cameraDistance;
+            if (rz <= 0) return null;
+            
+            const fov = 60;
+            const scale = 1 / (Math.tan(fov * Math.PI / 360) * rz);
+            
+            return {
+                x: width/2 + rx * scale * width/2,
+                y: height/2 - ry * scale * height/2,
+                z: rz,
+                scale: scale
+            };
+        }
+        
+        // 绘制物体
+        function drawObject(obj, isSelected) {
+            const { position: pos, rotation: rot, scale: scl, color } = obj;
+            
+            // 获取物体顶点
+            const vertices = getVertices(obj.type);
+            
+            // 变换顶点
+            const cosX = Math.cos(rot.x * Math.PI / 180), sinX = Math.sin(rot.x * Math.PI / 180);
+            const cosY = Math.cos(rot.y * Math.PI / 180), sinY = Math.sin(rot.y * Math.PI / 180);
+            const cosZ = Math.cos(rot.z * Math.PI / 180), sinZ = Math.sin(rot.z * Math.PI / 180);
+            
+            const transformed = vertices.map(v => {
+                // 缩放
+                let x = v[0] * scl.x, y = v[1] * scl.y, z = v[2] * scl.z;
+                
+                // 旋转 X
+                let y1 = y * cosX - z * sinX;
+                let z1 = y * sinX + z * cosX;
+                y = y1; z = z1;
+                
+                // 旋转 Y
+                let x1 = x * cosY - z * sinY;
+                z1 = x * sinY + z * cosY;
+                x = x1; z = z1;
+                
+                // 旋转 Z
+                x1 = x * cosZ - y * sinZ;
+                y1 = x * sinZ + y * cosZ;
+                x = x1; y = y1;
+                
+                // 平移
+                return [x + pos.x, y + pos.y, z + pos.z];
+            });
+            
+            // 投影
+            const projected = transformed.map(v => project(v[0], v[1], v[2]));
+            
+            // 获取面
+            const faces = getFaces(obj.type);
+            
+            // 绘制面
+            const facesWithDepth = faces.map(face => {
+                const avgZ = face.reduce((sum, idx) => sum + (projected[idx]?.z || 0), 0) / face.length;
+                return { face, avgZ };
+            }).filter(f => f.face.every(idx => projected[idx] !== null));
+            
+            facesWithDepth.sort((a, b) => b.avgZ - a.avgZ);
+            
+            for (const { face } of facesWithDepth) {
+                ctx.beginPath();
+                const p0 = projected[face[0]];
+                ctx.moveTo(p0.x, p0.y);
+                for (let i = 1; i < face.length; i++) {
+                    ctx.lineTo(projected[face[i]].x, projected[face[i]].y);
+                }
+                ctx.closePath();
+                
+                const [r, g, b] = color;
+                const brightness = isSelected ? 1.2 : 1;
+                ctx.fillStyle = `rgba(${Math.min(255, r*255*brightness)}, ${Math.min(255, g*255*brightness)}, ${Math.min(255, b*255*brightness)}, 0.8)`;
+                ctx.fill();
+                
+                if (isSelected) {
+                    ctx.strokeStyle = '#4CAF50';
+                    ctx.lineWidth = 2;
+                } else {
+                    ctx.strokeStyle = `rgba(${r*255}, ${g*255}, ${b*255}, 0.9)`;
+                    ctx.lineWidth = 1;
+                }
+                ctx.stroke();
+            }
+            
+            // 绘制选中框
+            if (isSelected) {
+                const bounds = getBounds(projected.filter(p => p !== null));
+                if (bounds) {
+                    ctx.strokeStyle = '#4CAF50';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([5, 5]);
+                    ctx.strokeRect(bounds.minX - 5, bounds.minY - 5, bounds.width + 10, bounds.height + 10);
+                    ctx.setLineDash([]);
+                }
+            }
+        }
+        
+        function getVertices(type) {
+            switch (type) {
+                case 'cube':
+                    return [
+                        [-1,-1,-1], [1,-1,-1], [1,1,-1], [-1,1,-1],
+                        [-1,-1,1], [1,-1,1], [1,1,1], [-1,1,1]
+                    ];
+                case 'sphere':
+                    const v = [];
+                    const seg = 12;
+                    for (let i = 0; i <= seg; i++) {
+                        const phi = Math.PI * i / seg;
+                        for (let j = 0; j <= seg; j++) {
+                            const theta = 2 * Math.PI * j / seg;
+                            v.push([
+                                Math.sin(phi) * Math.cos(theta),
+                                Math.cos(phi),
+                                Math.sin(phi) * Math.sin(theta)
+                            ]);
+                        }
+                    }
+                    return v;
+                case 'cylinder':
+                    const cv = [];
+                    for (let i = 0; i <= 1; i++) {
+                        const y = i * 2 - 1;
+                        for (let j = 0; j <= 12; j++) {
+                            const theta = 2 * Math.PI * j / 12;
+                            cv.push([Math.cos(theta), y, Math.sin(theta)]);
+                        }
+                    }
+                    return cv;
+                case 'cone':
+                    const cnv = [[0, 1, 0]];
+                    for (let j = 0; j <= 12; j++) {
+                        const theta = 2 * Math.PI * j / 12;
+                        cnv.push([Math.cos(theta), -1, Math.sin(theta)]);
+                    }
+                    return cnv;
+                case 'torus':
+                    const tv = [];
+                    const R = 1, r = 0.4;
+                    for (let i = 0; i <= 12; i++) {
+                        const theta = 2 * Math.PI * i / 12;
+                        for (let j = 0; j <= 8; j++) {
+                            const phi = 2 * Math.PI * j / 8;
+                            tv.push([
+                                (R + r * Math.cos(phi)) * Math.cos(theta),
+                                r * Math.sin(phi),
+                                (R + r * Math.cos(phi)) * Math.sin(theta)
+                            ]);
+                        }
+                    }
+                    return tv;
+                case 'plane':
+                    return [[-2, 0, -2], [2, 0, -2], [2, 0, 2], [-2, 0, 2]];
+                default:
+                    return [[-1,-1,-1], [1,-1,-1], [1,1,-1], [-1,1,-1]];
+            }
+        }
+        
+        function getFaces(type) {
+            switch (type) {
+                case 'cube':
+                    return [[0,1,2,3], [4,5,6,7], [0,1,5,4], [2,3,7,6], [0,3,7,4], [1,2,6,5]];
+                case 'sphere':
+                case 'cylinder':
+                case 'cone':
+                case 'torus':
+                    // 简化：返回空数组，实际应该根据顶点生成面
+                    return [];
+                case 'plane':
+                    return [[0,1,2,3]];
+                default:
+                    return [[0,1,2,3], [4,5,6,7], [0,1,5,4], [2,3,7,6], [0,3,7,4], [1,2,6,5]];
+            }
+        }
+        
+        function getBounds(points) {
+            if (points.length === 0) return null;
+            
+            let minX = Infinity, minY = Infinity;
+            let maxX = -Infinity, maxY = -Infinity;
+            
+            for (const p of points) {
+                minX = Math.min(minX, p.x);
+                minY = Math.min(minY, p.y);
+                maxX = Math.max(maxX, p.x);
+                maxY = Math.max(maxY, p.y);
+            }
+            
+            return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+        }
+        
+        // 绘制网格
+        function drawGrid() {
+            const gridSize = 10;
+            const y = -2;
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+            
+            for (let x = -gridSize; x <= gridSize; x++) {
+                const p1 = project(x, y, -gridSize);
+                const p2 = project(x, y, gridSize);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+            
+            for (let z = -gridSize; z <= gridSize; z++) {
+                const p1 = project(-gridSize, y, z);
+                const p2 = project(gridSize, y, z);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+            
+            // 绘制坐标轴
+            const origin = project(0, y, 0);
+            const xAxis = project(3, y, 0);
+            const yAxis = project(0, y + 3, 0);
+            const zAxis = project(0, y, 3);
+            
+            if (origin && xAxis) {
+                ctx.beginPath();
+                ctx.moveTo(origin.x, origin.y);
+                ctx.lineTo(xAxis.x, xAxis.y);
+                ctx.strokeStyle = '#ff4444';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            
+            if (origin && yAxis) {
+                ctx.beginPath();
+                ctx.moveTo(origin.x, origin.y);
+                ctx.lineTo(yAxis.x, yAxis.y);
+                ctx.strokeStyle = '#44ff44';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            
+            if (origin && zAxis) {
+                ctx.beginPath();
+                ctx.moveTo(origin.x, origin.y);
+                ctx.lineTo(zAxis.x, zAxis.y);
+                ctx.strokeStyle = '#4444ff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+        
+        // 主渲染
+        function render(dt) {
+            time += dt;
+            
+            // 清屏
+            ctx.fillStyle = '#0a0a0f';
+            ctx.fillRect(0, 0, width, height);
+            
+            // 绘制网格
+            drawGrid();
+            
+            // 按深度排序绘制物体
+            const sorted = objects.map(obj => {
+                const p = project(obj.position.x, obj.position.y, obj.position.z);
+                return { obj, depth: p ? p.z : 0 };
+            }).filter(o => o.depth > 0);
+            
+            sorted.sort((a, b) => b.depth - a.depth);
+            
+            for (const { obj } of sorted) {
+                drawObject(obj, obj === selectedObject);
+            }
+            
+            // 更新统计
+            document.getElementById('stats').textContent = 
+                `物体: ${objects.length} | 选中: ${selectedObject ? selectedObject.name : '无'}`;
+        }
+        
+        // UI 函数
+        function addObject(type) {
+            const obj = new SceneObject(type);
+            obj.position.y = 1;
+            objects.push(obj);
+            selectObject(obj);
+            updateObjectList();
+        }
+        
+        function selectObject(obj) {
+            selectedObject = obj;
+            updateUI();
+        }
+        
+        function updateUI() {
+            if (selectedObject) {
+                document.getElementById('posX').value = selectedObject.position.x.toFixed(2);
+                document.getElementById('posY').value = selectedObject.position.y.toFixed(2);
+                document.getElementById('posZ').value = selectedObject.position.z.toFixed(2);
+                document.getElementById('rotX').value = selectedObject.rotation.x.toFixed(0);
+                document.getElementById('rotY').value = selectedObject.rotation.y.toFixed(0);
+                document.getElementById('rotZ').value = selectedObject.rotation.z.toFixed(0);
+                document.getElementById('scaleX').value = selectedObject.scale.x.toFixed(2);
+                document.getElementById('scaleY').value = selectedObject.scale.y.toFixed(2);
+                document.getElementById('scaleZ').value = selectedObject.scale.z.toFixed(2);
+                
+                const hex = '#' + selectedObject.color.map(c => {
+                    const hex = Math.round(c * 255).toString(16);
+                    return hex.length === 1 ? '0' + hex : hex;
+                }).join('');
+                document.getElementById('objectColor').value = hex;
+                
+                document.getElementById('metallic').value = selectedObject.metallic * 100;
+                document.getElementById('metallicVal').textContent = selectedObject.metallic.toFixed(2);
+                document.getElementById('roughness').value = selectedObject.roughness * 100;
+                document.getElementById('roughnessVal').textContent = selectedObject.roughness.toFixed(2);
+            }
+            
+            updateObjectList();
+        }
+        
+        function updateObjectList() {
+            const list = document.getElementById('objectList');
+            list.innerHTML = '';
+            
+            for (const obj of objects) {
+                const item = document.createElement('div');
+                item.className = `object-item ${obj === selectedObject ? 'selected' : ''}`;
+                item.innerHTML = `
+                    <span class="name">${obj.name}</span>
+                    <span class="delete" onclick="event.stopPropagation(); removeObject(${obj.id})">×</span>
+                `;
+                item.onclick = () => selectObject(obj);
+                list.appendChild(item);
+            }
+        }
+        
+        function updateTransform() {
+            if (!selectedObject) return;
+            
+            selectedObject.position.x = parseFloat(document.getElementById('posX').value) || 0;
+            selectedObject.position.y = parseFloat(document.getElementById('posY').value) || 0;
+            selectedObject.position.z = parseFloat(document.getElementById('posZ').value) || 0;
+            selectedObject.rotation.x = parseFloat(document.getElementById('rotX').value) || 0;
+            selectedObject.rotation.y = parseFloat(document.getElementById('rotY').value) || 0;
+            selectedObject.rotation.z = parseFloat(document.getElementById('rotZ').value) || 0;
+            selectedObject.scale.x = parseFloat(document.getElementById('scaleX').value) || 1;
+            selectedObject.scale.y = parseFloat(document.getElementById('scaleY').value) || 1;
+            selectedObject.scale.z = parseFloat(document.getElementById('scaleZ').value) || 1;
+        }
+        
+        function updateMaterial() {
+            if (!selectedObject) return;
+            
+            const hex = document.getElementById('objectColor').value;
+            selectedObject.color = [
+                parseInt(hex.substr(1,2), 16) / 255,
+                parseInt(hex.substr(3,2), 16) / 255,
+                parseInt(hex.substr(5,2), 16) / 255
+            ];
+            
+            selectedObject.metallic = parseInt(document.getElementById('metallic').value) / 100;
+            document.getElementById('metallicVal').textContent = selectedObject.metallic.toFixed(2);
+            selectedObject.roughness = parseInt(document.getElementById('roughness').value) / 100;
+            document.getElementById('roughnessVal').textContent = selectedObject.roughness.toFixed(2);
+        }
+        
+        function removeObject(id) {
+            const index = objects.findIndex(o => o.id === id);
+            if (index !== -1) {
+                if (selectedObject && selectedObject.id === id) {
+                    selectedObject = null;
+                }
+                objects.splice(index, 1);
+                updateUI();
+            }
+        }
+        
+        function deleteSelected() {
+            if (selectedObject) {
+                removeObject(selectedObject.id);
+            }
+        }
+        
+        function duplicateSelected() {
+            if (selectedObject) {
+                const newObj = new SceneObject(selectedObject.type);
+                newObj.name = `${selectedObject.type}_${newObj.id}`;
+                newObj.position = { ...selectedObject.position };
+                newObj.position.x += 2;
+                newObj.rotation = { ...selectedObject.rotation };
+                newObj.scale = { ...selectedObject.scale };
+                newObj.color = [...selectedObject.color];
+                newObj.metallic = selectedObject.metallic;
+                newObj.roughness = selectedObject.roughness;
+                objects.push(newObj);
+                selectObject(newObj);
+            }
+        }
+        
+        function clearScene() {
+            objects.length = 0;
+            selectedObject = null;
+            updateUI();
+        }
+        
+        function resetCamera() {
+            cameraAngleX = 0.5;
+            cameraAngleY = 0.5;
+            cameraDistance = 12;
+        }
+        
+        function exportScene() {
+            const scene = {
+                objects: objects.map(obj => ({
+                    type: obj.type,
+                    name: obj.name,
+                    position: obj.position,
+                    rotation: obj.rotation,
+                    scale: obj.scale,
+                    color: obj.color,
+                    metallic: obj.metallic,
+                    roughness: obj.roughness
+                }))
+            };
+            
+            const json = JSON.stringify(scene, null, 2);
+            console.log('Scene JSON:', json);
+            alert('场景已导出到控制台 (F12)');
+        }
+        
+        // 鼠标控制
+        canvas.addEventListener('mousedown', (e) => {
+            mouseDown = true;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            if (mouseDown) {
+                cameraAngleY += (e.clientX - lastMouseX) * 0.01;
+                cameraAngleX += (e.clientY - lastMouseY) * 0.01;
+                cameraAngleX = Math.max(0.1, Math.min(Math.PI/2 - 0.1, cameraAngleX));
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+        
+        window.addEventListener('mouseup', () => mouseDown = false);
+        
+        canvas.addEventListener('wheel', (e) => {
+            cameraDistance *= e.deltaY > 0 ? 1.1 : 0.9;
+            cameraDistance = Math.max(5, Math.min(30, cameraDistance));
+            e.preventDefault();
+        });
+        
+        // 初始化
+        resize();
+        window.addEventListener('resize', resize);
+        
+        // 添加默认物体
+        addObject('cube');
+        addObject('sphere');
+        objects[1].position.x = 3;
+        
+        // 渲染循环
+        let lastTime = performance.now();
+        function animate() {
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+            
+            // 更新 FPS
+            frameCount++;
+            if (now - lastFpsTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastFpsTime = now;
+            }
+            
+            render(dt);
+            requestAnimationFrame(animate);
+        }
+        animate();
+    </script>
+</body>
+</html>

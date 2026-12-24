@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Post &amp; Tone Mapping</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>ACES tone mapping · sRGB output · exposure</small></div>
+<script type="module">
+import {
+  ACESFilmicToneMapping,
+  Color,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat, createHud } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x03050a);
+// three.js style defaults, made explicit for the acceptance test.
+renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = 'srgb';
+
+const scene = new Scene();
+const camera = new PerspectiveCamera(45, 1, 0.1, 100);
+camera.position.set(0, 2.6, 9.5);
+camera.lookAt(new Vector3(0, 1.2, 0));
+
+// Deliberately HDR (linear values far above 1): without tone mapping the
+// highlight cores clip to pure white.
+const hdr = [
+  { name: 'hot_x', color: [8, 2.5, 0.8], x: -3.3 },
+  { name: 'hot_y', color: [1.2, 7, 2.2], x: 0 },
+  { name: 'hot_z', color: [0.9, 2.2, 8], x: 3.3 },
+];
+for (const spec of hdr) {
+  const sphere = new Mesh('sphere', new MeshBasicMaterial({ color: spec.color }));
+  sphere.name = spec.name;
+  sphere.position.set(spec.x, 1.6, 0);
+  sphere.scale.set(2.4, 2.4, 2.4);
+  scene.add(sphere);
+}
+
+const floor = new Mesh('plane', new MeshLambertMaterial({ color: 0x1b2230 }));
+floor.name = 'floor';
+floor.position.y = -0.4;
+floor.scale.set(40, 1, 40);
+scene.add(floor);
+
+bindResize(renderer, camera);
+const updateHud = createHud(document.getElementById('hud'), 'compat post');
+
+renderer.setAnimationLoop((time) => {
+  const t = time / 1000;
+  for (let i = 0; i < hdr.length; i += 1) {
+    const sphere = scene.getObjectByName(hdr[i].name);
+    if (!sphere) continue;
+    sphere.position.y = 1.6 + Math.sin(t * 1.2 + i * 2.1) * 0.35;
+    sphere.rotation.y = t * 0.5 + i;
+  }
+  renderer.render(scene, camera);
+  updateHud();
+});
+
+window.__compat = { renderer, scene, camera };
+</script>
+</body>
+</html>

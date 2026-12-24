@@ -1,0 +1,214 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Create Release
+      uses: softprops/action-gh-release@v1
+      with:
+        generate_release_notes: true
+        draft: false
+        prerelease: false
+
+  build-wasm:
+    name: Build WASM
+    runs-on: ubuntu-latest
+    needs: create-release
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: stable
+        targets: wasm32-unknown-unknown
+    
+    - name: Install wasm-pack
+      uses: jetli/wasm-pack-action@v0.4.0
+      with:
+        version: 'latest'
+    
+    - name: Install wasm-opt
+      run: cargo install wasm-opt
+    
+    - name: Build WASM
+      run: |
+        cd crates/boxengine-wasm
+        wasm-pack build --target web --out-dir ../../pkg --release
+    
+    - name: Optimize WASM
+      run: wasm-opt -Oz -o pkg/boxengine_bg.wasm pkg/boxengine_bg.wasm
+    
+    - name: Upload WASM artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: wasm-release
+        path: pkg/
+
+  build-javascript:
+    name: Build JavaScript
+    runs-on: ubuntu-latest
+    needs: build-wasm
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Download WASM artifact
+      uses: actions/download-artifact@v3
+      with:
+        name: wasm-release
+        path: pkg/
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        registry-url: 'https://registry.npmjs.org'
+    
+    - name: Install dependencies
+      run: |
+        cd js
+        npm ci
+    
+    - name: Build JavaScript
+      run: |
+        cd js
+        npm run build
+    
+    - name: Run tests
+      run: |
+        cd js
+        npm test
+    
+    - name: Publish to npm
+      run: |
+        cd js
+        npm publish --access public
+      env:
+        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    
+    - name: Upload JS artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: js-release
+        path: js/dist/
+
+  build-php:
+    name: Build PHP Package
+    runs-on: ubuntu-latest
+    needs: create-release
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.1'
+    
+    - name: Validate composer.json
+      run: |
+        cd php
+        composer validate
+    
+    - name: Install dependencies
+      run: |
+        cd php
+        composer install --no-dev --prefer-dist --optimize-autoloader
+    
+    - name: Run tests
+      run: |
+        cd php
+        composer test
+
+  publish-github-pages:
+    name: Publish Documentation
+    runs-on: ubuntu-latest
+    needs: [build-wasm, build-javascript]
+    permissions:
+      contents: write
+      pages: write
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Download WASM artifact
+      uses: actions/download-artifact@v3
+      with:
+        name: wasm-release
+        path: pkg/
+    
+    - name: Download JS artifact
+      uses: actions/download-artifact@v3
+      with:
+        name: js-release
+        path: js/dist/
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+    
+    - name: Build examples
+      run: |
+        # Copy WASM to examples
+        cp -r pkg/ examples/basic/pkg/
+        cp -r pkg/ examples/complete/pkg/
+        cp -r pkg/ examples/php/pkg/
+    
+    - name: Deploy to GitHub Pages
+      uses: peaceiris/actions-gh-pages@v3
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: ./examples
+        destination_dir: examples
+
+  create-github-release:
+    name: Create GitHub Release Assets
+    runs-on: ubuntu-latest
+    needs: [build-wasm, build-javascript, build-php]
+    permissions:
+      contents: write
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Download all artifacts
+      uses: actions/download-artifact@v3
+      with:
+        path: artifacts/
+    
+    - name: Create release archives
+      run: |
+        # WASM package
+        cd artifacts/wasm-release
+        tar -czf ../../boxengine-wasm.tar.gz *
+        cd ../..
+        
+        # JavaScript package
+        cd artifacts/js-release
+        tar -czf ../../boxengine-js.tar.gz *
+        cd ../..
+    
+    - name: Upload release assets
+      uses: softprops/action-gh-release@v1
+      with:
+        files: |
+          boxengine-wasm.tar.gz
+          boxengine-js.tar.gz

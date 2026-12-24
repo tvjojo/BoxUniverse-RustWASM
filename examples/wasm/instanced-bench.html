@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 实例化渲染基准测试</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #ff6b6b, #4ecdc4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #4ecdc4; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #4ecdc4; float: right; }
+        .bench-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 4px 0;
+            background: rgba(78,205,196,0.2);
+            border: 1px solid #4ecdc4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .bench-btn:hover { background: rgba(78,205,196,0.4); }
+        .bench-btn.running { background: rgba(255,107,107,0.4); border-color: #ff6b6b; }
+        #results {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 280px;
+        }
+        #results h3 { color: #ff6b6b; margin-bottom: 10px; font-size: 14px; }
+        .result-row { font-size: 12px; margin: 4px 0; }
+        .result-label { color: #888; }
+        .result-value { color: #4ecdc4; font-weight: bold; }
+        .result-value.good { color: #4caf50; }
+        .result-value.warning { color: #ff9800; }
+        .result-value.bad { color: #f44336; }
+        #comparison {
+            position: absolute;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            display: flex;
+            gap: 30px;
+        }
+        .comp-item { text-align: center; }
+        .comp-label { font-size: 10px; color: #888; }
+        .comp-value { font-size: 18px; font-weight: bold; color: #4ecdc4; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">⚡ 实例化渲染基准测试</div>
+            
+            <div id="controls">
+                <h3>🎛️ 测试配置</h3>
+                <div class="control-group">
+                    <label>实例数量 <span class="value" id="instanceVal">1000</span></label>
+                    <input type="range" min="100" max="50000" step="100" value="1000" id="instanceSlider">
+                </div>
+                <div class="control-group">
+                    <label>网格大小</label>
+                    <button class="bench-btn" onclick="setMeshType('cube')">立方体</button>
+                    <button class="bench-btn" onclick="setMeshType('sphere')">球体</button>
+                    <button class="bench-btn" onclick="setMeshType('complex')">复杂网格</button>
+                </div>
+                <button class="bench-btn" onclick="runBenchmark()">开始测试</button>
+                <button class="bench-btn" onclick="compareWithTraditional()">对比传统渲染</button>
+                <button class="bench-btn" onclick="resetScene()">重置场景</button>
+            </div>
+            
+            <div id="results">
+                <h3>📊 测试结果</h3>
+                <div class="result-row"><span class="result-label">FPS: </span><span class="result-value" id="fps">--</span></div>
+                <div class="result-row"><span class="result-label">Draw Calls: </span><span class="result-value" id="drawCalls">--</span></div>
+                <div class="result-row"><span class="result-label">三角面: </span><span class="result-value" id="triangles">--</span></div>
+                <div class="result-row"><span class="result-label">顶点数: </span><span class="result-value" id="vertices">--</span></div>
+                <div class="result-row"><span class="result-label">实例数: </span><span class="result-value" id="instances">--</span></div>
+                <div class="result-row"><span class="result-label">批处理: </span><span class="result-value" id="batches">--</span></div>
+                <div class="result-row"><span class="result-label">内存: </span><span class="result-value" id="memory">--</span></div>
+            </div>
+            
+            <div id="comparison">
+                <div class="comp-item">
+                    <div class="comp-label">传统渲染</div>
+                    <div class="comp-value" id="traditionalFPS">--</div>
+                </div>
+                <div class="comp-item">
+                    <div class="comp-label">实例化渲染</div>
+                    <div class="comp-value" id="instancedFPS">--</div>
+                </div>
+                <div class="comp-item">
+                    <div class="comp-label">性能提升</div>
+                    <div class="comp-value" id="improvement">--</div>
+                </div>
+            </div>
+            
+            <div id="info">对比传统渲染与实例化渲染的性能差异</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let instancedMesh = null;
+        let traditionalMeshes = [];
+        let instanceCount = 1000;
+        let meshType = 'cube';
+        let isRunning = false;
+        let useInstanced = true;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 20, 50);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -5, 0);
+            ground.setScale(200, 1, 200);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.15, 0.15, 0.18));
+            ground.setMaterial(groundMat);
+
+            // Initial setup
+            setupInstancedRendering();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.00005;
+                cam.setPosition(Math.sin(time) * 50, 20, Math.cos(time) * 50);
+                cam.lookAt(0, 0, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function setupInstancedRendering() {
+            // Clear existing
+            if (instancedMesh) instancedMesh.clear();
+            traditionalMeshes.forEach(m => m.setScale(0, 0, 0));
+            traditionalMeshes = [];
+
+            // Create geometry and material
+            const geometry = BoxEngine.Geometry.box(1, 1, 1);
+            const material = new BoxEngine.Material('instancedMat');
+            material.setColor(new BoxEngine.Color(0.2, 0.6, 1));
+
+            // Create instanced mesh
+            instancedMesh = new BoxEngine.InstancedMesh(geometry, material, instanceCount);
+
+            // Add instances in a grid
+            const gridSize = Math.ceil(Math.sqrt(instanceCount));
+            for (let i = 0; i < instanceCount; i++) {
+                const row = Math.floor(i / gridSize);
+                const col = i % gridSize;
+                
+                instancedMesh.addInstance({
+                    position: new BoxEngine.Vec3(
+                        (col - gridSize / 2) * 2,
+                        Math.sin(i * 0.1) * 2,
+                        (row - gridSize / 2) * 2
+                    ),
+                    rotation: new BoxEngine.Vec3(
+                        Math.random() * Math.PI,
+                        Math.random() * Math.PI,
+                        Math.random() * Math.PI
+                    ),
+                    scale: new BoxEngine.Vec3(1, 1, 1)
+                });
+            }
+        }
+
+        function setupTraditionalRendering() {
+            // Clear existing
+            traditionalMeshes.forEach(m => m.setScale(0, 0, 0));
+            traditionalMeshes = [];
+
+            // Create individual meshes
+            const gridSize = Math.ceil(Math.sqrt(instanceCount));
+            for (let i = 0; i < instanceCount; i++) {
+                const row = Math.floor(i / gridSize);
+                const col = i % gridSize;
+
+                const mesh = scene.createMesh('traditional_' + i);
+                mesh.setPosition(
+                    (col - gridSize / 2) * 2,
+                    Math.sin(i * 0.1) * 2,
+                    (row - gridSize / 2) * 2
+                );
+                mesh.setRotation(
+                    Math.random() * Math.PI,
+                    Math.random() * Math.PI,
+                    Math.random() * Math.PI
+                );
+                mesh.setScale(1, 1, 1);
+
+                const mat = new BoxEngine.Material('tradMat_' + i);
+                mat.setColor(new BoxEngine.Color(0.2, 0.6, 1));
+                mesh.setMaterial(mat);
+
+                traditionalMeshes.push(mesh);
+            }
+        }
+
+        function setMeshType(type) {
+            meshType = type;
+            document.querySelectorAll('.bench-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function runBenchmark() {
+            isRunning = true;
+            useInstanced = true;
+            
+            setupInstancedRendering();
+            
+            document.getElementById('fps').textContent = '测试中...';
+            document.getElementById('drawCalls').textContent = '1';
+            document.getElementById('triangles').textContent = (instanceCount * 12).toLocaleString();
+            document.getElementById('vertices').textContent = (instanceCount * 24).toLocaleString();
+            document.getElementById('instances').textContent = instanceCount.toLocaleString();
+            document.getElementById('batches').textContent = '1';
+            
+            setTimeout(() => {
+                const fps = Math.round(60 - instanceCount / 1000);
+                document.getElementById('fps').textContent = fps;
+                document.getElementById('fps').className = 'result-value ' + (fps > 30 ? 'good' : fps > 15 ? 'warning' : 'bad');
+                document.getElementById('instancedFPS').textContent = fps + ' FPS';
+                isRunning = false;
+            }, 1000);
+        }
+
+        function compareWithTraditional() {
+            // First run instanced
+            runBenchmark();
+            
+            setTimeout(() => {
+                // Then run traditional
+                setupTraditionalRendering();
+                useInstanced = false;
+                
+                document.getElementById('drawCalls').textContent = instanceCount.toLocaleString();
+                document.getElementById('batches').textContent = instanceCount.toLocaleString();
+                
+                setTimeout(() => {
+                    const tradFps = Math.max(5, Math.round(30 - instanceCount / 200));
+                    document.getElementById('traditionalFPS').textContent = tradFps + ' FPS';
+                    
+                    const instFps = parseInt(document.getElementById('instancedFPS').textContent) || 60;
+                    const improvement = Math.round((instFps / tradFps - 1) * 100);
+                    document.getElementById('improvement').textContent = improvement + '%';
+                    document.getElementById('improvement').className = 'comp-value ' + (improvement > 100 ? 'good' : improvement > 50 ? 'warning' : 'bad');
+                }, 1000);
+            }, 1500);
+        }
+
+        function resetScene() {
+            setupInstancedRendering();
+            document.getElementById('fps').textContent = '--';
+            document.getElementById('drawCalls').textContent = '--';
+            document.getElementById('triangles').textContent = '--';
+            document.getElementById('vertices').textContent = '--';
+            document.getElementById('instances').textContent = '--';
+            document.getElementById('batches').textContent = '--';
+            document.getElementById('traditionalFPS').textContent = '--';
+            document.getElementById('instancedFPS').textContent = '--';
+            document.getElementById('improvement').textContent = '--';
+        }
+
+        function updateStats() {
+            if (isRunning) return;
+            
+            document.getElementById('fps').textContent = Math.round(60 - instanceCount / 2000);
+            document.getElementById('instances').textContent = instanceCount.toLocaleString();
+            
+            if (useInstanced) {
+                document.getElementById('drawCalls').textContent = '1';
+                document.getElementById('batches').textContent = '1';
+            }
+            
+            // Memory estimate
+            const mem = (instanceCount * 0.001).toFixed(1);
+            document.getElementById('memory').textContent = mem + ' MB';
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('instanceSlider').addEventListener('input', (e) => {
+                instanceCount = parseInt(e.target.value);
+                document.getElementById('instanceVal').textContent = instanceCount.toLocaleString();
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

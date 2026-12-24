@@ -1,0 +1,11 @@
+[package]
+name = "boxengine-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine audio: audio system"
+
+[dependencies]
+boxengine-core = { path = "../boxengine-core" }
+anyhow = { workspace = true }
+tracing = { workspace = true }

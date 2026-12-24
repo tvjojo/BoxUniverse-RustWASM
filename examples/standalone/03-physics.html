@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>BoxEngine 3D - 物理模拟演示</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0f; color: #e0e0e0; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 260px; background: rgba(20,20,30,0.95); border-right: 1px solid rgba(255,255,255,0.1); padding: 20px; overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 18px; color: #4CAF50; margin-bottom: 20px; }
+        h2 { font-size: 14px; color: #888; text-transform: uppercase; margin: 15px 0 10px; }
+        button { width: 100%; padding: 10px; margin: 5px 0; background: rgba(76,175,80,0.2); color: #4CAF50; border: 1px solid rgba(76,175,80,0.3); border-radius: 6px; cursor: pointer; font-size: 13px; }
+        button:hover { background: rgba(76,175,80,0.3); }
+        .separator { height: 1px; background: rgba(255,255,255,0.1); margin: 15px 0; }
+        label { display: block; font-size: 12px; margin-bottom: 5px; color: #aaa; }
+        input[type="range"] { width: 100%; margin: 5px 0; accent-color: #4CAF50; }
+        .info { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 6px; font-size: 13px; color: #888; }
+        .stats { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px; font-family: monospace; font-size: 12px; color: #4CAF50; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>物理模拟</h1>
+            
+            <h2>添加物体</h2>
+            <button onclick="addSphere()">添加球体</button>
+            <button onclick="addBox()">添加立方体</button>
+            <button onclick="addBouncy()">添加弹力球</button>
+            <button onclick="addHeavy()">添加重球</button>
+            <button onclick="addRain()">添加雨滴</button>
+            
+            <div class="separator"></div>
+            
+            <h2>物理参数</h2>
+            <label>重力: <span id="gravityVal">9.81</span></label>
+            <input type="range" id="gravity" min="0" max="30" value="9.81" step="0.1" oninput="updateGravity()">
+            
+            <label>弹性系数: <span id="bounceVal">0.7</span></label>
+            <input type="range" id="bounce" min="0" max="100" value="70" oninput="updateBounce()">
+            
+            <label>摩擦力: <span id="frictionVal">0.1</span></label>
+            <input type="range" id="friction" min="0" max="100" value="10" oninput="updateFriction()">
+            
+            <div class="separator"></div>
+            
+            <h2>场景控制</h2>
+            <button onclick="toggleSimulation()">暂停/继续</button>
+            <button onclick="clearBalls()">清空所有</button>
+            <button onclick="shakeScene()">摇晃场景</button>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">物体: 0 | FPS: 60</div>
+            <div class="info">点击添加球体 • 观察物理碰撞效果</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 物理参数
+        let gravity = 9.81;
+        let bounceFactor = 0.7;
+        let friction = 0.1;
+        let paused = false;
+        
+        // 场景
+        let width, height;
+        let cameraAngleX = 0.6, cameraAngleY = 0, cameraDistance = 15;
+        let mouseDown = false, lastMouseX = 0, lastMouseY = 0;
+        let time = 0;
+        let fps = 0, frameCount = 0, lastFpsTime = performance.now();
+        
+        // 物体数组
+        const balls = [];
+        
+        // 物体类
+        class PhysicsObject {
+            constructor(x, y, z, radius, color, isStatic = false) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+                this.vx = (Math.random() - 0.5) * 5;
+                this.vy = Math.random() * 5;
+                this.vz = (Math.random() - 0.5) * 5;
+                this.radius = radius;
+                this.color = color;
+                this.mass = radius * radius * radius; // 质量与体积成正比
+                this.isStatic = isStatic;
+                this.bounce = bounceFactor;
+                this.trail = [];
+                this.maxTrail = 20;
+            }
+            
+            update(dt) {
+                if (this.isStatic) return;
+                
+                // 重力
+                this.vy -= gravity * dt;
+                
+                // 速度更新
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.z += this.vz * dt;
+                
+                // 地面碰撞
+                const groundY = -5 + this.radius;
+                if (this.y < groundY) {
+                    this.y = groundY;
+                    this.vy *= -this.bounce;
+                    this.vx *= (1 - friction);
+                    this.vz *= (1 - friction);
+                    
+                    // 摩擦力
+                    if (Math.abs(this.vy) < 0.5) {
+                        this.vy = 0;
+                    }
+                }
+                
+                // 墙壁碰撞
+                const wallX = 8 - this.radius;
+                const wallZ = 8 - this.radius;
+                
+                if (this.x > wallX) { this.x = wallX; this.vx *= -this.bounce; }
+                if (this.x < -wallX) { this.x = -wallX; this.vx *= -this.bounce; }
+                if (this.z > wallZ) { this.z = wallZ; this.vz *= -this.bounce; }
+                if (this.z < -wallZ) { this.z = -wallZ; this.vz *= -this.bounce; }
+                
+                // 记录轨迹
+                this.trail.push({ x: this.x, y: this.y, z: this.z });
+                if (this.trail.length > this.maxTrail) {
+                    this.trail.shift();
+                }
+            }
+            
+            checkCollision(other) {
+                const dx = other.x - this.x;
+                const dy = other.y - this.y;
+                const dz = other.z - this.z;
+                const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+                const minDist = this.radius + other.radius;
+                
+                if (dist < minDist && dist > 0) {
+                    // 碰撞法线
+                    const nx = dx / dist;
+                    const ny = dy / dist;
+                    const nz = dz / dist;
+                    
+                    // 分离物体
+                    const overlap = minDist - dist;
+                    this.x -= nx * overlap * 0.5;
+                    this.y -= ny * overlap * 0.5;
+                    this.z -= nz * overlap * 0.5;
+                    other.x += nx * overlap * 0.5;
+                    other.y += ny * overlap * 0.5;
+                    other.z += nz * overlap * 0.5;
+                    
+                    // 速度交换（简化版）
+                    const relVx = this.vx - other.vx;
+                    const relVy = this.vy - other.vy;
+                    const relVz = this.vz - other.vz;
+                    const relVn = relVx*nx + relVy*ny + relVz*nz;
+                    
+                    if (relVn > 0) return; // 物体正在分离
+                    
+                    const totalMass = this.mass + other.mass;
+                    const impulse = 2 * relVn / totalMass;
+                    
+                    this.vx -= impulse * other.mass * nx * this.bounce;
+                    this.vy -= impulse * other.mass * ny * this.bounce;
+                    this.vz -= impulse * other.mass * nz * this.bounce;
+                    
+                    other.vx += impulse * this.mass * nx * other.bounce;
+                    other.vy += impulse * this.mass * ny * other.bounce;
+                    other.vz += impulse * this.mass * nz * other.bounce;
+                }
+            }
+        }
+        
+        function resize() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            width = rect.width;
+            height = rect.height;
+        }
+        
+        // 3D 投影
+        function project(x, y, z) {
+            const cosX = Math.cos(cameraAngleX), sinX = Math.sin(cameraAngleX);
+            const cosY = Math.cos(cameraAngleY), sinY = Math.sin(cameraAngleY);
+            
+            let rx = x * cosY - z * sinY;
+            let rz = x * sinY + z * cosY;
+            let ry = y * cosX - rz * sinX;
+            rz = y * sinX + rz * cosX;
+            
+            rz += cameraDistance;
+            if (rz <= 0) return null;
+            
+            const fov = 60;
+            const scale = 1 / (Math.tan(fov * Math.PI / 360) * rz);
+            
+            return {
+                x: width/2 + rx * scale * width/2,
+                y: height/2 - ry * scale * height/2,
+                z: rz,
+                scale: scale
+            };
+        }
+        
+        // 绘制球体
+        function drawBall(ball) {
+            const p = project(ball.x, ball.y, ball.z);
+            if (!p) return;
+            
+            const screenRadius = ball.radius * p.scale * width/2;
+            
+            // 绘制阴影
+            const shadowP = project(ball.x, -5, ball.z);
+            if (shadowP) {
+                const shadowRadius = screenRadius * 0.8;
+                ctx.beginPath();
+                ctx.ellipse(shadowP.x, shadowP.y, shadowRadius, shadowRadius * 0.3, 0, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                ctx.fill();
+            }
+            
+            // 绘制球体
+            const gradient = ctx.createRadialGradient(
+                p.x - screenRadius * 0.3, p.y - screenRadius * 0.3, 0,
+                p.x, p.y, screenRadius
+            );
+            
+            const [r, g, b] = ball.color;
+            gradient.addColorStop(0, `rgb(${r*255}, ${g*255}, ${b*255})`);
+            gradient.addColorStop(1, `rgb(${r*128}, ${g*128}, ${b*128})`);
+            
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, screenRadius, 0, Math.PI * 2);
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // 高光
+            ctx.beginPath();
+            ctx.arc(p.x - screenRadius * 0.2, p.y - screenRadius * 0.2, screenRadius * 0.3, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.fill();
+        }
+        
+        // 绘制网格地面
+        function drawGrid() {
+            const gridSize = 8;
+            const y = -5;
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+            ctx.lineWidth = 1;
+            
+            for (let x = -gridSize; x <= gridSize; x += 2) {
+                const p1 = project(x, y, -gridSize);
+                const p2 = project(x, y, gridSize);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+            
+            for (let z = -gridSize; z <= gridSize; z += 2) {
+                const p1 = project(-gridSize, y, z);
+                const p2 = project(gridSize, y, z);
+                if (p1 && p2) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        // 绘制墙壁（透明）
+        function drawWalls() {
+            const wallY = -5;
+            const wallHeight = 10;
+            const wallSize = 8;
+            
+            ctx.strokeStyle = 'rgba(76, 175, 80, 0.3)';
+            ctx.lineWidth = 2;
+            
+            // 底部边框
+            const corners = [
+                project(-wallSize, wallY, -wallSize),
+                project(wallSize, wallY, -wallSize),
+                project(wallSize, wallY, wallSize),
+                project(-wallSize, wallY, wallSize)
+            ];
+            
+            if (corners.every(c => c !== null)) {
+                ctx.beginPath();
+                ctx.moveTo(corners[0].x, corners[0].y);
+                for (let i = 1; i < 4; i++) {
+                    ctx.lineTo(corners[i].x, corners[i].y);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            }
+        }
+        
+        // 主渲染
+        function render(dt) {
+            time += dt;
+            
+            // 清屏
+            ctx.fillStyle = '#0a0a0f';
+            ctx.fillRect(0, 0, width, height);
+            
+            // 绘制场景
+            drawGrid();
+            drawWalls();
+            
+            // 更新物理
+            if (!paused) {
+                // 更新物体
+                for (const ball of balls) {
+                    ball.update(dt);
+                }
+                
+                // 碰撞检测
+                for (let i = 0; i < balls.length; i++) {
+                    for (let j = i + 1; j < balls.length; j++) {
+                        balls[i].checkCollision(balls[j]);
+                    }
+                }
+            }
+            
+            // 按深度排序绘制
+            const sorted = balls.map(ball => {
+                const p = project(ball.x, ball.y, ball.z);
+                return { ball, depth: p ? p.z : 0 };
+            }).filter(b => b.depth > 0);
+            
+            sorted.sort((a, b) => b.depth - a.depth);
+            
+            for (const { ball } of sorted) {
+                drawBall(ball);
+            }
+            
+            // 更新统计
+            document.getElementById('stats').textContent = 
+                `物体: ${balls.length} | FPS: ${fps}`;
+        }
+        
+        // 添加物体函数
+        function addSphere() {
+            const x = (Math.random() - 0.5) * 10;
+            const z = (Math.random() - 0.5) * 10;
+            const radius = 0.3 + Math.random() * 0.4;
+            const color = [Math.random(), Math.random(), Math.random()];
+            balls.push(new PhysicsObject(x, 5, z, radius, color));
+        }
+        
+        function addBox() {
+            // 简化为球体
+            addSphere();
+        }
+        
+        function addBouncy() {
+            const x = (Math.random() - 0.5) * 10;
+            const z = (Math.random() - 0.5) * 10;
+            const ball = new PhysicsObject(x, 8, z, 0.4, [0.2, 0.8, 0.3]);
+            ball.bounce = 0.95; // 高弹性
+            ball.vy = -5;
+            balls.push(ball);
+        }
+        
+        function addHeavy() {
+            const x = (Math.random() - 0.5) * 10;
+            const z = (Math.random() - 0.5) * 10;
+            const ball = new PhysicsObject(x, 10, z, 0.8, [0.8, 0.2, 0.2]);
+            ball.mass = 10;
+            ball.bounce = 0.3;
+            balls.push(ball);
+        }
+        
+        function addRain() {
+            for (let i = 0; i < 20; i++) {
+                const x = (Math.random() - 0.5) * 15;
+                const z = (Math.random() - 0.5) * 15;
+                const ball = new PhysicsObject(x, 10 + Math.random() * 5, z, 0.15, [0.5, 0.7, 1.0]);
+                ball.bounce = 0.4;
+                balls.push(ball);
+            }
+        }
+        
+        function updateGravity() {
+            gravity = parseFloat(document.getElementById('gravity').value);
+            document.getElementById('gravityVal').textContent = gravity.toFixed(2);
+        }
+        
+        function updateBounce() {
+            bounceFactor = parseInt(document.getElementById('bounce').value) / 100;
+            document.getElementById('bounceVal').textContent = bounceFactor.toFixed(2);
+            balls.forEach(b => b.bounce = bounceFactor);
+        }
+        
+        function updateFriction() {
+            friction = parseInt(document.getElementById('friction').value) / 100;
+            document.getElementById('frictionVal').textContent = friction.toFixed(2);
+        }
+        
+        function toggleSimulation() {
+            paused = !paused;
+        }
+        
+        function clearBalls() {
+            balls.length = 0;
+        }
+        
+        function shakeScene() {
+            for (const ball of balls) {
+                ball.vx += (Math.random() - 0.5) * 20;
+                ball.vy += Math.random() * 15;
+                ball.vz += (Math.random() - 0.5) * 20;
+            }
+        }
+        
+        // 鼠标控制
+        canvas.addEventListener('mousedown', (e) => {
+            mouseDown = true;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            if (mouseDown) {
+                cameraAngleY += (e.clientX - lastMouseX) * 0.01;
+                cameraAngleX += (e.clientY - lastMouseY) * 0.01;
+                cameraAngleX = Math.max(0.1, Math.min(Math.PI/2 - 0.1, cameraAngleX));
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+        
+        window.addEventListener('mouseup', () => mouseDown = false);
+        
+        canvas.addEventListener('wheel', (e) => {
+            cameraDistance *= e.deltaY > 0 ? 1.1 : 0.9;
+            cameraDistance = Math.max(5, Math.min(30, cameraDistance));
+            e.preventDefault();
+        });
+        
+        // 初始化
+        resize();
+        window.addEventListener('resize', resize);
+        
+        // 添加初始球体
+        for (let i = 0; i < 5; i++) {
+            addSphere();
+        }
+        
+        // 渲染循环
+        let lastTime = performance.now();
+        function animate() {
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.05); // 限制最大时间步长
+            lastTime = now;
+            
+            // 更新 FPS
+            frameCount++;
+            if (now - lastFpsTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastFpsTime = now;
+            }
+            
+            render(dt);
+            requestAnimationFrame(animate);
+        }
+        animate();
+    </script>
+</body>
+</html>

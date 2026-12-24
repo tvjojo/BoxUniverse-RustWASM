@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gameplay 包 · 寻路 / 流场 / 行为树 / 导航网格 / 2D 物理 / 瓦片</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, {
+  BehaviorTree, Bvh, ChunkedTilemap, Crowd, EnemyAi, Eqs, FlowField, Localization, NavGrid, NavMesh, Perception,
+  Physics2d, SeededRng, Squads, TileBatch, Tilemap, TiledNav,
+} from '../../gameplay-pkg/boxengine_gameplay_wasm.js';
+
+// 玩法包（gameplay-pkg/）是从 BoxUniverse 逐字移植的纯 Rust crate，在浏览器里真实运行；
+// 它只产出数据 —— 这张画面是页面用 Canvas2D 把数据画出来的，没有任何 WebGL / 3D 引擎参与。
+await init();
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const hud = document.getElementById('hud');
+// ?fixed：不按真实时间推进，只响应 window.__gameplay.step(n)（e2e 用它做确定性验证）。
+const fixed = new URLSearchParams(location.search).has('fixed');
+
+const COLS = 48, ROWS = 28, DT = 1 / 60;
+const AGENTS = 48, AGENT_SPEED = 3.4, AGENT_RADIUS = 0.25;
+const HERO_SPEED = 6, HERO_RADIUS = 0.22;
+const SEE_FRAMES = 360;               // 点击后英雄"看见"目标的拍数（6 秒）
+const DYNAMIC_IDS = Array.from({ length: 14 }, (_, i) => 10 + i);
+
+const I18N = {
+  name: 'ui',
+  entries: {
+    title: { zh: '玩法包 · 寻路 / 流场 / 行为树 / 导航网格 / 2D 物理 / 瓦片',
+             en: 'Gameplay package · pathfinding / flow field / behavior tree / navmesh / 2D physics / tiles' },
+    agents: { zh: '人群（流场）', en: 'Crowd (flow field)' },
+    walls: { zh: '墙体', en: 'Walls' },
+    hero: { zh: '英雄（行为树）', en: 'Hero (behavior tree)' },
+    navmesh: { zh: '导航网格 / 群体', en: 'NavMesh / crowd' },
+    physics: { zh: '2D 物理', en: '2D physics' },
+    arrived: { zh: '{n} / {total} 已到达', en: '{n} / {total} arrived' },
+    hint: { zh: '点击网格换目标（英雄会追 6 秒再回去巡逻）· 点下方条换群体目标 · R 重开 · L 切换语言',
+            en: 'Click the grid to move the goal (the hero chases for 6 s, then patrols) · click the strip for the crowd · R restart · L language' },
+    only_en: { en: 'English only' },
+  },
+};
+
+const pairs = (flat) => {
+  const out = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push([flat[i], flat[i + 1]]);
+  return out;
+};
+
+/** 从 (sx, sy) 出发的四向洪泛距离（页面侧独立计算，用来挑出生点 / 目标）。 */
+function flood(grid, sx, sy) {
+  const dist = new Int32Array(COLS * ROWS).fill(-1);
+  dist[sy * COLS + sx] = 0;
+  const queue = [[sx, sy]];
+  for (let head = 0; head < queue.length; head++) {
+    const [x, y] = queue[head];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || !grid.is_walkable(nx, ny)) continue;
+      if (dist[ny * COLS + nx] !== -1) continue;
+      dist[ny * COLS + nx] = dist[y * COLS + x] + 1;
+      queue.push([nx, ny]);
+    }
+  }
+  return dist;
+}
+
+/** 20 m × 20 m 的地面，切成 8×8 个四边形（128 个三角形），给导航网格烘焙用。 */
+function groundQuad() {
+  const n = 8, half = 10;
+  const vertices = [], indices = [];
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const x0 = -half + (20 * i) / n, x1 = -half + (20 * (i + 1)) / n;
+      const z0 = -half + (20 * j) / n, z1 = -half + (20 * (j + 1)) / n;
+      const base = vertices.length / 3;
+      vertices.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  return [new Float32Array(vertices), new Uint32Array(indices)];
+}
+
+/** 把一个点半径 r 的圆从墙格里推出来（圆 vs 轴对齐格子的最近点）。 */
+function pushOut(p, r) {
+  const cx = Math.floor(p.x), cy = Math.floor(p.y);
+  for (let y = cy - 1; y <= cy + 1; y++) {
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS || S.grid.is_walkable(x, y)) continue;
+      const qx = Math.max(x, Math.min(p.x, x + 1)), qy = Math.max(y, Math.min(p.y, y + 1));
+      let dx = p.x - qx, dy = p.y - qy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= r * r) continue;
+      if (d2 < 1e-9) { dx = 0; dy = -1; }
+      const d = Math.sqrt(dx * dx + dy * dy);
+      p.x = qx + (dx / d) * r;
+      p.y = qy + (dy / d) * r;
+    }
+  }
+}
+
+let S; // 当前这一局的全部状态
+let layoutNow;
+
+/** 开一局：全部随机都来自 SeededRng(2024)，同种子逐位复现。 */
+function build() {
+  if (S) for (const object of S.disposables) object.free();
+
+  const rng = new SeededRng(2024);
+  const grid = new NavGrid(COLS, ROWS);
+  const walls = new Tilemap(16, 16);
+  const chunked = new ChunkedTilemap(16, 16, 8);
+  const wall = (x, y) => {
+    grid.set_walkable(x, y, false);
+    walls.set_tile(x, y, 1);
+    chunked.set_tile(x, y, 1);
+  };
+  for (let x = 0; x < COLS; x++) { wall(x, 0); wall(x, ROWS - 1); }
+  for (let y = 0; y < ROWS; y++) { wall(0, y); wall(COLS - 1, y); }
+  // 随机柱子走 fork(1) 子流：和出生点用的 fork(2) 互不影响。
+  const pillars = rng.fork(1);
+  for (let i = 0; i < 30; i++) {
+    const w = 1 + pillars.int_in(0, 3), h = 1 + pillars.int_in(0, 3);
+    const x0 = 3 + pillars.int_in(0, COLS - 8 - w), y0 = 3 + pillars.int_in(0, ROWS - 8 - h);
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) wall(x, y);
+  }
+
+  // 目标：离出生点最远的可达格（且至少隔 20 格）。巡逻点：离目标最远的可达格。
+  const fromStart = flood(grid, 1, 1);
+  let goal = [1, 1];
+  for (let y = 1; y < ROWS - 1; y++) {
+    for (let x = 1; x < COLS - 1; x++) {
+      if (fromStart[y * COLS + x] > fromStart[goal[1] * COLS + goal[0]] && fromStart[y * COLS + x] >= 20) goal = [x, y];
+    }
+  }
+  const fromGoal = flood(grid, goal[0], goal[1]);
+  let patrol = [1, 1];
+  for (let y = 1; y < ROWS - 1; y++) {
+    for (let x = 1; x < COLS - 1; x++) {
+      if (fromGoal[y * COLS + x] > fromGoal[patrol[1] * COLS + patrol[0]]) patrol = [x, y];
+    }
+  }
+
+  const flow = FlowField.build(grid, goal[0], goal[1]);
+  // 人群出生在离目标 6..30 格的可达格里，顺序与抖动都来自 fork(2) 子流。
+  const spawnRng = rng.fork(2);
+  const band = [];
+  for (let y = 1; y < ROWS - 1; y++) {
+    for (let x = 1; x < COLS - 1; x++) {
+      const d = fromGoal[y * COLS + x];
+      if (d >= 6 && d <= 30) band.push([x, y]);
+    }
+  }
+  const order = spawnRng.shuffle(band.length);
+  const agents = Array.from({ length: AGENTS }, (_, i) => {
+    const [cx, cy] = band[order[i % band.length]];
+    const x = cx + 0.5 + spawnRng.float_in(-0.15, 0.15);
+    const y = cy + 0.5 + spawnRng.float_in(-0.15, 0.15);
+    return { x, y, sx: x, sy: y, arrived: false };
+  });
+
+  // 行为树：看见目标就追，否则去巡逻点。can_see_target 由页面置位（演示用，不是真的视线判定）。
+  const bt = new BehaviorTree(JSON.stringify({
+    Selector: [
+      { Sequence: [{ Condition: 'CanSeeTarget' }, { Action: 'MoveToTarget' }] },
+      { Action: { MoveToPoint: { point: [patrol[0], 0, patrol[1]] } } },
+    ],
+  }));
+  const hero = { x: 1.5, y: 1.5, moveTarget: [patrol[0], patrol[1]] };
+
+  const [vertices, indices] = groundQuad();
+  const mesh = new NavMesh(vertices, indices, new Uint8Array(0), '{"cell_size":0.25}');
+  const crowd = new Crowd();
+  const CROWD = 10;
+  for (let i = 0; i < CROWD; i++) {
+    const angle = (i / CROWD) * Math.PI * 2;
+    crowd.add_agent(Math.cos(angle) * 8, 0, Math.sin(angle) * 8, 3.5, 0.5);
+    crowd.set_target(i, 0, 0, 0);
+  }
+  const crowdSpawn = Array.from(crowd.positions());
+
+  // 2D 物理：地面 + 两侧墙 + 地面上方一条触发器，14 个刚体落下来。
+  const physics = new Physics2d();
+  physics.set_gravity(0, -9.8);
+  physics.add_body(1, 2, 0, -0.5); physics.add_box(1, 12, 1);
+  physics.add_body(2, 2, -5.75, 3); physics.add_box(2, 0.5, 8);
+  physics.add_body(3, 2, 5.75, 3); physics.add_box(3, 0.5, 8);
+  physics.add_body(4, 2, 0, 0.4); physics.add_box(4, 4, 0.4); physics.set_trigger(4, true);
+  DYNAMIC_IDS.forEach((id, i) => {
+    physics.add_body(id, 0, -4.5 + i * 0.7, 2 + (i % 5) * 1.1);
+    if (i % 2 === 0) physics.add_circle(id, 0.22 + 0.03 * (i % 3));
+    else physics.add_box(id, 0.4, 0.4);
+    physics.set_material(id, 0.6, 0.1);
+  });
+
+  const i18n = new Localization('zh');
+  i18n.register_locale('zh', '中文', false);
+  i18n.register_locale('en', 'English', false);
+  i18n.add_table(JSON.stringify(I18N));
+
+  S = {
+    disposables: [grid, walls, chunked, flow, bt, mesh, crowd, physics, i18n],
+    frames: 0, wallCount: walls.tile_count(), reachable: fromStart.reduce((n, d) => n + (d >= 0 ? 1 : 0), 0),
+    goal, patrol, grid, walls, chunked, flow, agents, bt, hero, mesh, crowd, crowdSpawn, i18n,
+    see: false, seeUntil: -1, target: { x: 1.5, y: 1.5 },
+    path: undefined, rawPath: undefined, pathIndex: 0, pathGoal: '', pathClock: 0,
+    physics, phases: new Set(),
+    meshPath: Array.from(mesh.find_path(-8, 0, -8, 8, 0, 8)),
+    locale: 'zh',
+  };
+  buildDecor();
+}
+
+/** 瓦片地图的 blob 过渡层：孤立墙（8 邻位掩码 = 0）用另一种瓦片，画的时候区分颜色。 */
+function buildDecor() {
+  if (S.decor) S.decor.free();
+  const decor = new Tilemap(16, 16);
+  S.walls.paint_blob(decor, '{"default":10,"by_mask":{"0":11}}', 0, 0, COLS - 1, ROWS - 1);
+  S.decor = decor;
+  S.disposables.push(decor);
+}
+
+/** 重新为 A* 取路：原始格路径 -> 视线平滑 -> 英雄沿路点走。 */
+function replan() {
+  const s = S;
+  const [tx, ty] = s.hero.moveTarget;
+  const cx = Math.floor(s.hero.x), cy = Math.floor(s.hero.y);
+  const gx = Math.floor(tx), gy = Math.floor(ty);
+  const raw = s.grid.find_path_options(cx, cy, gx, gy, true, false);
+  s.rawPath = raw ? pairs(raw) : undefined;
+  s.path = raw ? pairs(s.grid.smooth_path(raw)) : undefined;
+  s.pathIndex = 1;
+  s.pathClock = 20;                  // 每 20 拍重算一次（目标没变也重算，防止漂移）
+}
+
+function tick() {
+  const s = S;
+  // 流场 → 人群：每格取行进方向，走一步，再从墙里推出来。
+  // 目标格的方向是零向量，所以进了目标格就改成朝格心收尾。
+  for (const a of s.agents) {
+    if (a.arrived) continue;
+    const cx = Math.floor(a.x), cy = Math.floor(a.y);
+    let dx, dy;
+    if (cx === s.goal[0] && cy === s.goal[1]) {
+      dx = s.goal[0] + 0.5 - a.x;
+      dy = s.goal[1] + 0.5 - a.y;
+    } else {
+      const d = s.flow.sample(cx, cy);
+      if (!d || (d[0] === 0 && d[1] === 0)) continue;
+      dx = d[0];
+      dy = d[1];
+    }
+    const length = Math.hypot(dx, dy);
+    if (length < 0.2) {
+      a.arrived = true;
+      continue;
+    }
+    const step = Math.min(AGENT_SPEED * DT, length);
+    a.x += (dx / length) * step;
+    a.y += (dy / length) * step;
+    pushOut(a, AGENT_RADIUS);
+  }
+
+  // 行为树 → 英雄：写黑板、tick、读 move_target，再用 A* 沿网格走过去。
+  if (s.see && s.frames >= s.seeUntil) s.see = false;
+  s.bt.set_bool('can_see_target', s.see);
+  s.bt.set_vec3('self_pos', s.hero.x, 0, s.hero.y);
+  s.bt.set_vec3('target_pos', s.target.x, 0, s.target.y);
+  s.btStatus = s.bt.tick();
+  const target = s.bt.get_vec3('move_target');
+  if (target) s.hero.moveTarget = [target[0], target[2]];
+  if (!s.hero.moveTarget) s.hero.moveTarget = [s.hero.x, s.hero.y];
+  const key = `${s.hero.moveTarget[0]},${s.hero.moveTarget[1]}`;
+  if (key !== s.pathGoal || s.pathClock <= 0) {
+    s.pathGoal = key;
+    replan();
+  }
+  s.pathClock -= 1;
+  if (s.path) {
+    const [wx, wy] = s.path[Math.min(s.pathIndex, s.path.length - 1)];
+    const dx = wx + 0.5 - s.hero.x, dy = wy + 0.5 - s.hero.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 0.08) {
+      if (s.pathIndex < s.path.length - 1) s.pathIndex += 1;
+    } else {
+      const step = Math.min(HERO_SPEED * DT, distance);
+      s.hero.x += (dx / distance) * step;
+      s.hero.y += (dy / distance) * step;
+    }
+    pushOut(s.hero, HERO_RADIUS);
+  }
+
+  // 导航网格 + 群体
+  s.crowd.update(s.mesh, DT);
+
+  // 2D 物理
+  s.physics.step(DT);
+  const events = s.physics.trigger_events();
+  for (let i = 0; i + 2 < events.length; i += 3) s.phases.add(events[i + 2]);
+  s.frames += 1;
+}
+
+function step(frames) {
+  for (let i = 0; i < frames; i++) tick();
+  draw();
+  return summary();
+}
+
+function summary() {
+  const s = S;
+  const arrived = s.agents.filter((a) => a.arrived).length;
+  const movers = s.agents.concat([s.hero]);
+  const inWall = movers.filter((a) => !s.grid.is_walkable(Math.floor(a.x), Math.floor(a.y))).length;
+  let maxSpeed = 0, minY = Infinity;
+  for (const id of DYNAMIC_IDS) {
+    const v = s.physics.velocity(id);
+    maxSpeed = Math.max(maxSpeed, Math.hypot(v[0], v[1]));
+    minY = Math.min(minY, s.physics.position(id)[1]);
+  }
+  const crowdNow = Array.from(s.crowd.positions());
+  const crowdMoved = Array.from({ length: crowdNow.length / 3 })
+    .filter((_, i) => Math.hypot(crowdNow[i * 3] - s.crowdSpawn[i * 3], crowdNow[i * 3 + 2] - s.crowdSpawn[i * 3 + 2]) > 1).length;
+  // 瓦片 blob 掩码 vs 页面按"有没有瓦片"独立算出的 8 邻位掩码。
+  let blobChecked = 0, blobMismatch = 0, isolated = 0, paintedIsolated = 0;
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (!s.walls.has_tile(x, y)) continue;
+      blobChecked += 1;
+      let expected = 0;
+      [[0, -1, 1], [1, -1, 2], [1, 0, 4], [1, 1, 8], [0, 1, 16], [-1, 1, 32], [-1, 0, 64], [-1, -1, 128]]
+        .forEach(([dx, dy, bit]) => { if (s.walls.has_tile(x + dx, y + dy)) expected |= bit; });
+      if (s.walls.blob_mask(x, y) !== expected) blobMismatch += 1;
+      if (expected === 0) isolated += 1;
+      if (s.decor.get_tile(x, y) === 11) paintedIsolated += 1;
+    }
+  }
+  // 分块容器：已加载块数应等于墙格覆盖到的不同块数。
+  const chunks = new Set();
+  let inFirstChunkArea = 0;
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (!s.walls.has_tile(x, y)) continue;
+      chunks.add(`${x >> 3},${y >> 3}`);
+      if (x <= 7 && y <= 7) inFirstChunkArea += 1;
+    }
+  }
+  return {
+    frames: s.frames,
+    grid: { cols: COLS, rows: ROWS, wallCells: s.walls.tile_count(), reachable: s.reachable, goal: s.goal, patrol: s.patrol },
+    agents: { total: s.agents.length, arrived, moved: s.agents.filter((a) => Math.hypot(a.x - a.sx, a.y - a.sy) > 1).length, inWall },
+    hero: {
+      x: s.hero.x, y: s.hero.y, status: s.bt.status_name(), see: s.see,
+      moveTarget: s.hero.moveTarget, distanceToPatrol: Math.hypot(s.hero.x - (s.patrol[0] + 0.5), s.hero.y - (s.patrol[1] + 0.5)),
+      pathCells: s.rawPath ? s.rawPath.length : 0, smoothedCells: s.path ? s.path.length : 0,
+    },
+    crowd: { total: s.crowd.agent_count(), moved: crowdMoved, polygons: s.mesh.polygon_count(), pathPoints: s.meshPath.length / 3, pathPartial: s.mesh.path_partial() },
+    physics: { bodies: s.physics.body_count(), colliders: s.physics.collider_count(), maxSpeed, minY, phases: [...s.phases].sort() },
+    tiles: { blobChecked, blobMismatch, isolated, paintedIsolated },
+    chunked: { loaded: s.chunked.loaded_count(), expected: chunks.size, tilesInFirstChunkArea: inFirstChunkArea, visible: s.chunked.visible_tiles(0, 0, 7, 7).length / 3 },
+    i18n: { locale: s.locale, arrived: s.i18n.t_vars('ui', 'arrived', JSON.stringify({ n: arrived, total: s.agents.length })) },
+  };
+}
+
+// ---------- 画面（Canvas2D；只是把玩法包的数据画出来） ----------
+
+function layout() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const left = Math.round(w * 0.26), strip = Math.round(h * 0.26);
+  return { w, h, left, strip,
+    physics: { x: 0, y: 0, w: left, h },
+    nav: { x: left, y: 0, w: w - left, h: h - strip },
+    mesh: { x: left, y: h - strip, w: w - left, h: strip } };
+}
+
+function label(text, x, y, color = '#9fb4d8') {
+  ctx.font = '12px ui-monospace, monospace';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(5,6,10,.75)';
+  ctx.fillRect(x - 4, y - 2, ctx.measureText(text).width + 8, 16);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+function drawPhysics(rect) {
+  const s = S;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+  ctx.fillStyle = '#0b1020'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  const scale = rect.w / 12.4;                       // 世界 x ∈ [-6.2, 6.2]
+  const toScreen = (x, y) => [rect.x + (x + 6.2) * scale, rect.h - 24 - y * scale];
+  const box = (x, y, hw, hh, color) => {
+    const [sx, sy] = toScreen(x, y);
+    ctx.fillStyle = color;
+    ctx.fillRect(sx - hw * scale, sy - hh * scale, hw * scale * 2, hh * scale * 2);
+  };
+  box(0, -0.5, 6, 0.5, '#243044');
+  box(-5.75, 3, 0.25, 4, '#243044');
+  box(5.75, 3, 0.25, 4, '#243044');
+  // 触发器：虚线框
+  const [tx, ty] = toScreen(0, 0.4);
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = '#c77dff'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(tx - 2 * scale, ty - 0.2 * scale, 4 * scale, 0.4 * scale);
+  ctx.setLineDash([]);
+  const contacts = s.physics.contacts();
+  for (const id of DYNAMIC_IDS) {
+    const [px, py] = s.physics.position(id);
+    const [sx, sy] = toScreen(px, py);
+    const i = id - 10;
+    if (i % 2 === 0) {
+      ctx.fillStyle = '#f4a261';
+      ctx.beginPath(); ctx.arc(sx, sy, (0.22 + 0.03 * (i % 3)) * scale, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#5fd3c4';
+      ctx.fillRect(sx - 0.2 * scale, sy - 0.2 * scale, 0.4 * scale, 0.4 * scale);
+    }
+  }
+  // 接触点
+  ctx.fillStyle = '#ffd166';
+  for (let i = 0; i + 1 < contacts.length; i += 8) {
+    const [sx, sy] = toScreen(contacts[i + 2], contacts[i + 3]);
+    ctx.fillRect(sx - 1.5, sy - 1.5, 3, 3);
+  }
+  ctx.restore();
+}
+
+function drawNav(rect) {
+  const s = S;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+  ctx.fillStyle = '#0b1020'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  const cell = Math.floor(Math.min(rect.w / COLS, rect.h / ROWS));
+  const ox = rect.x + (rect.w - cell * COLS) / 2, oy = rect.y + (rect.h - cell * ROWS) / 2;
+  S.navGeometry = { cell, ox, oy };
+  const at = (x, y) => [ox + x * cell, oy + y * cell];
+  ctx.fillStyle = '#121a2b';
+  ctx.fillRect(ox, oy, cell * COLS, cell * ROWS);
+
+  // 流场：隔一格画一个箭头
+  ctx.strokeStyle = 'rgba(120,150,200,.28)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = (y % 2); x < COLS; x += 2) {
+      const d = s.flow.sample(x, y);
+      if (!d || (d[0] === 0 && d[1] === 0)) continue;
+      const [sx, sy] = at(x + 0.5, y + 0.5);
+      ctx.moveTo(sx, sy); ctx.lineTo(sx + d[0] * cell * 0.38, sy + d[1] * cell * 0.38);
+    }
+  }
+  ctx.stroke();
+
+  // 墙：按 blob 掩码倒圆角（缺哪一侧的邻居，那个角就是圆的）
+  const radius = cell * 0.34;
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (!s.walls.has_tile(x, y)) continue;
+      const m = s.walls.blob_mask(x, y);
+      const [sx, sy] = at(x, y);
+      const r = (a, b) => (m & a && m & b ? 0 : radius);
+      ctx.fillStyle = s.decor.get_tile(x, y) === 11 ? '#55657a' : '#3b4a5c';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(sx, sy, cell + 0.5, cell + 0.5, [r(1, 64), r(1, 4), r(4, 16), r(16, 64)]);
+      else ctx.rect(sx, sy, cell + 0.5, cell + 0.5);
+      ctx.fill();
+    }
+  }
+
+  // A*：原始格路径（暗）与平滑后的路径（亮）
+  const line = (points, color, width) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath();
+    points.forEach(([x, y], i) => {
+      const [sx, sy] = at(x + 0.5, y + 0.5);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    });
+    if (points.length) { const [hx, hy] = at(s.hero.x, s.hero.y); ctx.lineTo(hx, hy); }
+    ctx.stroke();
+  };
+  if (s.rawPath && s.rawPath.length > 2) line(s.rawPath, 'rgba(106,176,255,.22)', 2);
+  if (s.path) line(s.path, '#6ab0ff', 2);
+
+  // 目标环
+  const [gx, gy] = at(s.goal[0] + 0.5, s.goal[1] + 0.5);
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(gx, gy, cell * 0.55, 0, Math.PI * 2); ctx.stroke();
+  if (s.see) {
+    const [tx, ty] = at(s.target.x, s.target.y);
+    ctx.strokeStyle = '#ff6b6b';
+    ctx.beginPath();
+    ctx.moveTo(tx - cell * 0.4, ty); ctx.lineTo(tx + cell * 0.4, ty);
+    ctx.moveTo(tx, ty - cell * 0.4); ctx.lineTo(tx, ty + cell * 0.4);
+    ctx.stroke();
+  }
+  // 人群
+  for (const a of s.agents) {
+    const [sx, sy] = at(a.x, a.y);
+    ctx.fillStyle = a.arrived ? '#7ee081' : '#f4a261';
+    ctx.beginPath(); ctx.arc(sx, sy, AGENT_RADIUS * cell, 0, Math.PI * 2); ctx.fill();
+  }
+  // 英雄
+  const [hx, hy] = at(s.hero.x, s.hero.y);
+  ctx.fillStyle = '#6ab0ff';
+  ctx.beginPath(); ctx.arc(hx, hy, HERO_RADIUS * cell * 1.25, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#dbe9ff'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(hx, hy, HERO_RADIUS * cell * 1.25 + 3, 0, Math.PI * 2); ctx.stroke();
+
+  label(`${s.i18n.t('ui', 'agents')}  ${s.i18n.t_vars('ui', 'arrived', JSON.stringify({ n: s.agents.filter((a) => a.arrived).length, total: s.agents.length }))}`, rect.x + 10, rect.y + 10, '#f4a261');
+  label(`${s.i18n.t('ui', 'hero')}  ${s.bt.status_name()} → (${s.hero.moveTarget[0].toFixed(1)}, ${s.hero.moveTarget[1].toFixed(1)})  A* ${s.rawPath ? s.rawPath.length : 0} 格 → 平滑 ${s.path ? s.path.length : 0} 格`, rect.x + 10, rect.y + 30, '#6ab0ff');
+  label(`${s.i18n.t('ui', 'walls')} ${s.walls.tile_count()}   ${s.i18n.t('ui', 'hint')}`, rect.x + 10, rect.h - 24, '#9fb4d8');
+  ctx.restore();
+}
+
+function drawMesh(rect) {
+  const s = S;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+  ctx.fillStyle = '#0b1020'; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  const scale = Math.min(rect.w / 22, rect.h / 22);
+  const toScreen = (x, z) => [rect.x + rect.w / 2 + x * scale, rect.y + rect.h / 2 + z * scale];
+  const [gx, gy] = toScreen(-10, -10);
+  ctx.fillStyle = '#182338'; ctx.fillRect(gx, gy, 20 * scale, 20 * scale);
+  ctx.strokeStyle = '#3b4a5c'; ctx.lineWidth = 1; ctx.strokeRect(gx, gy, 20 * scale, 20 * scale);
+  // 导航网格上的一条路径
+  ctx.strokeStyle = '#6ab0ff'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i + 2 < s.meshPath.length; i += 3) {
+    const [sx, sy] = toScreen(s.meshPath[i], s.meshPath[i + 2]);
+    if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  }
+  ctx.stroke();
+  const crowd = s.crowd.positions();
+  ctx.fillStyle = '#5fd3c4';
+  for (let i = 0; i + 2 < crowd.length; i += 3) {
+    const [sx, sy] = toScreen(crowd[i], crowd[i + 2]);
+    ctx.beginPath(); ctx.arc(sx, sy, 0.5 * scale, 0, Math.PI * 2); ctx.fill();
+  }
+  label(`${s.i18n.t('ui', 'navmesh')}  ${s.mesh.polygon_count()} 多边形 · find_path ${s.meshPath.length / 3} 点${s.mesh.path_partial() ? '（部分）' : ''}`, rect.x + 10, rect.y + 8, '#5fd3c4');
+  ctx.restore();
+}
+
+function draw() {
+  const rect = layout();
+  layoutNow = rect;
+  ctx.clearRect(0, 0, rect.w, rect.h);
+  drawPhysics(rect.physics);
+  drawNav(rect.nav);
+  drawMesh(rect.mesh);
+  const s = S;
+  const phases = s.phases;
+  const mark = (phase, name) => `${name}${phases.has(phase) ? '✓' : '·'}`;
+  label(`${s.i18n.t('ui', 'physics')}  ${s.physics.body_count()} 刚体 · 接触 ${s.physics.contacts().length / 8} · 触发器 ${mark(0, '进入')}${mark(1, '停留')}${mark(2, '离开')}`, rect.physics.x + 10, rect.physics.y + 8, '#f4a261');
+  label(`${s.i18n.t('ui', 'title')}  [${s.i18n.locale()}]`, rect.w - 12 - ctx.measureText(`${s.i18n.t('ui', 'title')}  [${s.i18n.locale()}]`).width - 8, rect.h - 22, '#9fb4d8');
+}
+
+function drawHud(fps) {
+  const s = S;
+  hud.textContent =
+    `${s.i18n.t('ui', 'title')}\n` +
+    `fps        ${fps.toFixed(1)}   拍 ${s.frames}\n` +
+    `网格       ${COLS}×${ROWS} · 墙 ${s.walls.tile_count()} · 可达 ${s.reachable} · 目标 (${s.goal[0]}, ${s.goal[1]})\n` +
+    `人群       ${s.agents.filter((a) => a.arrived).length} / ${s.agents.length} 到达\n` +
+    `英雄       ${s.bt.status_name()} · A* ${s.rawPath ? s.rawPath.length : 0} 格 → 平滑 ${s.path ? s.path.length : 0} 格\n` +
+    `导航网格   ${s.mesh.polygon_count()} 多边形 · 路径 ${s.meshPath.length / 3} 点 · 群体 ${s.crowd.agent_count()}\n` +
+    `物理       ${s.physics.body_count()} 刚体 · 接触 ${s.physics.contacts().length / 8}\n` +
+    `路径       gameplay-pkg（Rust → WASM）→ Canvas2D 只做显示`;
+}
+
+// ---------- 输入 ----------
+
+window.addEventListener('keydown', (event) => {
+  const k = event.key.toLowerCase();
+  if (k === 'r') { build(); draw(); }
+  if (k === 'l') {
+    S.locale = S.locale === 'zh' ? 'en' : 'zh';
+    S.i18n.set_locale(S.locale);
+    draw();
+  }
+});
+
+canvas.addEventListener('pointerdown', (event) => {
+  const rect = layoutNow || layout();
+  const x = event.clientX, y = event.clientY;
+  const inRect = (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+  if (inRect(rect.mesh)) {
+    // 导航网格条：把全体群体 agents 的目标挪到点击处。
+    const wx = (x - rect.mesh.x - rect.mesh.w / 2) / (Math.min(rect.mesh.w / 22, rect.mesh.h / 22));
+    const wz = (y - rect.mesh.y - rect.mesh.h / 2) / (Math.min(rect.mesh.w / 22, rect.mesh.h / 22));
+    for (let i = 0; i < S.crowd.agent_count(); i++) S.crowd.set_target(i, wx, 0, wz);
+    return;
+  }
+  if (inRect(rect.nav) && S.navGeometry) {
+    const gx = Math.floor((x - S.navGeometry.ox) / S.navGeometry.cell);
+    const gy = Math.floor((y - S.navGeometry.oy) / S.navGeometry.cell);
+    if (setGoal(gx, gy)) {
+      // 英雄"看见"这个点：行为树在 6 秒内走 MoveToTarget，之后回巡逻点。
+      S.see = true;
+      S.seeUntil = S.frames + SEE_FRAMES;
+      S.target = { x: gx + 0.5, y: gy + 0.5 };
+      draw();
+    }
+  }
+});
+
+/** 把流场目标挪到 (x, y)：必须是可行走且与出生点连通的格子。 */
+function setGoal(x, y) {
+  if (!S.grid.in_bounds(x, y) || !S.grid.is_walkable(x, y)) return false;
+  if (S.flow) S.flow.free();
+  const flow = FlowField.build(S.grid, x, y);
+  if (!flow) return false;
+  S.disposables[S.disposables.indexOf(S.flow)] = flow;
+  S.flow = flow;
+  S.goal = [x, y];
+  for (const a of S.agents) a.arrived = false;
+  return true;
+}
+
+// ---------- 对外交出验证接口（js/e2e/gameplay.spec.ts） ----------
+
+window.__gameplay = {
+  ready: true,
+  pkg: { BehaviorTree, Bvh, ChunkedTilemap, Crowd, EnemyAi, Eqs, FlowField, Localization, NavGrid, NavMesh, Perception, Physics2d, SeededRng, Squads, TileBatch, Tilemap, TiledNav },
+  reset() { build(); draw(); return summary(); },
+  step,
+  summary,
+  setGoal,
+  see(flag) { S.see = !!flag; S.seeUntil = S.frames + 1e9; },
+  target(x, y) { S.target = { x, y }; },
+};
+
+build();
+draw();
+
+let frames = 0, fps = 0, last = performance.now(), carry = 0, lastDraw = 0;
+function frame(now) {
+  if (!fixed) {
+    carry = Math.min(carry + Math.min((now - last) / 1000, 0.1), DT * 4);
+    while (carry >= DT) { tick(); carry -= DT; }
+  }
+  frames += 1;
+  if (now - last >= 500) {
+    fps = (frames * 1000) / (now - last);
+    frames = 0;
+    last = now;
+  }
+  if (now - lastDraw >= 33) { draw(); drawHud(fps); lastDraw = now; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

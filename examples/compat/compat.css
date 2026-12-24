@@ -1,0 +1,54 @@
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05060a;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+}
+
+#hud {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(4, 8, 14, 0.66);
+  color: #9fb4d8;
+  font: 12px/1.55 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  white-space: pre;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+#title {
+  position: fixed;
+  right: 14px;
+  top: 12px;
+  color: #dbe6f8;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: right;
+  pointer-events: none;
+}
+
+#title small {
+  display: block;
+  margin-top: 3px;
+  color: #6f82a3;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}

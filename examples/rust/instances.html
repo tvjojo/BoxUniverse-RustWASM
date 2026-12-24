@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3-1 · GPU 实例化 · 100k InstancedMesh</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 70, 175, 0, 0, 0);
+engine.set_camera_fov(48);
+engine.set_clear_color(0.02, 0.03, 0.05, 1);
+engine.set_ambient_color(0.16, 0.18, 0.22);
+engine.create_light('sun', 'directional');
+engine.set_light_direction('sun', -0.45, -0.85, -0.3);
+engine.set_light_intensity('sun', 1.6);
+
+// --- 100k instances, one draw call ----------------------------------------
+const COLS = 400;
+const ROWS = 250;
+const COUNT = COLS * ROWS;          // 100 000
+const SPACING = 0.6;
+
+const field = engine.create_instanced('field', 'box', COUNT);
+if (field === 0) {
+  hud.textContent = 'create_instanced failed: ' + engine.instance_error();
+  throw new Error(engine.instance_error());
+}
+
+// One batched upload: matrices (16 floats each) + tints (rgb + visibility).
+const matrices = new Float32Array(COUNT * 16);
+const colors = new Float32Array(COUNT * 4);
+for (let row = 0; row < ROWS; row += 1) {
+  for (let col = 0; col < COLS; col += 1) {
+    const index = row * COLS + col;
+    const x = (col - (COLS - 1) / 2) * SPACING;
+    const z = (row - (ROWS - 1) / 2) * SPACING;
+    const y = 0.5 + 0.45 * Math.sin(x * 0.06) * Math.cos(z * 0.06);
+    const s = 0.42 + 0.12 * Math.sin(index * 0.37);
+
+    const o = index * 16;
+    matrices[o] = s;      // column 0 (scale x)
+    matrices[o + 5] = s;  // column 1 (scale y)
+    matrices[o + 10] = s; // column 2 (scale z)
+    matrices[o + 12] = x; // column 3 (translation)
+    matrices[o + 13] = y;
+    matrices[o + 14] = z;
+    matrices[o + 15] = 1;
+
+    const hue = (col / COLS + row / ROWS) * 0.5;
+    const [r, g, b] = hsl(hue, 0.72, 0.55);
+    const c = index * 4;
+    colors[c] = r;
+    colors[c + 1] = g;
+    colors[c + 2] = b;
+    colors[c + 3] = 1;
+  }
+}
+
+if (!engine.set_instance_matrices('field', matrices)) {
+  hud.textContent = 'set_instance_matrices failed: ' + engine.instance_error();
+  throw new Error(engine.instance_error());
+}
+engine.set_instance_colors('field', colors);
+
+function hsl(h, s, l) {
+  const hue2rgb = (p, q, t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [hue2rgb(p, q, h + 1 / 3), hue2rgb(p, q, h), hue2rgb(p, q, h - 1 / 3)];
+}
+
+// --- Test hooks (js/e2e/rust-demos.spec.ts) -------------------------------
+let auto = true;
+let phase = 0;
+// Raw RAF gaps (ms), kept for a median-fps reading: a single hiccup must not
+// decide the verdict the way an instantaneous `engine.fps()` would.
+const frameTimes = [];
+
+window.__boxengine = engine;
+window.__instances = {
+  engine,
+  setAuto(value) { auto = Boolean(value); },
+  setCamera(px, py, pz, tx, ty, tz) { engine.set_camera(px, py, pz, tx, ty, tz); },
+  count: () => engine.instance_count('field'),
+  capacity: () => engine.instance_capacity('field'),
+  bounds: () => Array.from(engine.instance_bounds('field')),
+  matrixAt: (index) => Array.from(engine.instance_matrix('field', index)),
+  groupCount: () => engine.instance_group_count(),
+  error: () => engine.instance_error(),
+  fpsSamples: () => frameTimes.slice(),
+  stats: () => Array.from(engine.scene_stats()),
+  setCount(n) {
+    const ok = engine.set_instance_count('field', n);
+    return { ok, error: engine.instance_error(), count: engine.instance_count('field') };
+  },
+  hideHalf() {
+    for (let i = 0; i < COUNT; i += 2) engine.set_instance_visible('field', i, false);
+    return engine.instance_count('field');
+  },
+  showAll() {
+    for (let i = 0; i < COUNT; i += 2) engine.set_instance_visible('field', i, true);
+    return engine.instance_count('field');
+  },
+  moveOne(index, x, y, z) {
+    const ok = engine.set_instance_transform('field', index, x, y, z, 0, 0.4, 0, 0.5, 0.5, 0.5);
+    return { ok, error: engine.instance_error(), matrix: Array.from(engine.instance_matrix('field', index)) };
+  },
+  recolor(index, r, g, b) {
+    const ok = engine.set_instance_color('field', index, r, g, b);
+    return { ok, error: engine.instance_error() };
+  },
+  setCutoff(index, value) {
+    const ok = engine.set_instance_alpha_cutoff('field', index, value);
+    return { ok, error: engine.instance_error() };
+  },
+  uploadBytes: () => engine.instance_upload_bytes(),
+  report() {
+    const stats = Array.from(engine.scene_stats());
+    return {
+      count: engine.instance_count('field'),
+      capacity: engine.instance_capacity('field'),
+      groups: engine.instance_group_count(),
+      drawn: stats[0],
+      culled: stats[1],
+      instances: stats[2],
+      bounds: Array.from(engine.instance_bounds('field')),
+      fps: engine.fps(),
+      drawMs: engine.last_draw_ms(),
+      objects: engine.object_count(),
+      uploadBytes: engine.instance_upload_bytes(),
+    };
+  },
+};
+
+function frame(now) {
+  const gap = now - phase;
+  const dt = Math.min(gap / 1000, 1 / 20);
+  if (phase > 0 && gap > 0 && gap < 2000) {
+    frameTimes.push(gap);
+    if (frameTimes.length > 120) frameTimes.shift();
+  }
+  phase = now;
+
+  if (auto) {
+    // Orbit the camera only: instance buffers stay untouched, so the upload
+    // path is exercised once and the frame cost is pure draw time.
+    const t = now / 6000;
+    engine.set_camera(Math.sin(t) * 175, 70, Math.cos(t) * 175, 0, 0, 0);
+  }
+  engine.render(now);
+
+  const report = window.__instances.report();
+  const b = report.bounds;
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `instances   ${report.count} / capacity ${report.capacity}\n` +
+    `groups      ${report.groups}   objects ${report.objects}\n` +
+    `draw calls  ${report.drawn}   culled ${report.culled}\n` +
+    `drawn inst. ${report.instances}\n` +
+    `bounds      ${b.map((v) => v.toFixed(1)).join(', ')}\n` +
+    `draw        ${report.drawMs.toFixed(3)}ms   fps ${report.fps.toFixed(1)}\n` +
+    `dt          ${(dt * 1000).toFixed(2)}ms`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

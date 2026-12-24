@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine - 3D滚动视差</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a14; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; }
+        #canvas3d { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+        .scroll-container { position: relative; z-index: 1; }
+        .section {
+            min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            padding: 40px; pointer-events: none;
+        }
+        .section-content {
+            max-width: 600px; padding: 40px; background: rgba(0,0,0,0.7);
+            border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
+            pointer-events: auto;
+        }
+        .section-content h2 { font-size: 32px; margin-bottom: 20px; }
+        .section-content p { font-size: 16px; color: #aaa; line-height: 1.8; }
+        .section:nth-child(1) h2 { color: #4CAF50; }
+        .section:nth-child(2) h2 { color: #2196F3; }
+        .section:nth-child(3) h2 { color: #FF9800; }
+        .section:nth-child(4) h2 { color: #E91E63; }
+        .section:nth-child(5) h2 { color: #9C27B0; }
+        .stats {
+            position: fixed; top: 20px; right: 20px; z-index: 10;
+            background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px;
+            font-family: monospace; font-size: 12px; color: #4CAF50;
+        }
+        .scroll-hint {
+            position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+            z-index: 10; color: #666; font-size: 14px; animation: bounce 2s infinite;
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateX(-50%) translateY(0); }
+            50% { transform: translateX(-50%) translateY(-10px); }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas3d"></canvas>
+    
+    <div class="stats" id="stats">FPS: 0 | Scroll: 0%</div>
+    <div class="scroll-hint">↓ 向下滚动探索 ↓</div>
+    
+    <div class="scroll-container">
+        <div class="section" data-scene="intro">
+            <div class="section-content">
+                <h2>3D 滚动视差</h2>
+                <p>向下滚动页面，观察3D场景随滚动变化。物体根据滚动位置进行旋转、缩放、位移等变换，创造出深度感和交互体验。</p>
+            </div>
+        </div>
+        
+        <div class="section" data-scene="rotate">
+            <div class="section-content">
+                <h2>旋转展示</h2>
+                <p>立方体在滚动过程中持续旋转，展示3D物体的各个面。通过滚动控制旋转速度和角度。</p>
+            </div>
+        </div>
+        
+        <div class="section" data-scene="scale">
+            <div class="section-content">
+                <h2>缩放变换</h2>
+                <p>球体根据滚动位置进行缩放，从远处的小点逐渐放大到近处，创造出深度透视效果。</p>
+            </div>
+        </div>
+        
+        <div class="section" data-scene="color">
+            <div class="section-content">
+                <h2>颜色渐变</h2>
+                <p>物体颜色随滚动位置平滑过渡，从冷色调到暖色调，展示动态颜色系统。</p>
+            </div>
+        </div>
+        
+        <div class="section" data-scene="explode">
+            <div class="section-content">
+                <h2>爆炸效果</h2>
+                <p>多个物体在滚动到特定位置时向外扩散，创造出爆炸般的视觉效果。</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        let engine, scene, camera;
+        let scrollObjects = [];
+        let time = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let scrollProgress = 0;
+        
+        async function init() {
+            engine = new BoxEngine('canvas3d');
+            await engine.initialize();
+            
+            scene = engine.createScene('scroll');
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 5, 15);
+            camera.setTarget(0, 0, 0);
+            
+            scene.createLight('ambient', 'ambient').setColor(0.2, 0.2, 0.25);
+            scene.createLight('sun', 'directional').setDirection(0.5, 1, 0.3).setColor(1, 0.95, 0.9);
+            
+            // Create scroll objects
+            createScrollObjects();
+            
+            // Scroll listener
+            window.addEventListener('scroll', () => {
+                const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+                scrollProgress = window.scrollY / maxScroll;
+            });
+            
+            animate(performance.now());
+        }
+        
+        function createScrollObjects() {
+            // Central cube
+            const cube = scene.createMesh('cube');
+            cube.setPosition(0, 2, 0);
+            cube.setScale(2, 2, 2);
+            cube.setColor(0.3, 0.7, 1, 1);
+            scrollObjects.push({ mesh: cube, type: 'cube' });
+            
+            // Orbiting spheres
+            for (let i = 0; i < 8; i++) {
+                const sphere = scene.createMesh('sphere_' + i);
+                const angle = (i / 8) * Math.PI * 2;
+                sphere.setPosition(Math.cos(angle) * 4, 2, Math.sin(angle) * 4);
+                sphere.setScale(0.5, 0.5, 0.5);
+                sphere.setColor(0.5, 0.5, 0.5, 1);
+                scrollObjects.push({ mesh: sphere, type: 'sphere', index: i, baseAngle: angle });
+            }
+            
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -1, 0);
+            ground.setScale(30, 0.1, 30);
+            ground.setColor(0.1, 0.1, 0.15, 1);
+        }
+        
+        function animate(timestamp) {
+            const deltaTime = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            const progress = scrollProgress;
+            
+            // Update objects based on scroll
+            for (const obj of scrollObjects) {
+                if (obj.type === 'cube') {
+                    // Rotate based on scroll
+                    obj.mesh.setRotation(progress * 720, time * 50, progress * 360);
+                    
+                    // Scale pulse
+                    const scale = 2 + Math.sin(progress * Math.PI * 4) * 0.5;
+                    obj.mesh.setScale(scale, scale, scale);
+                    
+                    // Color shift
+                    const r = 0.3 + Math.sin(progress * Math.PI * 2) * 0.3;
+                    const g = 0.7 + Math.sin(progress * Math.PI * 2 + 2) * 0.3;
+                    const b = 1;
+                    obj.mesh.setColor(r, g, b, 1);
+                    
+                    // Y position
+                    obj.mesh.setPosition(0, 2 + Math.sin(progress * Math.PI * 3) * 1, 0);
+                    
+                } else if (obj.type === 'sphere') {
+                    const angle = obj.baseAngle + progress * Math.PI * 4;
+                    const radius = 4 + Math.sin(progress * Math.PI * 2) * 2;
+                    const height = 2 + Math.sin(progress * Math.PI * 3 + obj.index) * 1.5;
+                    
+                    obj.mesh.setPosition(
+                        Math.cos(angle) * radius,
+                        height,
+                        Math.sin(angle) * radius
+                    );
+                    
+                    // Scale based on distance
+                    const scale = 0.3 + progress * 0.5;
+                    obj.mesh.setScale(scale, scale, scale);
+                    
+                    // Color gradient
+                    const colorProgress = (obj.index / 8 + progress) % 1;
+                    const r = Math.sin(colorProgress * Math.PI * 2) * 0.4 + 0.5;
+                    const g = Math.sin(colorProgress * Math.PI * 2 + 2) * 0.4 + 0.5;
+                    const b = Math.sin(colorProgress * Math.PI * 2 + 4) * 0.4 + 0.5;
+                    obj.mesh.setColor(r, g, b, 1);
+                }
+            }
+            
+            // Camera follows scroll
+            camera.setPosition(
+                Math.sin(progress * Math.PI * 2) * 10,
+                5 + progress * 5,
+                Math.cos(progress * Math.PI * 2) * 15
+            );
+            camera.setTarget(0, 2, 0);
+            
+            engine.render();
+            
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = `FPS: ${fps} | Scroll: ${Math.round(progress * 100)}%`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine - 3D文字效果</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a14; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        canvas { width: 100vw; height: 100vh; display: block; }
+        .controls {
+            position: fixed; top: 20px; right: 20px;
+            background: rgba(0,0,0,0.8); padding: 20px; border-radius: 12px;
+            border: 1px solid rgba(255,200,100,0.2); min-width: 280px;
+        }
+        .controls h2 { font-size: 16px; color: #ffc864; margin-bottom: 15px; }
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+        .control-group input[type="range"] { width: 100%; }
+        .control-group input[type="text"] {
+            width: 100%; padding: 8px; background: #222; border: 1px solid #444;
+            border-radius: 4px; color: #fff; font-size: 14px;
+        }
+        .style-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .style-btn {
+            padding: 10px; border: 1px solid rgba(255,200,100,0.3);
+            background: rgba(255,200,100,0.1); color: #ffc864;
+            border-radius: 6px; cursor: pointer; font-size: 12px;
+            transition: all 0.3s;
+        }
+        .style-btn:hover { background: rgba(255,200,100,0.2); }
+        .style-btn.active { background: rgba(255,200,100,0.3); border-color: #ffc864; }
+        .stats {
+            position: fixed; bottom: 20px; left: 20px;
+            background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px;
+            font-family: monospace; font-size: 12px; color: #ffc864;
+        }
+        .title {
+            position: fixed; top: 20px; left: 20px;
+            font-size: 24px; color: #ffc864; text-shadow: 0 0 20px #ffc864;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas3d"></canvas>
+    
+    <div class="title">3D文字效果 Text Effects</div>
+    
+    <div class="controls">
+        <h2>文字设置</h2>
+        <div class="control-group">
+            <label>文字内容</label>
+            <input type="text" id="textInput" value="BOXENGINE" maxlength="20">
+        </div>
+        <div class="control-group">
+            <label>动画效果</label>
+            <div class="style-buttons">
+                <button class="style-btn active" data-style="wave">波浪</button>
+                <button class="style-btn" data-style="rotate">旋转</button>
+                <button class="style-btn" data-style="bounce">弹跳</button>
+                <button class="style-btn" data-style="explode">爆炸</button>
+                <button class="style-btn" data-style="spiral">螺旋</button>
+                <button class="style-btn" data-style="typewriter">打字机</button>
+            </div>
+        </div>
+        <div class="control-group">
+            <label>动画速度: <span id="speedValue">1.0</span></label>
+            <input type="range" id="animSpeed" min="0.1" max="5" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>文字大小: <span id="sizeValue">1.0</span></label>
+            <input type="range" id="textSize" min="0.5" max="3" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>颜色模式</label>
+            <select id="colorMode" style="width:100%; padding:5px; background:#222; color:#fff; border:1px solid #444; border-radius:4px;">
+                <option value="gold">金色 Gold</option>
+                <option value="rainbow">彩虹 Rainbow</option>
+                <option value="neon">霓虹 Neon</option>
+                <option value="fire">火焰 Fire</option>
+            </select>
+        </div>
+    </div>
+    
+    <div class="stats" id="stats">FPS: 0 | Letters: 9</div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        let engine, scene, camera;
+        let letterMeshes = [];
+        let time = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let currentStyle = 'wave';
+        let currentText = 'BOXENGINE';
+        
+        const colorModes = {
+            gold: (t) => [1, 0.8 + Math.sin(t) * 0.2, 0],
+            rainbow: (t) => [Math.sin(t) * 0.5 + 0.5, Math.sin(t + 2) * 0.5 + 0.5, Math.sin(t + 4) * 0.5 + 0.5],
+            neon: (t) => [Math.sin(t * 3) * 0.5 + 0.5, 0, Math.cos(t * 2) * 0.5 + 0.5],
+            fire: (t) => [1, Math.sin(t * 2) * 0.3 + 0.2, 0]
+        };
+        
+        async function init() {
+            engine = new BoxEngine('canvas3d');
+            await engine.initialize();
+            
+            scene = engine.createScene('text');
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 3, 12);
+            camera.setTarget(0, 0, 0);
+            
+            scene.createLight('ambient', 'ambient').setColor(0.2, 0.2, 0.25);
+            scene.createLight('sun', 'directional').setDirection(0.5, 1, 0.3).setColor(1, 0.95, 0.9);
+            
+            createTextObjects('BOXENGINE');
+            
+            document.querySelectorAll('.style-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    currentStyle = btn.dataset.style;
+                });
+            });
+            
+            document.getElementById('textInput').addEventListener('input', (e) => {
+                currentText = e.target.value.toUpperCase() || 'BOXENGINE';
+                createTextObjects(currentText);
+            });
+            
+            document.getElementById('animSpeed').addEventListener('input', (e) => {
+                document.getElementById('speedValue').textContent = e.target.value;
+            });
+            document.getElementById('textSize').addEventListener('input', (e) => {
+                document.getElementById('sizeValue').textContent = e.target.value;
+            });
+            
+            animate(performance.now());
+        }
+        
+        function createTextObjects(text) {
+            for (const obj of letterMeshes) {
+                scene.removeMesh(obj.name);
+            }
+            letterMeshes = [];
+            
+            const letterWidth = 1.2;
+            const startX = -(text.length * letterWidth) / 2;
+            
+            for (let i = 0; i < text.length; i++) {
+                const mesh = scene.createMesh('letter_' + i);
+                mesh.setPosition(startX + i * letterWidth, 0, 0);
+                mesh.setScale(1, 1, 1);
+                mesh.setColor(1, 0.8, 0, 1);
+                letterMeshes.push({ mesh, index: i, char: text[i] });
+            }
+        }
+        
+        function animate(timestamp) {
+            const deltaTime = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            const speed = parseFloat(document.getElementById('animSpeed').value);
+            const size = parseFloat(document.getElementById('textSize').value);
+            const colorMode = document.getElementById('colorMode').value;
+            const t = time * speed;
+            
+            for (const obj of letterMeshes) {
+                const i = obj.index;
+                const offset = i * 0.3;
+                
+                switch (currentStyle) {
+                    case 'wave':
+                        obj.mesh.setPosition(
+                            obj.mesh.position.x,
+                            Math.sin(t * 2 + offset) * 1.5,
+                            Math.cos(t * 2 + offset) * 0.5
+                        );
+                        obj.mesh.setRotation(
+                            Math.sin(t + offset) * 20,
+                            Math.cos(t + offset) * 20,
+                            0
+                        );
+                        break;
+                        
+                    case 'rotate':
+                        const angle = t + offset;
+                        const radius = 4;
+                        obj.mesh.setPosition(
+                            Math.cos(angle) * radius * 0.3,
+                            Math.sin(angle) * 1.5,
+                            Math.sin(angle) * radius * 0.3
+                        );
+                        obj.mesh.setRotation(t * 50, 0, Math.sin(t + offset) * 30);
+                        break;
+                        
+                    case 'bounce':
+                        const bouncePhase = (t + offset) % 2;
+                        const bounceY = bouncePhase < 1 ? 
+                            Math.sin(bouncePhase * Math.PI) * 3 : 0;
+                        obj.mesh.setPosition(
+                            obj.mesh.position.x,
+                            bounceY,
+                            0
+                        );
+                        const bounceScale = bouncePhase < 1 ? 
+                            1 + Math.sin(bouncePhase * Math.PI) * 0.5 : 1;
+                        obj.mesh.setScale(bounceScale * size, bounceScale * size, bounceScale * size);
+                        break;
+                        
+                    case 'explode':
+                        const explodeT = (Math.sin(t * 0.5) + 1) / 2;
+                        const explodeAngle = (i / letterMeshes.length) * Math.PI * 2;
+                        const explodeR = explodeT * 3;
+                        obj.mesh.setPosition(
+                            Math.cos(explodeAngle) * explodeR,
+                            Math.sin(explodeAngle) * explodeR * 0.5,
+                            Math.sin(explodeAngle) * explodeR
+                        );
+                        obj.mesh.setRotation(t * 40, explodeAngle * 57, 0);
+                        break;
+                        
+                    case 'spiral':
+                        const spiralAngle = t + offset;
+                        const spiralY = (i / letterMeshes.length - 0.5) * 4;
+                        obj.mesh.setPosition(
+                            Math.cos(spiralAngle) * 3,
+                            spiralY + Math.sin(t + i) * 0.5,
+                            Math.sin(spiralAngle) * 3
+                        );
+                        obj.mesh.setRotation(t * 60, spiralAngle * 57, 0);
+                        break;
+                        
+                    case 'typewriter':
+                        const visible = i <= Math.floor(t * 3) % (letterMeshes.length + 3);
+                        if (visible) {
+                            const typeScale = Math.min(1, (t * 3 - i) * 2);
+                            obj.mesh.setScale(typeScale * size, typeScale * size, typeScale * size);
+                            obj.mesh.setPosition(obj.mesh.position.x, 0, 0);
+                            obj.mesh.setRotation(0, 0, 0);
+                        } else {
+                            obj.mesh.setScale(0, 0, 0);
+                        }
+                        break;
+                }
+                
+                // Apply color
+                const colorFn = colorModes[colorMode];
+                const c = colorFn(t + i * 0.2);
+                obj.mesh.setColor(c[0], c[1], c[2], 1);
+                
+                // Apply size if not already set
+                if (currentStyle !== 'bounce' && currentStyle !== 'typewriter') {
+                    obj.mesh.setScale(size, size, size);
+                }
+            }
+            
+            // Camera orbit
+            camera.setPosition(Math.sin(time * 0.2) * 12, 3, Math.cos(time * 0.2) * 12);
+            camera.setTarget(0, 0, 0);
+            
+            engine.render();
+            
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = `FPS: ${fps} | Letters: ${letterMeshes.length} | Style: ${currentStyle}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

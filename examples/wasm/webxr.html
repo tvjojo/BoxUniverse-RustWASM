@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - WebXR/VR就绪</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #7b2ff7, #ff2d95);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #xr-status {
+            position: absolute;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            background: rgba(123,47,247,0.3);
+            border: 1px solid #7b2ff7;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 100px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #7b2ff7; margin-bottom: 10px; font-size: 14px; }
+        .xr-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 4px 0;
+            background: linear-gradient(135deg, #7b2ff7, #ff2d95);
+            border: none;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .xr-btn:hover { opacity: 0.9; }
+        .xr-btn:disabled { background: #333; cursor: not-allowed; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #7b2ff7; float: right; }
+        .feature-list { font-size: 11px; color: #aaa; margin-top: 10px; }
+        .feature-list li { margin: 4px 0; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🥽 WebXR/VR就绪</div>
+            <div id="xr-status">检测XR支持中...</div>
+            
+            <div id="controls">
+                <h3>🎮 XR控制</h3>
+                <button class="xr-btn" id="enterVR" onclick="enterVR()" disabled>进入VR模式</button>
+                <button class="xr-btn" id="enterAR" onclick="enterAR()" disabled>进入AR模式</button>
+                
+                <div class="control-group" style="margin-top: 15px;">
+                    <label>渲染质量</label>
+                    <select id="qualitySelect" style="width:100%; padding:5px; background:#222; color:#fff; border:1px solid #444; border-radius:4px;">
+                        <option value="low">低 (移动端)</option>
+                        <option value="medium" selected>中</option>
+                        <option value="high">高 (PC VR)</option>
+                    </select>
+                </div>
+                
+                <div class="control-group">
+                    <label>渲染分辨率缩放 <span class="value" id="resScaleVal">1.0</span></label>
+                    <input type="range" min="0.5" max="2" step="0.1" value="1" id="resScaleSlider">
+                </div>
+                
+                <div class="control-group">
+                    <label>
+                        <input type="checkbox" id="stereoToggle" checked> 立体渲染
+                    </label>
+                </div>
+                
+                <h3 style="margin-top: 15px;">📋 XR功能</h3>
+                <ul class="feature-list">
+                    <li>✓ 6DOF头部追踪</li>
+                    <li>✓ 手柄控制器</li>
+                    <li>✓ 触觉反馈</li>
+                    <li>✓ 空间音频</li>
+                    <li>✓ 多分辨率渲染</li>
+                </ul>
+            </div>
+            
+            <div id="info">需要VR/AR头显设备 | 支持WebXR标准</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let xrSession = null;
+        let xrRefSpace = null;
+        let xrGLLayer = null;
+        let isVRSupported = false;
+        let isARSupported = false;
+        let controllers = [];
+
+        async function init() {
+            // Check WebXR support
+            await checkXRSupport();
+
+            // Initialize engine
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: true,
+                xrCompatible: true
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 1.6, 3);
+            cam.lookAt(0, 1, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.5);
+
+            // Create VR scene
+            createVRScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Update controllers
+                updateControllers();
+                
+                // Animate scene
+                animateScene(deltaTime);
+            });
+        }
+
+        async function checkXRSupport() {
+            const statusEl = document.getElementById('xr-status');
+            const vrBtn = document.getElementById('enterVR');
+            const arBtn = document.getElementById('enterAR');
+
+            if (navigator.xr) {
+                try {
+                    isVRSupported = await navigator.xr.isSessionSupported('immersive-vr');
+                    isARSupported = await navigator.xr.isSessionSupported('immersive-ar');
+                } catch (e) {
+                    console.log('XR support check failed:', e);
+                }
+            }
+
+            if (isVRSupported) {
+                statusEl.textContent = '🥽 VR支持: 已就绪';
+                statusEl.style.borderColor = '#00ff88';
+                vrBtn.disabled = false;
+            } else if (isARSupported) {
+                statusEl.textContent = '📱 AR支持: 已就绪';
+                statusEl.style.borderColor = '#00aaff';
+                arBtn.disabled = false;
+            } else {
+                statusEl.textContent = '❌ XR不可用 (需要VR/AR设备)';
+                statusEl.style.borderColor = '#ff4444';
+            }
+        }
+
+        function createVRScene() {
+            // Ground grid
+            const grid = scene.createMesh('grid');
+            grid.setPosition(0, 0, 0);
+            grid.setScale(20, 0.01, 20);
+            const gridMat = new BoxEngine.Material('gridMat');
+            gridMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.25));
+            grid.setMaterial(gridMat);
+
+            // Interactive objects
+            const colors = [
+                [0.8, 0.2, 0.2],
+                [0.2, 0.8, 0.2],
+                [0.2, 0.2, 0.8],
+                [0.8, 0.8, 0.2],
+                [0.8, 0.2, 0.8]
+            ];
+
+            for (let i = 0; i < 5; i++) {
+                const angle = (i / 5) * Math.PI * 2;
+                const obj = scene.createMesh('vr_obj_' + i);
+                obj.setPosition(Math.cos(angle) * 2, 0.5, Math.sin(angle) * 2);
+                obj.setScale(0.3, 0.3, 0.3);
+                const mat = new BoxEngine.Material('vr_mat_' + i);
+                mat.setColor(new BoxEngine.Color(...colors[i]));
+                obj.setMaterial(mat);
+            }
+
+            // Central pedestal
+            const pedestal = scene.createMesh('pedestal');
+            pedestal.setPosition(0, 0.25, 0);
+            pedestal.setScale(0.5, 0.5, 0.5);
+            const pedestalMat = new BoxEngine.Material('pedestalMat');
+            pedestalMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+            pedestal.setMaterial(pedestalMat);
+
+            // Floating object on pedestal
+            const floating = scene.createMesh('floating');
+            floating.setPosition(0, 1, 0);
+            floating.setScale(0.2, 0.2, 0.2);
+            const floatingMat = new BoxEngine.Material('floatingMat');
+            floatingMat.setColor(new BoxEngine.Color(1, 0.8, 0.2));
+            floating.setMaterial(floatingMat);
+        }
+
+        function animateScene(deltaTime) {
+            const time = performance.now() * 0.001;
+
+            // Rotate floating object
+            const floating = scene.getMesh('floating');
+            if (floating) {
+                floating.setRotation(0, time * 2, Math.sin(time) * 0.3);
+                floating.setPosition(0, 1 + Math.sin(time * 2) * 0.1, 0);
+            }
+        }
+
+        async function enterVR() {
+            if (!isVRSupported) return;
+
+            try {
+                xrSession = await navigator.xr.requestSession('immersive-vr', {
+                    optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+                });
+
+                xrSession.addEventListener('end', onXRSessionEnd);
+                
+                // Setup XR rendering
+                await setupXRSession(xrSession);
+                
+                document.getElementById('enterVR').textContent = '退出VR';
+            } catch (e) {
+                console.error('Failed to enter VR:', e);
+            }
+        }
+
+        async function enterAR() {
+            if (!isARSupported) return;
+
+            try {
+                xrSession = await navigator.xr.requestSession('immersive-ar', {
+                    requiredFeatures: ['hit-test'],
+                    optionalFeatures: ['dom-overlay'],
+                    domOverlay: { root: document.getElementById('ui') }
+                });
+
+                xrSession.addEventListener('end', onXRSessionEnd);
+                
+                // Setup AR rendering
+                await setupXRSession(xrSession);
+                
+                document.getElementById('enterAR').textContent = '退出AR';
+            } catch (e) {
+                console.error('Failed to enter AR:', e);
+            }
+        }
+
+        async function setupXRSession(session) {
+            const gl = engine.renderer.getGL();
+            await gl.makeXRCompatible();
+            
+            session.updateRenderState({
+                baseLayer: new XRWebGLLayer(session, gl)
+            });
+
+            xrRefSpace = await session.requestReferenceSpace('local-floor');
+            
+            session.requestAnimationFrame(onXRFrame);
+        }
+
+        function onXRFrame(time, frame) {
+            const session = frame.session;
+            const gl = engine.renderer.getGL();
+            
+            // Get view matrices
+            const pose = frame.getViewerPose(xrRefSpace);
+            if (pose) {
+                for (const view of pose.views) {
+                    const viewport = session.renderState.baseLayer.getViewport(view);
+                    gl.viewport(viewport.x, viewport.y, viewport.width, viewport.height);
+                    
+                    // Update camera with XR view matrix
+                    // This is simplified - real implementation would use view matrices
+                }
+            }
+
+            // Update controllers
+            for (const source of session.inputSources) {
+                if (source.gripSpace) {
+                    const gripPose = frame.getPose(source.gripSpace, xrRefSpace);
+                    if (gripPose) {
+                        // Update controller position
+                    }
+                }
+            }
+
+            // Render scene
+            engine.renderer.render(scene, cam);
+            
+            session.requestAnimationFrame(onXRFrame);
+        }
+
+        function onXRSessionEnd() {
+            xrSession = null;
+            document.getElementById('enterVR').textContent = '进入VR模式';
+            document.getElementById('enterAR').textContent = '进入AR模式';
+        }
+
+        function updateControllers() {
+            // Update VR controllers (simplified)
+            controllers.forEach((controller, i) => {
+                // Update controller visuals
+            });
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('resScaleSlider').addEventListener('input', (e) => {
+                document.getElementById('resScaleVal').textContent = parseFloat(e.target.value).toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

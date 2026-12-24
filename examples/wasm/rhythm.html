@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 音乐节奏</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2a 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            padding: 12px 30px;
+            border-radius: 10px;
+            display: flex;
+            gap: 30px;
+        }
+        .stat { text-align: center; }
+        .stat-label { font-size: 11px; color: #888; }
+        .stat-value { font-size: 24px; font-weight: bold; color: #ff66aa; }
+        #comboDisplay {
+            position: absolute;
+            top: 30%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 72px;
+            font-weight: bold;
+            color: #ff00ff;
+            text-shadow: 0 0 30px #ff00ff;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        #comboDisplay.show { opacity: 1; }
+        #judgeResult {
+            position: absolute;
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 36px;
+            font-weight: bold;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .judge-perfect { color: #ffcc00; text-shadow: 0 0 20px #ffcc00; }
+        .judge-great { color: #00ff88; text-shadow: 0 0 20px #00ff88; }
+        .judge-good { color: #4488ff; text-shadow: 0 0 20px #4488ff; }
+        .judge-miss { color: #ff4444; text-shadow: 0 0 20px #ff4444; }
+        #lanes {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 400px;
+            height: 100%;
+            display: flex;
+            pointer-events: auto;
+        }
+        .lane {
+            flex: 1;
+            position: relative;
+            border-left: 1px solid rgba(255,255,255,0.1);
+            border-right: 1px solid rgba(255,255,255,0.1);
+        }
+        .lane-key {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 60px;
+            height: 60px;
+            border-radius: 10px;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid rgba(255,255,255,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: bold;
+            transition: all 0.1s;
+        }
+        .lane-key.pressed {
+            background: rgba(255,255,255,0.3);
+            transform: translateX(-50%) scale(0.95);
+        }
+        .note {
+            position: absolute;
+            width: 60px;
+            height: 20px;
+            border-radius: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .note-0 { background: linear-gradient(135deg, #ff4444, #ff6666); }
+        .note-1 { background: linear-gradient(135deg, #44aaff, #66ccff); }
+        .note-2 { background: linear-gradient(135deg, #44ff44, #66ff66); }
+        .note-3 { background: linear-gradient(135deg, #ffaa44, #ffcc66); }
+        #progress {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 300px;
+            height: 4px;
+            background: #333;
+            border-radius: 2px;
+        }
+        #progressFill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff66aa, #ffcc00);
+            width: 0%;
+            transition: width 0.3s;
+        }
+        #controls {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <div class="stat">
+                    <div class="stat-label">得分</div>
+                    <div class="stat-value" id="score">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">连击</div>
+                    <div class="stat-value" id="combo">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">最高连击</div>
+                    <div class="stat-value" id="maxCombo">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">准确率</div>
+                    <div class="stat-value" id="accuracy">100%</div>
+                </div>
+            </div>
+            <div id="comboDisplay"></div>
+            <div id="judgeResult"></div>
+            <div id="lanes">
+                <div class="lane" id="lane0"><div class="lane-key" id="key0">D</div></div>
+                <div class="lane" id="lane1"><div class="lane-key" id="key1">F</div></div>
+                <div class="lane" id="lane2"><div class="lane-key" id="key2">J</div></div>
+                <div class="lane" id="lane3"><div class="lane-key" id="key3">K</div></div>
+            </div>
+            <div id="progress"><div id="progressFill"></div></div>
+            <div id="controls">D F J K 跟随节奏点击 | 空格开始</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const LANE_KEYS = ['d', 'f', 'j', 'k'];
+        const LANE_COLORS = ['note-0', 'note-1', 'note-2', 'note-3'];
+        const HIT_Y = window.innerHeight - 80;
+        const NOTE_SPEED = 5;
+        const HIT_WINDOW = 50;
+
+        let notes = [];
+        let score = 0, combo = 0, maxCombo = 0;
+        let totalNotes = 0, hitNotes = 0;
+        let isPlaying = false;
+        let startTime = 0;
+        let engine, scene;
+
+        // Song pattern: [time_ms, lane]
+        function generateSong() {
+            const pattern = [];
+            const bpm = 120;
+            const beatMs = 60000 / bpm;
+            for (let i = 0; i < 64; i++) {
+                const time = i * beatMs;
+                const lane = Math.floor(Math.random() * 4);
+                pattern.push([time, lane]);
+                if (i % 4 === 0) {
+                    pattern.push([time, (lane + 2) % 4]);
+                }
+            }
+            return pattern;
+        }
+
+        let songPattern = generateSong();
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(0, 10, 15);
+            cam.lookAt(0, 0, 0);
+
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function setupInput() {
+            document.addEventListener('keydown', (e) => {
+                const lane = LANE_KEYS.indexOf(e.key.toLowerCase());
+                if (lane !== -1) {
+                    document.getElementById('key' + lane).classList.add('pressed');
+                    hitLane(lane);
+                }
+                if (e.key === ' ' && !isPlaying) {
+                    startSong();
+                }
+            });
+            document.addEventListener('keyup', (e) => {
+                const lane = LANE_KEYS.indexOf(e.key.toLowerCase());
+                if (lane !== -1) {
+                    document.getElementById('key' + lane).classList.remove('pressed');
+                }
+            });
+        }
+
+        function startSong() {
+            isPlaying = true;
+            startTime = performance.now();
+            songPattern = generateSong();
+            totalNotes = songPattern.length;
+            hitNotes = 0;
+            score = 0;
+            combo = 0;
+            updateHUD();
+        }
+
+        function hitLane(lane) {
+            const currentTime = performance.now() - startTime;
+            let closest = null, closestDist = Infinity;
+
+            notes.forEach(note => {
+                if (note.lane === lane && !note.hit) {
+                    const dist = Math.abs(note.y - HIT_Y);
+                    if (dist < closestDist && dist < HIT_WINDOW * 2) {
+                        closest = note;
+                        closestDist = dist;
+                    }
+                }
+            });
+
+            if (closest) {
+                closest.hit = true;
+                const dist = Math.abs(closest.y - HIT_Y);
+                let judge, points;
+
+                if (dist < HIT_WINDOW * 0.5) {
+                    judge = 'PERFECT'; points = 100;
+                } else if (dist < HIT_WINDOW) {
+                    judge = 'GREAT'; points = 75;
+                } else if (dist < HIT_WINDOW * 1.5) {
+                    judge = 'GOOD'; points = 50;
+                } else {
+                    judge = 'MISS'; points = 0;
+                }
+
+                if (points > 0) {
+                    combo++;
+                    hitNotes++;
+                    maxCombo = Math.max(maxCombo, combo);
+                    score += points * (1 + Math.floor(combo / 10) * 0.5);
+                } else {
+                    combo = 0;
+                }
+
+                showJudge(judge);
+                updateHUD();
+            }
+        }
+
+        function showJudge(judge) {
+            const el = document.getElementById('judgeResult');
+            el.textContent = judge;
+            el.className = 'judge-' + judge.toLowerCase();
+            el.style.opacity = '1';
+            setTimeout(() => { el.style.opacity = '0'; }, 300);
+
+            if (combo >= 5) {
+                const comboEl = document.getElementById('comboDisplay');
+                comboEl.textContent = combo + ' COMBO';
+                comboEl.classList.add('show');
+                setTimeout(() => comboEl.classList.remove('show'), 500);
+            }
+        }
+
+        function update(time) {
+            if (!isPlaying) return;
+
+            const currentTime = time - startTime;
+
+            // Spawn notes
+            songPattern.forEach(([noteTime, lane], index) => {
+                if (!notes.find(n => n.id === index) && noteTime - currentTime < 3000) {
+                    const noteEl = document.createElement('div');
+                    noteEl.className = 'note ' + LANE_COLORS[lane];
+                    noteEl.style.top = '-20px';
+                    document.getElementById('lane' + lane).appendChild(noteEl);
+                    notes.push({ id: index, lane, y: -20, element: noteEl, hit: false });
+                }
+            });
+
+            // Move notes
+            notes = notes.filter(note => {
+                if (note.hit) {
+                    note.element.style.opacity = '0';
+                    setTimeout(() => note.element.remove(), 200);
+                    return false;
+                }
+
+                note.y += NOTE_SPEED;
+                note.element.style.top = note.y + 'px';
+
+                if (note.y > HIT_Y + HIT_WINDOW * 2) {
+                    combo = 0;
+                    updateHUD();
+                    note.element.remove();
+                    return false;
+                }
+                return true;
+            });
+
+            // Progress
+            const progress = Math.min(100, (currentTime / (songPattern[songPattern.length - 1][0] + 2000)) * 100);
+            document.getElementById('progressFill').style.width = progress + '%';
+
+            // Song end
+            if (currentTime > songPattern[songPattern.length - 1][0] + 2000) {
+                isPlaying = false;
+                alert(`歌曲结束!\n得分: ${score}\n最高连击: ${maxCombo}\n准确率: ${totalNotes > 0 ? Math.round(hitNotes / totalNotes * 100) : 0}%`);
+            }
+        }
+
+        function updateHUD() {
+            document.getElementById('score').textContent = Math.round(score);
+            document.getElementById('combo').textContent = combo;
+            document.getElementById('maxCombo').textContent = maxCombo;
+            document.getElementById('accuracy').textContent = totalNotes > 0 ? Math.round(hitNotes / totalNotes * 100) + '%' : '100%';
+        }
+
+        init();
+    </script>
+</body>
+</html>

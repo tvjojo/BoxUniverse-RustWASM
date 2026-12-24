@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 电影相机系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #000; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #e91e63;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #e91e63; margin-bottom: 10px; font-size: 14px; }
+        .camera-btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            margin: 4px 0;
+            background: rgba(233,30,99,0.2);
+            border: 1px solid #e91e63;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+            text-align: left;
+        }
+        .camera-btn:hover { background: rgba(233,30,99,0.4); }
+        .camera-btn.active { background: rgba(233,30,99,0.6); }
+        .control-group { margin-bottom: 12px; margin-top: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #e91e63; float: right; }
+        #timeline {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 60%;
+            background: rgba(0,0,0,0.8);
+            padding: 10px;
+            border-radius: 8px;
+            pointer-events: auto;
+        }
+        #timeline h4 { color: #e91e63; margin-bottom: 8px; font-size: 12px; }
+        .timeline-bar {
+            width: 100%;
+            height: 8px;
+            background: #333;
+            border-radius: 4px;
+            position: relative;
+            cursor: pointer;
+        }
+        .timeline-progress {
+            height: 100%;
+            background: #e91e63;
+            border-radius: 4px;
+            width: 0%;
+        }
+        .timeline-controls {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 8px;
+        }
+        .timeline-btn {
+            padding: 6px 12px;
+            background: rgba(233,30,99,0.2);
+            border: 1px solid #e91e63;
+            border-radius: 4px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        #info {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🎬 电影相机系统</div>
+            
+            <div id="controls">
+                <h3>🎥 相机模式</h3>
+                <button class="camera-btn active" onclick="setCameraMode('orbit')">🌐 轨道相机</button>
+                <button class="camera-btn" onclick="setCameraMode('follow')">🎯 跟随相机</button>
+                <button class="camera-btn" onclick="setCameraMode('first')">👤 第一人称</button>
+                <button class="camera-btn" onclick="setCameraMode('cinematic')">🎬 电影模式</button>
+                <button class="camera-btn" onclick="setCameraMode('crane')">🏗️ 摇臂相机</button>
+                <button class="camera-btn" onclick="setCameraMode('drone')">🚁 无人机</button>
+                
+                <div class="control-group">
+                    <label>FOV视场角 <span class="value" id="fovVal">60</span>°</label>
+                    <input type="range" min="20" max="120" step="5" value="60" id="fovSlider">
+                </div>
+                <div class="control-group">
+                    <label>运动速度 <span class="value" id="speedVal">1.0</span></label>
+                    <input type="range" min="0.1" max="3" step="0.1" value="1" id="speedSlider">
+                </div>
+                <div class="control-group">
+                    <label>景深距离 <span class="value" id="dofVal">5.0</span></label>
+                    <input type="range" min="1" max="20" step="0.5" value="5" id="dofSlider">
+                </div>
+            </div>
+            
+            <div id="timeline">
+                <h4>⏱️ 动画时间线</h4>
+                <div class="timeline-bar" onclick="seekTimeline(event)">
+                    <div class="timeline-progress" id="timelineProgress"></div>
+                </div>
+                <div class="timeline-controls">
+                    <button class="timeline-btn" onclick="playTimeline()">▶️ 播放</button>
+                    <button class="timeline-btn" onclick="pauseTimeline()">⏸️ 暂停</button>
+                    <button class="timeline-btn" onclick="stopTimeline()">⏹️ 停止</button>
+                    <span style="font-size: 11px; color: #888;" id="timeDisplay">0:00 / 0:10</span>
+                </div>
+            </div>
+            
+            <div id="info">选择相机模式 | 调节FOV和运动速度 | 控制时间线</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentMode = 'orbit';
+        let cameraSpeed = 1;
+        let fov = 60;
+        let dofDistance = 5;
+        let isPlaying = true;
+        let timelineTime = 0;
+        let timelineDuration = 10;
+
+        // Camera paths for cinematic mode
+        const cameraPaths = {
+            cinematic: [
+                { pos: [0, 5, 10], look: [0, 0, 0], time: 0 },
+                { pos: [10, 3, 5], look: [0, 0, 0], time: 2.5 },
+                { pos: [5, 8, -5], look: [0, 0, 0], time: 5 },
+                { pos: [-5, 4, -10], look: [0, 0, 0], time: 7.5 },
+                { pos: [0, 5, 10], look: [0, 0, 0], time: 10 }
+            ],
+            crane: [
+                { pos: [0, 1, 5], look: [0, 1, 0], time: 0 },
+                { pos: [0, 3, 5], look: [0, 1, 0], time: 2 },
+                { pos: [0, 6, 3], look: [0, 0, 0], time: 5 },
+                { pos: [0, 3, -3], look: [0, 0, 0], time: 8 },
+                { pos: [0, 1, 5], look: [0, 1, 0], time: 10 }
+            ]
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 10);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.4);
+
+            // Create scene
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                if (isPlaying) {
+                    timelineTime += deltaTime * 0.001 * cameraSpeed;
+                    if (timelineTime >= timelineDuration) {
+                        timelineTime = 0;
+                    }
+                    
+                    // Update timeline UI
+                    const progress = (timelineTime / timelineDuration) * 100;
+                    document.getElementById('timelineProgress').style.width = progress + '%';
+                    
+                    const current = formatTime(timelineTime);
+                    const total = formatTime(timelineDuration);
+                    document.getElementById('timeDisplay').textContent = `${current} / ${total}`;
+                }
+                
+                // Update camera based on mode
+                updateCamera(deltaTime);
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(50, 1, 50);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.25, 0.2));
+            ground.setMaterial(groundMat);
+
+            // Buildings
+            for (let i = 0; i < 10; i++) {
+                const building = scene.createMesh('building_' + i);
+                building.setPosition(
+                    (Math.random() - 0.5) * 30,
+                    Math.random() * 5 + 1,
+                    (Math.random() - 0.5) * 30
+                );
+                const height = Math.random() * 5 + 1;
+                building.setScale(2 + Math.random() * 2, height, 2 + Math.random() * 2);
+                building.position.y = height / 2 - 0.5;
+                
+                const buildingMat = new BoxEngine.Material('buildingMat_' + i);
+                const shade = 0.3 + Math.random() * 0.4;
+                buildingMat.setColor(new BoxEngine.Color(shade, shade, shade + 0.05));
+                building.setMaterial(buildingMat);
+            }
+
+            // Road
+            const road = scene.createMesh('road');
+            road.setPosition(0, -0.45, 0);
+            road.setScale(50, 0.1, 4);
+            const roadMat = new BoxEngine.Material('roadMat');
+            roadMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.32));
+            road.setMaterial(roadMat);
+        }
+
+        function updateCamera(deltaTime) {
+            const time = timelineTime;
+            
+            switch (currentMode) {
+                case 'orbit':
+                    const orbitAngle = time * 0.5;
+                    cam.setPosition(Math.sin(orbitAngle) * 10, 5, Math.cos(orbitAngle) * 10);
+                    cam.lookAt(0, 1, 0);
+                    break;
+                    
+                case 'follow':
+                    const followAngle = time * 0.3;
+                    const followX = Math.sin(followAngle) * 8;
+                    const followZ = Math.cos(followAngle) * 8;
+                    cam.setPosition(followX, 3, followZ);
+                    cam.lookAt(0, 1, 0);
+                    break;
+                    
+                case 'first':
+                    const firstAngle = time * 0.4;
+                    const firstX = Math.sin(firstAngle) * 6;
+                    const firstZ = Math.cos(firstAngle) * 6;
+                    cam.setPosition(firstX, 1.7, firstZ);
+                    cam.lookAt(firstX + Math.sin(firstAngle + 0.1) * 10, 1.7, firstZ + Math.cos(firstAngle + 0.1) * 10);
+                    break;
+                    
+                case 'cinematic':
+                    interpolateCameraPath(cameraPaths.cinematic, time);
+                    break;
+                    
+                case 'crane':
+                    interpolateCameraPath(cameraPaths.crane, time);
+                    break;
+                    
+                case 'drone':
+                    const droneX = Math.sin(time * 0.2) * 15;
+                    const droneY = 10 + Math.sin(time * 0.3) * 3;
+                    const droneZ = Math.cos(time * 0.2) * 15;
+                    cam.setPosition(droneX, droneY, droneZ);
+                    cam.lookAt(0, 0, 0);
+                    break;
+            }
+        }
+
+        function interpolateCameraPath(path, time) {
+            // Find current and next keyframe
+            let current = path[0];
+            let next = path[1];
+            
+            for (let i = 0; i < path.length - 1; i++) {
+                if (time >= path[i].time && time < path[i + 1].time) {
+                    current = path[i];
+                    next = path[i + 1];
+                    break;
+                }
+            }
+            
+            // Interpolation factor
+            const t = (time - current.time) / (next.time - current.time);
+            const easedT = t * t * (3 - 2 * t); // Smooth step
+            
+            // Interpolate position
+            const x = current.pos[0] + (next.pos[0] - current.pos[0]) * easedT;
+            const y = current.pos[1] + (next.pos[1] - current.pos[1]) * easedT;
+            const z = current.pos[2] + (next.pos[2] - current.pos[2]) * easedT;
+            
+            // Interpolate look target
+            const lx = current.look[0] + (next.look[0] - current.look[0]) * easedT;
+            const ly = current.look[1] + (next.look[1] - current.look[1]) * easedT;
+            const lz = current.look[2] + (next.look[2] - current.look[2]) * easedT;
+            
+            cam.setPosition(x, y, z);
+            cam.lookAt(lx, ly, lz);
+        }
+
+        function setCameraMode(mode) {
+            currentMode = mode;
+            document.querySelectorAll('.camera-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.includes(getModeName(mode))) {
+                    btn.classList.add('active');
+                }
+            });
+        }
+
+        function getModeName(mode) {
+            const names = {
+                orbit: '轨道',
+                follow: '跟随',
+                first: '第一人称',
+                cinematic: '电影',
+                crane: '摇臂',
+                drone: '无人机'
+            };
+            return names[mode] || mode;
+        }
+
+        function playTimeline() {
+            isPlaying = true;
+        }
+
+        function pauseTimeline() {
+            isPlaying = false;
+        }
+
+        function stopTimeline() {
+            isPlaying = false;
+            timelineTime = 0;
+            document.getElementById('timelineProgress').style.width = '0%';
+            document.getElementById('timeDisplay').textContent = `0:00 / ${formatTime(timelineDuration)}`;
+        }
+
+        function seekTimeline(event) {
+            const bar = event.currentTarget;
+            const rect = bar.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const percentage = x / rect.width;
+            timelineTime = percentage * timelineDuration;
+        }
+
+        function formatTime(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${mins}:${secs.toString().padStart(2, '0')}`;
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('fovSlider').addEventListener('input', (e) => {
+                fov = parseInt(e.target.value);
+                document.getElementById('fovVal').textContent = fov;
+            });
+
+            document.getElementById('speedSlider').addEventListener('input', (e) => {
+                cameraSpeed = parseFloat(e.target.value);
+                document.getElementById('speedVal').textContent = cameraSpeed.toFixed(1);
+            });
+
+            document.getElementById('dofSlider').addEventListener('input', (e) => {
+                dofDistance = parseFloat(e.target.value);
+                document.getElementById('dofVal').textContent = dofDistance.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

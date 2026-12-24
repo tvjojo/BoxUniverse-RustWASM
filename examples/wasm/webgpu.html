@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - WebGPU渲染</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #00d4ff, #0099ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #backend-info {
+            position: absolute;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+        }
+        .webgpu { background: rgba(0,212,255,0.3); border: 1px solid #00d4ff; }
+        .webgl { background: rgba(255,152,0,0.3); border: 1px solid #ff9800; }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 100px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00d4ff; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #00d4ff; float: right; }
+        .render-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,212,255,0.2);
+            border: 1px solid #00d4ff;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .render-btn:hover { background: rgba(0,212,255,0.4); }
+        .render-btn.active { background: rgba(0,212,255,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 100px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #00d4ff; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">⚡ WebGPU渲染</div>
+            <div id="backend-info" class="webgl">WebGL2 后端</div>
+            
+            <div id="controls">
+                <h3>🎛️ 渲染设置</h3>
+                <div class="control-group">
+                    <label>物体数量 <span class="value" id="objCountVal">100</span></label>
+                    <input type="range" min="10" max="500" step="10" value="100" id="objCountSlider">
+                </div>
+                <div class="control-group">
+                    <label>渲染模式</label>
+                    <button class="render-btn active" onclick="setRenderMode('forward')">前向渲染</button>
+                    <button class="render-btn" onclick="setRenderMode('deferred')">延迟渲染</button>
+                </div>
+                <div class="control-group">
+                    <label>抗锯齿</label>
+                    <button class="render-btn active" onclick="toggleAA()">FXAA</button>
+                </div>
+                <button class="render-btn" onclick="toggleWireframe()">线框模式</button>
+                <button class="render-btn" onclick="benchmark()">性能测试</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#00d4ff; margin-bottom:8px;">📊 性能统计</h3>
+                <div class="stat-row"><span class="stat-label">FPS: </span><span class="stat-value" id="fps">60</span></div>
+                <div class="stat-row"><span class="stat-label">Draw Calls: </span><span class="stat-value" id="drawCalls">0</span></div>
+                <div class="stat-row"><span class="stat-label">三角面: </span><span class="stat-value" id="triangles">0</span></div>
+                <div class="stat-row"><span class="stat-label">顶点数: </span><span class="stat-value" id="vertices">0</span></div>
+                <div class="stat-row"><span class="stat-label">显存: </span><span class="stat-value" id="vram">0 MB</span></div>
+            </div>
+            
+            <div id="info">WebGPU提供更高性能 | 支持Compute Shader | 更高效的渲染管线</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let renderObjects = [];
+        let useWebGPU = false;
+        let renderMode = 'forward';
+        let wireframe = false;
+        let aaEnabled = true;
+        let objectCount = 100;
+        
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let fps = 60;
+
+        async function init() {
+            // Check WebGPU support
+            if (navigator.gpu) {
+                try {
+                    const adapter = await navigator.gpu.requestAdapter();
+                    if (adapter) {
+                        useWebGPU = true;
+                        document.getElementById('backend-info').textContent = 'WebGPU 后端';
+                        document.getElementById('backend-info').className = 'webgpu';
+                    }
+                } catch (e) {
+                    console.log('WebGPU not available, using WebGL2');
+                }
+            }
+
+            // Initialize engine
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false,
+                backend: useWebGPU ? 'webgpu' : 'webgl2'
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 15, 25);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.35, 0.4));
+            ambient.setIntensity(0.5);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -1, 0);
+            ground.setScale(50, 2, 50);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.15, 0.15, 0.2));
+            ground.setMaterial(groundMat);
+
+            // Create objects
+            createObjects();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Animate objects
+                animateObjects(deltaTime);
+                
+                // Camera orbit
+                const time = performance.now() * 0.0001;
+                cam.setPosition(Math.sin(time) * 25, 15, Math.cos(time) * 25);
+                cam.lookAt(0, 0, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function createObjects() {
+            // Clear existing
+            renderObjects.forEach(obj => obj.mesh.setScale(0, 0, 0));
+            renderObjects = [];
+
+            const gridSize = Math.ceil(Math.sqrt(objectCount));
+            const spacing = 2;
+
+            for (let i = 0; i < objectCount; i++) {
+                const row = Math.floor(i / gridSize);
+                const col = i % gridSize;
+                
+                const obj = scene.createMesh('obj_' + i);
+                obj.setPosition(
+                    (col - gridSize / 2) * spacing,
+                    Math.sin(i * 0.5) * 0.5,
+                    (row - gridSize / 2) * spacing
+                );
+                obj.setScale(0.8, 0.8, 0.8);
+
+                const mat = new BoxEngine.Material('mat_' + i);
+                const hue = i / objectCount;
+                mat.setColor(new BoxEngine.Color(
+                    Math.sin(hue * Math.PI * 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5,
+                    Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5
+                ));
+                obj.setMaterial(mat);
+
+                renderObjects.push({
+                    mesh: obj,
+                    baseY: Math.sin(i * 0.5) * 0.5
+                });
+            }
+
+            document.getElementById('objCountVal').textContent = objectCount;
+            document.getElementById('drawCalls').textContent = objectCount;
+            document.getElementById('triangles').textContent = objectCount * 12;
+            document.getElementById('vertices').textContent = objectCount * 24;
+        }
+
+        function animateObjects(deltaTime) {
+            const time = performance.now() * 0.001;
+            
+            renderObjects.forEach((obj, i) => {
+                // Floating animation
+                obj.mesh.position.y = obj.baseY + Math.sin(time * 2 + i * 0.3) * 0.3;
+                
+                // Rotation
+                obj.mesh.rotation.y += deltaTime * 0.001;
+            });
+        }
+
+        function setRenderMode(mode) {
+            renderMode = mode;
+            document.querySelectorAll('.render-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+        }
+
+        function toggleAA() {
+            aaEnabled = !aaEnabled;
+            event.target.classList.toggle('active', aaEnabled);
+        }
+
+        function toggleWireframe() {
+            wireframe = !wireframe;
+            event.target.classList.toggle('active', wireframe);
+            
+            renderObjects.forEach(obj => {
+                const mat = obj.mesh.getMaterial();
+                if (mat.setWireframe) {
+                    mat.setWireframe(wireframe);
+                }
+            });
+        }
+
+        function benchmark() {
+            console.log('Running benchmark...');
+            const startTime = performance.now();
+            
+            // Create many objects
+            const testCount = 1000;
+            const testObjects = [];
+            
+            for (let i = 0; i < testCount; i++) {
+                const obj = scene.createMesh('bench_' + i);
+                obj.setPosition(
+                    (Math.random() - 0.5) * 50,
+                    Math.random() * 10,
+                    (Math.random() - 0.5) * 50
+                );
+                obj.setScale(0.5, 0.5, 0.5);
+                
+                const mat = new BoxEngine.Material('benchMat_' + i);
+                mat.setColor(new BoxEngine.Color(Math.random(), Math.random(), Math.random()));
+                obj.setMaterial(mat);
+                
+                testObjects.push(obj);
+            }
+            
+            const createTime = performance.now() - startTime;
+            console.log(`Created ${testCount} objects in ${createTime.toFixed(2)}ms`);
+            
+            // Clean up
+            setTimeout(() => {
+                testObjects.forEach(obj => obj.setScale(0, 0, 0));
+            }, 2000);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            canvas.addEventListener('wheel', (e) => {
+                const pos = cam.getPosition();
+                const scale = 1 + e.deltaY * 0.001;
+                cam.setPosition(pos.x * scale, pos.y * scale, pos.z * scale);
+            });
+
+            document.getElementById('objCountSlider').addEventListener('input', (e) => {
+                objectCount = parseInt(e.target.value);
+                createObjects();
+            });
+        }
+
+        function updateStats() {
+            frameCount++;
+            const now = performance.now();
+            const delta = now - lastTime;
+
+            if (delta >= 1000) {
+                fps = Math.round(frameCount * 1000 / delta);
+                frameCount = 0;
+                lastTime = now;
+                
+                document.getElementById('fps').textContent = fps;
+                document.getElementById('fps').className = 'stat-value' + 
+                    (fps < 30 ? ' danger' : fps < 50 ? ' warning' : '');
+                
+                // Estimate VRAM
+                const vramEstimate = (objectCount * 0.01).toFixed(1);
+                document.getElementById('vram').textContent = vramEstimate + ' MB';
+            }
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

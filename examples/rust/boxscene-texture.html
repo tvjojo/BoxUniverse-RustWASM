@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BoxEngine · .boxscene textures (map + UV + cutout)</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+  #badge { position: fixed; right: 12px; top: 12px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #7fe0a8; font: 12px/1.4 ui-monospace, monospace;
+    pointer-events: none; }
+  #error { position: fixed; inset: 0; display: none; place-items: center; text-align: center;
+    background: rgba(5,6,10,.92); color: #ff8f8f; font: 14px/1.7 ui-monospace, monospace;
+    padding: 24px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="badge">Rust/WASM · .boxscene texture map + UV + cutout</div>
+<div id="error"></div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+import { loadBoxScene } from '../../js/dist/sdk/load.js';
+
+const hud = document.getElementById('hud');
+const errorBox = document.getElementById('error');
+
+function fail(error) {
+  const message = error && error.message ? error.message : String(error);
+  errorBox.style.display = 'grid';
+  errorBox.textContent = message;
+  hud.textContent = 'error';
+  window.__boxsceneTexture = { ok: false, error: message };
+}
+
+window.boxengineReady = (async () => {
+  try {
+    await init();
+    const engine = new BoxEngineWasm('stage');
+    engine.initialize();
+    engine.set_demo('scene');
+
+    const response = await fetch('boxscene-texture.scene.json');
+    if (!response.ok) throw new Error('failed to fetch scene JSON: HTTP ' + response.status);
+    const sceneData = await response.json();
+
+    const report = await loadBoxScene(engine, sceneData);
+    window.__boxengine = engine;
+    window.__boxsceneTexture = {
+      ok: true,
+      textureCount: engine.texture_count(),
+      slot: engine.texture_slot('checker') ?? -1,
+      hasAlpha: engine.texture_has_alpha('checker'),
+      uv: Array.from(engine.uv_transform('pane') ?? []),
+      rotation: Array.from(engine.uv_rotation('pane') ?? []),
+      cutoff: engine.alpha_cutoff('pane') ?? -1,
+      castShadows: engine.cast_shadows('pane'),
+      missing: engine.boxscene_missing_textures(),
+      warnings: engine.boxscene_warnings(),
+      report: {
+        textures: report.textures,
+        warnings: report.warnings,
+        missingTextures: report.missingTextures,
+      },
+    };
+
+    const resize = () => {
+      const canvas = document.getElementById('stage');
+      if (canvas) engine.resize(canvas.clientWidth, canvas.clientHeight);
+    };
+    window.addEventListener('resize', resize);
+    resize();
+    return engine;
+  } catch (error) {
+    fail(error);
+    throw error;
+  }
+})();
+
+let last = performance.now();
+function frame(now) {
+  const engine = window.__boxengine;
+  if (engine) {
+    const dt = Math.min((now - last) / 1000, 1 / 20);
+    last = now;
+    engine.render(now);
+    const scene = engine.scene_stats();
+    hud.textContent =
+      'source      .boxscene v1 + assets (loadBoxScene)\n' +
+      'texture     checker 64x64 alpha=' + engine.texture_has_alpha('checker') + '\n' +
+      'uv repeat   ' + (engine.uv_transform('pane') || []).join(', ') + '\n' +
+      'uv rotation ' + (engine.uv_rotation('pane') || []).map((v) => v.toFixed(3)).join(', ') + '\n' +
+      'cutoff      ' + (engine.alpha_cutoff('pane') ?? 0).toFixed(2) + '\n' +
+      'draw calls  ' + scene[0] + '   culled ' + scene[1] + '\n' +
+      'fps         ' + engine.fps().toFixed(1) + '\n' +
+      'dt          ' + (dt * 1000).toFixed(2) + 'ms';
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

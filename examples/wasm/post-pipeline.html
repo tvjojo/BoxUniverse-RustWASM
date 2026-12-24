@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 高级后处理管线</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+        }
+        #controls h3 { color: #667eea; margin-bottom: 10px; font-size: 14px; }
+        .pipeline-section {
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .pipeline-section h4 {
+            color: #888;
+            font-size: 12px;
+            margin-bottom: 8px;
+        }
+        .effect-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 4px 0;
+            font-size: 11px;
+        }
+        .toggle-switch {
+            width: 36px;
+            height: 18px;
+            background: #333;
+            border-radius: 9px;
+            position: relative;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .toggle-switch.active { background: #667eea; }
+        .toggle-switch::after {
+            content: '';
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            background: white;
+            border-radius: 50%;
+            top: 2px;
+            left: 2px;
+            transition: transform 0.2s;
+        }
+        .toggle-switch.active::after { transform: translateX(18px); }
+        .param-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 4px 0;
+            font-size: 10px;
+            color: #888;
+        }
+        .param-value { color: #667eea; }
+        #pipeline-info {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 280px;
+        }
+        #pipeline-info h3 { color: #667eea; margin-bottom: 10px; font-size: 14px; }
+        .pipeline-pass {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px;
+            margin: 3px 0;
+            background: rgba(255,255,255,0.03);
+            border-radius: 4px;
+            font-size: 11px;
+        }
+        .pass-icon { font-size: 14px; }
+        .pass-status {
+            margin-left: auto;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+        .pass-status.active { background: #4caf50; }
+        .pass-status.inactive { background: #666; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🔄 高级后处理管线</div>
+            
+            <div id="controls">
+                <h3>🎛️ 渲染管线</h3>
+                
+                <div class="pipeline-section">
+                    <h4>预处理</h4>
+                    <div class="effect-toggle">
+                        <span>深度预通道</span>
+                        <div class="toggle-switch active" onclick="togglePass('depthPre')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>法线预通道</span>
+                        <div class="toggle-switch active" onclick="togglePass('normalPre')"></div>
+                    </div>
+                </div>
+                
+                <div class="pipeline-section">
+                    <h4>主渲染</h4>
+                    <div class="effect-toggle">
+                        <span>G-Buffer</span>
+                        <div class="toggle-switch active" onclick="togglePass('gbuffer')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>光照通道</span>
+                        <div class="toggle-switch active" onclick="togglePass('lighting')"></div>
+                    </div>
+                </div>
+                
+                <div class="pipeline-section">
+                    <h4>后处理</h4>
+                    <div class="effect-toggle">
+                        <span>Bloom</span>
+                        <div class="toggle-switch active" onclick="togglePass('bloom')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>SSAO</span>
+                        <div class="toggle-switch active" onclick="togglePass('ssao')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>SSR</span>
+                        <div class="toggle-switch" onclick="togglePass('ssr')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>DOF</span>
+                        <div class="toggle-switch" onclick="togglePass('dof')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>Motion Blur</span>
+                        <div class="toggle-switch" onclick="togglePass('motionblur')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>TAA</span>
+                        <div class="toggle-switch active" onclick="togglePass('taa')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>色调映射</span>
+                        <div class="toggle-switch active" onclick="togglePass('tonemap')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>色彩分级</span>
+                        <div class="toggle-switch active" onclick="togglePass('grading')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>Vignette</span>
+                        <div class="toggle-switch active" onclick="togglePass('vignette')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>FXAA</span>
+                        <div class="toggle-switch active" onclick="togglePass('fxaa')"></div>
+                    </div>
+                    <div class="effect-toggle">
+                        <span>Film Grain</span>
+                        <div class="toggle-switch" onclick="togglePass('grain')"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="pipeline-info">
+                <h3>📊 管线信息</h3>
+                <div class="pipeline-pass">
+                    <span class="pass-icon">📏</span>
+                    <span>深度预通道</span>
+                    <div class="pass-status active"></div>
+                </div>
+                <div class="pipeline-pass">
+                    <span class="pass-icon">🧭</span>
+                    <span>法线预通道</span>
+                    <div class="pass-status active"></div>
+                </div>
+                <div class="pipeline-pass">
+                    <span class="pass-icon">📦</span>
+                    <span>G-Buffer</span>
+                    <div class="pass-status active"></div>
+                </div>
+                <div class="pipeline-pass">
+                    <span class="pass-icon">💡</span>
+                    <span>光照计算</span>
+                    <div class="pass-status active"></div>
+                </div>
+                <div class="pipeline-pass">
+                    <span class="pass-icon">✨</span>
+                    <span>后处理链</span>
+                    <div class="pass-status active"></div>
+                </div>
+                <div class="pipeline-pass">
+                    <span class="pass-icon">🖥️</span>
+                    <span>最终输出</span>
+                    <div class="pass-status active"></div>
+                </div>
+                <div style="margin-top: 10px; font-size: 11px; color: #888;">
+                    活跃通道: <span style="color: #667eea;" id="activePassCount">11</span>
+                </div>
+            </div>
+            
+            <div id="info">延迟渲染管线 | 可配置后处理链 | 实时预览效果</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let passes = {
+            depthPre: true,
+            normalPre: true,
+            gbuffer: true,
+            lighting: true,
+            bloom: true,
+            ssao: true,
+            ssr: false,
+            dof: false,
+            motionblur: false,
+            taa: true,
+            tonemap: true,
+            grading: true,
+            vignette: true,
+            fxaa: true,
+            grain: false
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(5, 4, 5);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.4);
+
+            // Scene
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 6, 4, Math.cos(time) * 6);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 0.1, 20);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.32, 0.35));
+            ground.setMaterial(groundMat);
+
+            // Objects with emissive for bloom test
+            const objects = [
+                { pos: [0, 0.5, 0], scale: [1, 1, 1], color: [0.8, 0.2, 0.2], emissive: false },
+                { pos: [2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.8, 0.2], emissive: false },
+                { pos: [-2, 0.5, -2], scale: [0.6, 1.2, 0.6], color: [0.2, 0.2, 0.8], emissive: false },
+                { pos: [0, 2, 0], scale: [0.3, 0.3, 0.3], color: [2, 1, 0.5], emissive: true },
+                { pos: [1, 1, -1], scale: [0.2, 0.2, 0.2], color: [1, 0.5, 2], emissive: true }
+            ];
+
+            objects.forEach((obj, i) => {
+                const mesh = scene.createMesh('obj_' + i);
+                mesh.setPosition(obj.pos[0], obj.pos[1], obj.pos[2]);
+                mesh.setScale(obj.scale[0], obj.scale[1], obj.scale[2]);
+                const mat = new BoxEngine.Material('mat_' + i);
+                mat.setColor(new BoxEngine.Color(obj.color[0], obj.color[1], obj.color[2]));
+                mesh.setMaterial(mat);
+            });
+        }
+
+        function togglePass(passName) {
+            passes[passName] = !passes[passName];
+            event.target.classList.toggle('active', passes[passName]);
+            
+            // Update active pass count
+            const activeCount = Object.values(passes).filter(v => v).length;
+            document.getElementById('activePassCount').textContent = activeCount;
+            
+            // Update pipeline info
+            document.querySelectorAll('.pass-status').forEach((status, i) => {
+                const passNames = Object.keys(passes);
+                status.className = 'pass-status ' + (passes[passNames[i]] ? 'active' : 'inactive');
+            });
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

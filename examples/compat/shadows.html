@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Shadows</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>directional shadow · 3×3 PCF</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Mesh,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat, createHud } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.setClearColor(0x070b12);
+
+const scene = new Scene();
+const camera = new PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(8, 7, 12);
+camera.lookAt(new Vector3(0, 1.6, 0));
+
+scene.add(new AmbientLight(0x93a7c8, 0.35));
+
+const sun = new DirectionalLight(0xfff2dd, 2.0);
+sun.name = 'sun';
+sun.position.set(6, 12, 5);
+sun.target.position.set(0, 0, 0);
+sun.castShadow = true;
+scene.add(sun);
+
+const ground = new Mesh(
+  'plane',
+  new MeshStandardMaterial({ color: 0x6c7480, roughness: 0.95, metalness: 0 }),
+);
+ground.name = 'ground';
+ground.scale.set(40, 1, 40);
+ground.receiveShadow = true;
+scene.add(ground);
+
+const casters = [
+  { name: 'tower', geometry: 'box', position: [-2.6, 1.4, 0], scale: [1.6, 2.8, 1.6], color: 0xd8dde6 },
+  { name: 'cube', geometry: 'box', position: [1.6, 0.8, 1.2], scale: [1.2, 1.6, 1.2], color: 0xe0b76a },
+  { name: 'ball', geometry: 'sphere', position: [2.4, 1.0, -2.0], scale: [1.8, 1.8, 1.8], color: 0x7fa7d9 },
+  { name: 'ring', geometry: 'torus', position: [-1.4, 1.1, 2.8], scale: [1.5, 1.5, 1.5], color: 0xc98ad9 },
+];
+for (const spec of casters) {
+  const mesh = new Mesh(
+    spec.geometry,
+    new MeshStandardMaterial({ color: spec.color, roughness: 0.55, metalness: 0.05 }),
+  );
+  mesh.name = spec.name;
+  mesh.position.set(...spec.position);
+  mesh.scale.set(...spec.scale);
+  mesh.castShadow = true;
+  scene.add(mesh);
+}
+
+bindResize(renderer, camera);
+const updateHud = createHud(document.getElementById('hud'), 'compat shadows');
+
+renderer.setAnimationLoop(() => {
+  const t = performance.now() / 1000;
+  const ball = scene.getObjectByName('ball');
+  if (ball) ball.position.y = 1.0 + Math.sin(t * 1.4) * 0.55;
+  renderer.render(scene, camera);
+  updateHud();
+});
+
+window.__compat = { renderer, scene, camera, sun, ground };
+</script>
+</body>
+</html>

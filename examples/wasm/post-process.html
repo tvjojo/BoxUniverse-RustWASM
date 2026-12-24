@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 高级后处理</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #ff6b6b, #4ecdc4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+        }
+        #controls h3 { color: #ff6b6b; margin-bottom: 10px; font-size: 14px; }
+        .effect-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .effect-toggle label { font-size: 11px; color: #ccc; }
+        .toggle-switch {
+            width: 40px;
+            height: 20px;
+            background: #333;
+            border-radius: 10px;
+            position: relative;
+            cursor: pointer;
+        }
+        .toggle-switch.active { background: #4ecdc4; }
+        .toggle-switch::after {
+            content: '';
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            background: white;
+            border-radius: 50%;
+            top: 2px;
+            left: 2px;
+            transition: transform 0.2s;
+        }
+        .toggle-switch.active::after { transform: translateX(20px); }
+        .param-group { margin: 8px 0; }
+        .param-group label { display: block; font-size: 10px; color: #888; margin-bottom: 2px; }
+        .param-group input[type="range"] { width: 100%; }
+        .value { color: #4ecdc4; float: right; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">✨ 高级后处理</div>
+            
+            <div id="controls">
+                <h3>🎛️ 后处理效果</h3>
+                
+                <div class="effect-toggle">
+                    <label>Bloom 发光</label>
+                    <div class="toggle-switch active" onclick="toggleEffect('bloom')"></div>
+                </div>
+                <div class="param-group">
+                    <label>强度 <span class="value" id="bloomStrVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="bloomStrSlider">
+                </div>
+                
+                <div class="effect-toggle">
+                    <label>SSAO 环境光遮蔽</label>
+                    <div class="toggle-switch active" onclick="toggleEffect('ssao')"></div>
+                </div>
+                <div class="param-group">
+                    <label>半径 <span class="value" id="ssaoRadVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="ssaoRadSlider">
+                </div>
+                
+                <div class="effect-toggle">
+                    <label>DOF 景深</label>
+                    <div class="toggle-switch" onclick="toggleEffect('dof')"></div>
+                </div>
+                <div class="param-group">
+                    <label>焦距 <span class="value" id="dofFocVal">5.0</span></label>
+                    <input type="range" min="1" max="20" step="0.5" value="5" id="dofFocSlider">
+                </div>
+                
+                <div class="effect-toggle">
+                    <label>Motion Blur 动态模糊</label>
+                    <div class="toggle-switch" onclick="toggleEffect('motionblur')"></div>
+                </div>
+                <div class="param-group">
+                    <label>强度 <span class="value" id="mbStrVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="mbStrSlider">
+                </div>
+                
+                <div class="effect-toggle">
+                    <label>Color Grading 调色</label>
+                    <div class="toggle-switch active" onclick="toggleEffect('grading')"></div>
+                </div>
+                <div class="param-group">
+                    <label>饱和度 <span class="value" id="satVal">1.0</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="1" id="satSlider">
+                </div>
+                <div class="param-group">
+                    <label>对比度 <span class="value" id="conVal">1.0</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="1" id="conSlider">
+                </div>
+                
+                <div class="effect-toggle">
+                    <label>Vignette 暗角</label>
+                    <div class="toggle-switch active" onclick="toggleEffect('vignette')"></div>
+                </div>
+                
+                <div class="effect-toggle">
+                    <label>FXAA 抗锯齿</label>
+                    <div class="toggle-switch active" onclick="toggleEffect('fxaa')"></div>
+                </div>
+                
+                <div class="effect-toggle">
+                    <label>Film Grain 胶片颗粒</label>
+                    <div class="toggle-switch" onclick="toggleEffect('grain')"></div>
+                </div>
+                <div class="param-group">
+                    <label>强度 <span class="value" id="grainStrVal">0.1</span></label>
+                    <input type="range" min="0" max="0.5" step="0.01" value="0.1" id="grainStrSlider">
+                </div>
+            </div>
+            
+            <div id="info">开启/关闭后处理效果 | 调节参数实时预览</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        
+        // Effect states
+        let effects = {
+            bloom: { enabled: true, strength: 0.5 },
+            ssao: { enabled: true, radius: 0.5 },
+            dof: { enabled: false, focal: 5.0 },
+            motionblur: { enabled: false, strength: 0.5 },
+            grading: { enabled: true, saturation: 1.0, contrast: 1.0 },
+            vignette: { enabled: true },
+            fxaa: { enabled: true },
+            grain: { enabled: false, strength: 0.1 }
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 3, 6);
+            cam.lookAt(0, 1, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.35, 0.4));
+            ambient.setIntensity(0.4);
+
+            // Create scene with emissive objects for bloom
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 6, 3, Math.cos(time) * 6);
+                cam.lookAt(0, 1, 0);
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 1, 20);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Central object
+            const central = scene.createMesh('central');
+            central.setPosition(0, 1, 0);
+            central.setScale(1, 2, 1);
+            const centralMat = new BoxEngine.Material('centralMat');
+            centralMat.setColor(new BoxEngine.Color(0.8, 0.4, 0.2));
+            central.setMaterial(centralMat);
+
+            // Surrounding objects with different materials
+            const colors = [
+                [0.8, 0.2, 0.2],
+                [0.2, 0.8, 0.2],
+                [0.2, 0.2, 0.8],
+                [0.8, 0.8, 0.2],
+                [0.8, 0.2, 0.8],
+                [0.2, 0.8, 0.8]
+            ];
+
+            for (let i = 0; i < 6; i++) {
+                const angle = (i / 6) * Math.PI * 2;
+                const obj = scene.createMesh('obj_' + i);
+                obj.setPosition(Math.cos(angle) * 3, 0.5, Math.sin(angle) * 3);
+                obj.setScale(0.8, 0.8, 0.8);
+                const mat = new BoxEngine.Material('mat_' + i);
+                mat.setColor(new BoxEngine.Color(...colors[i]));
+                obj.setMaterial(mat);
+            }
+
+            // Emissive objects for bloom test
+            const emissive = scene.createMesh('emissive');
+            emissive.setPosition(2, 2, 2);
+            emissive.setScale(0.3, 0.3, 0.3);
+            const emissiveMat = new BoxEngine.Material('emissiveMat');
+            emissiveMat.setColor(new BoxEngine.Color(2, 1, 0.5));
+            emissiveMat.setEmissive(new BoxEngine.Color(2, 1, 0.5));
+            emissive.setMaterial(emissiveMat);
+        }
+
+        function toggleEffect(effect) {
+            effects[effect].enabled = !effects[effect].enabled;
+            event.target.classList.toggle('active', effects[effect].enabled);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            // Bloom
+            document.getElementById('bloomStrSlider').addEventListener('input', (e) => {
+                effects.bloom.strength = parseFloat(e.target.value);
+                document.getElementById('bloomStrVal').textContent = effects.bloom.strength.toFixed(1);
+            });
+
+            // SSAO
+            document.getElementById('ssaoRadSlider').addEventListener('input', (e) => {
+                effects.ssao.radius = parseFloat(e.target.value);
+                document.getElementById('ssaoRadVal').textContent = effects.ssao.radius.toFixed(1);
+            });
+
+            // DOF
+            document.getElementById('dofFocSlider').addEventListener('input', (e) => {
+                effects.dof.focal = parseFloat(e.target.value);
+                document.getElementById('dofFocVal').textContent = effects.dof.focal.toFixed(1);
+            });
+
+            // Motion Blur
+            document.getElementById('mbStrSlider').addEventListener('input', (e) => {
+                effects.motionblur.strength = parseFloat(e.target.value);
+                document.getElementById('mbStrVal').textContent = effects.motionblur.strength.toFixed(1);
+            });
+
+            // Color Grading
+            document.getElementById('satSlider').addEventListener('input', (e) => {
+                effects.grading.saturation = parseFloat(e.target.value);
+                document.getElementById('satVal').textContent = effects.grading.saturation.toFixed(1);
+            });
+
+            document.getElementById('conSlider').addEventListener('input', (e) => {
+                effects.grading.contrast = parseFloat(e.target.value);
+                document.getElementById('conVal').textContent = effects.grading.contrast.toFixed(1);
+            });
+
+            // Film Grain
+            document.getElementById('grainStrSlider').addEventListener('input', (e) => {
+                effects.grain.strength = parseFloat(e.target.value);
+                document.getElementById('grainStrVal').textContent = effects.grain.strength.toFixed(2);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

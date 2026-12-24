@@ -1,0 +1,96 @@
+[workspace]
+members = [
+    "crates/boxengine-core",
+    "crates/boxengine-render",
+    "crates/boxengine-scene",
+    "crates/boxengine-mesh",
+    "crates/boxengine-material",
+    "crates/boxengine-camera",
+    "crates/boxengine-light",
+    "crates/boxengine-physics",
+    "crates/boxengine-animation",
+    "crates/boxengine-particle",
+    "crates/boxengine-audio",
+    "crates/boxengine-loader",
+    "crates/boxengine-format",
+    "crates/boxengine-wgpu-spike",
+    "crates/boxengine-shader",
+    "crates/boxengine-wasm",
+    # Gameplay crates ported from BoxUniverse (docs/plan/2026-12-WEB-PORT-AND-MCP.md).
+    # Pure Rust: host-testable and compiled to their own `gameplay-pkg/` wasm
+    # package, never into the size-budgeted core `pkg/`.
+    "crates/boxengine-ecs",
+    "crates/boxengine-random",
+    "crates/boxengine-localization",
+    "crates/boxengine-ai",
+    "crates/boxengine-tilemap",
+    "crates/boxengine-physics2d",
+    "crates/boxengine-nav",
+    "crates/boxengine-bvh",
+    # wasm-bindgen surface for the gameplay crates; ships as its own package.
+    "crates/boxengine-gameplay-wasm",
+    # Read-only MCP server over the repo's generated truth files (docs/MCP.md).
+    "crates/boxengine-mcp",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.4.0-p2"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/boxuniverse/BoxUniverse-RustWASM"
+description = "BoxUniverse-RustWASM: High-performance 3D engine for web, replacing Three.js"
+
+[workspace.dependencies]
+# BoxUniverse 原始模块
+boxuniverse-render = { path = "../BoxUniverse/boxuniverse-render" }
+boxuniverse-physics = { path = "../BoxUniverse/boxuniverse-physics" }
+boxuniverse-animation = { path = "../BoxUniverse/boxuniverse-animation" }
+boxuniverse-scene = { path = "../BoxUniverse/boxuniverse-scene" }
+boxuniverse-math = { path = "../BoxUniverse/boxuniverse-math" }
+boxuniverse-format = { path = "../BoxUniverse/boxuniverse-format" }
+boxuniverse-core = { path = "../BoxUniverse/boxuniverse-core" }
+boxuniverse-ecs = { path = "../BoxUniverse/boxuniverse-ecs" }
+
+# 通用依赖
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-wasm = "0.2"
+console_error_panic_hook = "0.1"
+thiserror = "1"
+rand = "0.8"
+
+# 数学
+glam = "0.29"
+
+# 渲染
+wgpu = "23"
+glow = "0.14"
+
+# 异步
+pollster = "0.4"
+
+# 日志
+log = "0.4"
+
+[profile.release]
+opt-level = "z"        # 优化体积
+lto = true             # 链接时优化
+codegen-units = 1      # 单 codegen unit
+panic = "abort"        # 减小体积
+strip = true           # 去除符号
+
+[profile.release-wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+
+# WASM 特定优化
+[profile.release.package.boxengine-wasm]
+opt-level = "z"

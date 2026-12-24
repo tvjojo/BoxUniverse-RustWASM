@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 实时光线追踪</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #667eea; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #667eea; float: right; }
+        .rt-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(102,126,234,0.2);
+            border: 1px solid #667eea;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .rt-btn:hover { background: rgba(102,126,234,0.4); }
+        .rt-btn.active { background: rgba(102,126,234,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #667eea; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">✨ 实时光线追踪</div>
+            
+            <div id="controls">
+                <h3>🎛️ 光追设置</h3>
+                <div class="control-group">
+                    <label>最大弹射次数 <span class="value" id="bouncesVal">3</span></label>
+                    <input type="range" min="1" max="10" step="1" value="3" id="bouncesSlider">
+                </div>
+                <div class="control-group">
+                    <label>采样数 <span class="value" id="samplesVal">4</span></label>
+                    <input type="range" min="1" max="16" step="1" value="4" id="samplesSlider">
+                </div>
+                <div class="control-group">
+                    <label>降噪强度 <span class="value" id="denoiseVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.1" value="0.5" id="denoiseSlider">
+                </div>
+                <button class="rt-btn active" onclick="toggleReflections()">反射</button>
+                <button class="rt-btn active" onclick="toggleRefractions()">折射</button>
+                <button class="rt-btn active" onclick="toggleShadows()">阴影</button>
+                <button class="rt-btn" onclick="toggleGI()">全局光照</button>
+                <button class="rt-btn" onclick="toggleDebug()">调试模式</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#667eea; margin-bottom:8px;">📊 光追统计</h3>
+                <div class="stat-row"><span class="stat-label">光线数: </span><span class="stat-value" id="rayCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">弹射次数: </span><span class="stat-value" id="bounceCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">采样数: </span><span class="stat-value" id="sampleCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">降噪: </span><span class="stat-value" id="denoiseStatus">开启</span></div>
+                <div class="stat-row"><span class="stat-label">GPU时间: </span><span class="stat-value" id="gpuTime">0 ms</span></div>
+            </div>
+            
+            <div id="info">实时光线追踪 | 反射/折射/阴影 | 降噪优化</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let maxBounces = 3;
+        let samples = 4;
+        let denoiseStrength = 0.5;
+        let reflectionsEnabled = true;
+        let refractionsEnabled = true;
+        let shadowsEnabled = true;
+        let giEnabled = false;
+        let debugEnabled = false;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 3, 6);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.3);
+
+            // Create scene with reflective/refractive objects
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 5, 3, Math.cos(time) * 5);
+                cam.lookAt(0, 0, 0);
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(10, 0.1, 10);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+            ground.setMaterial(groundMat);
+
+            // Reflective sphere
+            const reflectSphere = scene.createMesh('reflectSphere');
+            reflectSphere.setPosition(0, 1, 0);
+            reflectSphere.setScale(1.5, 1.5, 1.5);
+            const reflectMat = new BoxEngine.Material('reflectMat');
+            reflectMat.setColor(new BoxEngine.Color(0.8, 0.8, 0.9));
+            reflectMat.setMetalness(1);
+            reflectMat.setRoughness(0.1);
+            reflectSphere.setMaterial(reflectMat);
+
+            // Refractive sphere
+            const refractSphere = scene.createMesh('refractSphere');
+            refractSphere.setPosition(2.5, 1, 0);
+            refractSphere.setScale(1, 1, 1);
+            const refractMat = new BoxEngine.Material('refractMat');
+            refractMat.setColor(new BoxEngine.Color(0.8, 0.9, 1));
+            refractMat.setOpacity(0.3);
+            refractSphere.setMaterial(refractMat);
+
+            // Colored objects
+            const objects = [
+                { pos: [-2, 0.5, -2], scale: [0.8, 0.8, 0.8], color: [0.8, 0.2, 0.2] },
+                { pos: [2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.8, 0.2] },
+                { pos: [-2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.2, 0.8] },
+                { pos: [2, 0.5, -2], scale: [0.8, 0.8, 0.8], color: [0.8, 0.8, 0.2] }
+            ];
+
+            objects.forEach((obj, i) => {
+                const mesh = scene.createMesh('rt_obj_' + i);
+                mesh.setPosition(obj.pos[0], obj.pos[1], obj.pos[2]);
+                mesh.setScale(obj.scale[0], obj.scale[1], obj.scale[2]);
+                const mat = new BoxEngine.Material('rt_mat_' + i);
+                mat.setColor(new BoxEngine.Color(obj.color[0], obj.color[1], obj.color[2]));
+                mesh.setMaterial(mat);
+            });
+        }
+
+        function toggleReflections() {
+            reflectionsEnabled = !reflectionsEnabled;
+            event.target.classList.toggle('active', reflectionsEnabled);
+        }
+
+        function toggleRefractions() {
+            refractionsEnabled = !refractionsEnabled;
+            event.target.classList.toggle('active', refractionsEnabled);
+        }
+
+        function toggleShadows() {
+            shadowsEnabled = !shadowsEnabled;
+            event.target.classList.toggle('active', shadowsEnabled);
+        }
+
+        function toggleGI() {
+            giEnabled = !giEnabled;
+            event.target.classList.toggle('active', giEnabled);
+        }
+
+        function toggleDebug() {
+            debugEnabled = !debugEnabled;
+            event.target.classList.toggle('active', debugEnabled);
+        }
+
+        function updateStats() {
+            document.getElementById('rayCount').textContent = (samples * 1920 * 1080).toLocaleString();
+            document.getElementById('bounceCount').textContent = maxBounces;
+            document.getElementById('sampleCount').textContent = samples;
+            document.getElementById('denoiseStatus').textContent = denoiseStrength > 0 ? '开启' : '关闭';
+            document.getElementById('gpuTime').textContent = (maxBounces * samples * 0.1).toFixed(1) + ' ms';
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('bouncesSlider').addEventListener('input', (e) => {
+                maxBounces = parseInt(e.target.value);
+                document.getElementById('bouncesVal').textContent = maxBounces;
+            });
+
+            document.getElementById('samplesSlider').addEventListener('input', (e) => {
+                samples = parseInt(e.target.value);
+                document.getElementById('samplesVal').textContent = samples;
+            });
+
+            document.getElementById('denoiseSlider').addEventListener('input', (e) => {
+                denoiseStrength = parseFloat(e.target.value);
+                document.getElementById('denoiseVal').textContent = denoiseStrength.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+{
+  "version": "1.0",
+  "meta": {
+    "generator": "boxengine-node/1.0",
+    "created": "2026-12-15T00:00:00Z"
+  },
+  "scene": {
+    "background": "#0b1020",
+    "nodes": [
+      {
+        "id": "ground",
+        "type": "Mesh",
+        "geometry": { "kind": "plane", "params": [14, 14] },
+        "transform": { "position": [0, -1.6, 0] },
+        "material": { "kind": "standard", "color": "#384a5e", "roughness": 0.95, "metalness": 0 }
+      },
+      {
+        "id": "pane",
+        "type": "Mesh",
+        "geometry": { "kind": "box", "params": [3.2, 3.2, 0.24] },
+        "transform": { "position": [0, 0.8, 0] },
+        "castShadow": true,
+        "material": {
+          "kind": "standard",
+          "color": "#ffffff",
+          "roughness": 0.55,
+          "metalness": 0.05,
+          "map": "checker",
+          "uvRepeat": [2, 2],
+          "uvOffset": [0.25, 0.25],
+          "uvRotation": 0.5235987755982988,
+          "uvCenter": [0.5, 0.5],
+          "alphaTest": 0.5
+        }
+      },
+      {
+        "id": "pillar",
+        "type": "Mesh",
+        "geometry": { "kind": "cylinder", "params": [0.45, 3.2] },
+        "transform": { "position": [-3.1, 0.2, -1.2] },
+        "material": { "kind": "standard", "color": "#d7a24a", "roughness": 0.4, "metalness": 0.35 }
+      }
+    ],
+    "lights": [
+      {
+        "id": "sun",
+        "type": "directional",
+        "color": "#fff2dd",
+        "intensity": 2.8,
+        "direction": [-0.55, -1, -0.35],
+        "castShadow": true
+      },
+      {
+        "id": "fill",
+        "type": "point",
+        "color": "#7fb2ff",
+        "intensity": 2.2,
+        "position": [4, 4.5, 5],
+        "range": 18
+      }
+    ],
+    "cameras": [
+      {
+        "id": "main",
+        "type": "perspective",
+        "fov": 45,
+        "near": 0.1,
+        "far": 120,
+        "position": [5.6, 3.4, 7.8],
+        "target": [0, 0.5, 0]
+      }
+    ]
+  },
+  "assets": {
+    "baseUrl": "assets/",
+    "files": [
+      {
+        "id": "checker",
+        "url": "boxscene-checker.png",
+        "type": "png",
+        "bytes": 16516,
+        "sha256": "30f48230a0b3c83cbd4fcf11cdfa856ab9fcdc1cdd7b19531ea22abf0b3d3faa"
+      }
+    ]
+  }
+}

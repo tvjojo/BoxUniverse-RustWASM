@@ -1,0 +1,624 @@
+{
+  "note": "Shared .boxscene v1 fixture corpus. Rust (crates/boxengine-format/tests/test_boxscene.rs) and TypeScript (js/tests/boxscene.test.ts) must agree on every case: same `ok` verdict, same error codes, same warning codes.",
+  "cases": [
+    {
+      "name": "garden",
+      "ok": true,
+      "errors": [],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "meta": { "generator": "boxengine-node/1.0", "created": "2026-12-09T00:00:00Z" },
+        "engine": { "minVersion": "1.0" },
+        "scene": {
+          "background": "#0b1020",
+          "nodes": [
+            { "id": "ground", "type": "Mesh", "geometry": { "kind": "box", "params": [24, 0.5, 16] }, "transform": { "position": [0, -0.25, 0] }, "material": { "kind": "standard", "color": "#2a3446", "roughness": 0.9 } },
+            { "id": "plinth", "type": "Mesh", "geometry": { "kind": "box", "params": [6, 1, 4] }, "transform": { "position": [-2, 0.5, 0] }, "material": { "kind": "standard", "color": "#3c4a63", "roughness": 0.7 } },
+            { "id": "cube", "type": "Mesh", "geometry": { "kind": "box", "params": [1.2, 1.2, 1.2] }, "transform": { "position": [-3.5, 1.6, 0], "rotation": [0, 0.5, 0] }, "material": { "kind": "standard", "color": "#ff8a3d", "roughness": 0.35, "metalness": 0.1 } },
+            { "id": "sphere", "type": "Mesh", "geometry": { "kind": "sphere", "params": [0.8] }, "transform": { "position": [-1.2, 1.8, 0.2] }, "material": { "kind": "standard", "color": "#3aa0ff", "roughness": 0.2 } },
+            { "id": "capsule", "type": "Mesh", "geometry": { "kind": "capsule", "params": [0.35, 1.6] }, "transform": { "position": [1.2, 1.8, -0.3] }, "material": { "kind": "standard", "color": "#58d68d" } },
+            { "id": "cylinder", "type": "Mesh", "geometry": { "kind": "cylinder", "params": [0.45, 1.4] }, "transform": { "position": [3.2, 1.7, 0] }, "material": { "kind": "standard", "color": "#d2b4ff" } },
+            { "id": "plane", "type": "Mesh", "geometry": { "kind": "plane", "params": [8, 6] }, "transform": { "position": [0, 0.01, 5] }, "material": { "kind": "basic", "color": "#1b2433" } }
+          ],
+          "lights": [
+            { "id": "sun", "type": "directional", "color": "#fff4e0", "intensity": 2.6, "position": [5, 10, 6], "castShadow": true },
+            { "id": "rim", "type": "point", "color": "#7fb7ff", "intensity": 1.4, "position": [-5, 4, -4], "range": 20 }
+          ],
+          "cameras": [
+            { "id": "main", "type": "perspective", "fov": 48, "near": 0.1, "far": 200, "position": [9, 6, 13], "target": [0, 1, 0] }
+          ]
+        },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [
+            { "id": "env", "url": "env/studio.hdr", "type": "hdr", "bytes": 1048576, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "hierarchy",
+      "ok": true,
+      "errors": [],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            { "id": "rig", "type": "Group", "transform": { "position": [0, 2, 0] }, "children": ["arm"] },
+            { "id": "arm", "type": "Mesh", "geometry": { "kind": "box", "params": [2, 0.3, 0.3] }, "transform": { "position": [1, 0, 0] }, "material": { "color": "#cccccc" } },
+            { "id": "hand", "type": "Mesh", "geometry": { "kind": "sphere", "params": [0.4] }, "transform": { "position": [2, 0, 0] }, "material": { "color": "#aaaaaa" } }
+          ],
+          "cameras": [
+            { "id": "main", "type": "perspective", "fov": 45, "near": 0.1, "far": 100, "position": [6, 4, 8], "target": [0, 2, 0] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown-fields",
+      "ok": true,
+      "errors": [],
+      "warnings": ["unknown_field", "shadow_flags_ignored"],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "cube",
+              "type": "Mesh",
+              "geometry": { "kind": "box", "params": [1, 1, 1] },
+              "castShadow": true,
+              "receiveShadow": false,
+              "futureNodeField": 1,
+              "material": { "color": "#ffffff" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "bad-version",
+      "ok": false,
+      "errors": ["unsupported_version"],
+      "warnings": [],
+      "json": { "version": "2.0", "scene": { "nodes": [] } }
+    },
+    {
+      "name": "version-missing",
+      "ok": false,
+      "errors": ["missing_version"],
+      "warnings": [],
+      "json": { "scene": { "nodes": [] } }
+    },
+    {
+      "name": "root-array",
+      "ok": false,
+      "errors": ["invalid_root"],
+      "warnings": [],
+      "json": []
+    },
+    {
+      "name": "bad-geometry-torus",
+      "ok": false,
+      "errors": ["unsupported_geometry"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": "ring", "type": "Mesh", "geometry": { "kind": "torus", "params": [1, 0.3] } }] }
+      }
+    },
+    {
+      "name": "bad-geometry-params",
+      "ok": false,
+      "errors": ["invalid_geometry_params"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": "box", "type": "Mesh", "geometry": { "kind": "box", "params": [1, -2] } }] }
+      }
+    },
+    {
+      "name": "missing-geometry",
+      "ok": false,
+      "errors": ["missing_geometry"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": "ghost", "type": "Mesh", "transform": { "position": [0, 1, 0] } }] }
+      }
+    },
+    {
+      "name": "group-with-geometry",
+      "ok": false,
+      "errors": ["geometry_not_allowed"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": "g", "type": "Group", "geometry": { "kind": "box", "params": [1, 1, 1] } }] }
+      }
+    },
+    {
+      "name": "bad-node-type",
+      "ok": false,
+      "errors": ["unknown_node_type"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": "x", "type": "Light", "geometry": { "kind": "box", "params": [1, 1, 1] } }] }
+      }
+    },
+    {
+      "name": "bad-id",
+      "ok": false,
+      "errors": ["invalid_id"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": ".hidden", "type": "Mesh", "geometry": { "kind": "box", "params": [1, 1, 1] } }] }
+      }
+    },
+    {
+      "name": "duplicate-id",
+      "ok": false,
+      "errors": ["duplicate_id"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [{ "id": "cube", "type": "Mesh", "geometry": { "kind": "box", "params": [1, 1, 1] } }],
+          "lights": [{ "id": "cube", "type": "point", "color": "#ffffff", "intensity": 1 }]
+        }
+      }
+    },
+    {
+      "name": "unknown-child",
+      "ok": false,
+      "errors": ["unknown_child"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            { "id": "root", "type": "Group", "children": ["ghost"] },
+            { "id": "other", "type": "Mesh", "geometry": { "kind": "box", "params": [1, 1, 1] } }
+          ]
+        }
+      }
+    },
+    {
+      "name": "cycle",
+      "ok": false,
+      "errors": ["cyclic_hierarchy"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            { "id": "a", "type": "Group", "children": ["b"] },
+            { "id": "b", "type": "Group", "children": ["a"] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "scale-zero",
+      "ok": false,
+      "errors": ["invalid_transform"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": "x", "type": "Mesh", "geometry": { "kind": "box", "params": [1, 1, 1] }, "transform": { "scale": [1, 0, 1] } }] }
+      }
+    },
+    {
+      "name": "bad-color",
+      "ok": false,
+      "errors": ["invalid_color"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [{ "id": "x", "type": "Mesh", "geometry": { "kind": "box", "params": [1, 1, 1] }, "material": { "color": "#zzzzzz" } }] }
+      }
+    },
+    {
+      "name": "bad-light-type",
+      "ok": false,
+      "errors": ["invalid_light_type"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "lights": [{ "id": "sun", "type": "area", "color": "#ffffff", "intensity": 1 }] }
+      }
+    },
+    {
+      "name": "camera-degenerate",
+      "ok": false,
+      "errors": ["invalid_field_type"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "cameras": [{ "id": "main", "type": "perspective", "fov": 45, "position": [3, 2, 5], "target": [3, 2, 5] }]
+        }
+      }
+    },
+    {
+      "name": "engine-too-new",
+      "ok": false,
+      "errors": ["engine_version_unsupported"],
+      "warnings": [],
+      "json": { "version": "1.0", "engine": { "minVersion": "2.0" }, "scene": { "nodes": [] } }
+    },
+    {
+      "name": "engine-minor-newer",
+      "ok": true,
+      "errors": [],
+      "warnings": ["engine_version_unsupported"],
+      "json": { "version": "1.0", "engine": { "minVersion": "1.1" }, "scene": { "nodes": [] } }
+    },
+    {
+      "name": "too-many-lights",
+      "ok": false,
+      "errors": ["too_many_lights"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "lights": [
+            { "id": "l0", "type": "point" },
+            { "id": "l1", "type": "point" },
+            { "id": "l2", "type": "point" },
+            { "id": "l3", "type": "point" },
+            { "id": "l4", "type": "point" },
+            { "id": "l5", "type": "point" },
+            { "id": "l6", "type": "point" },
+            { "id": "l7", "type": "point" },
+            { "id": "l8", "type": "point" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "asset-traversal",
+      "ok": false,
+      "errors": ["unsafe_asset_url"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [{ "id": "evil", "url": "../../etc/passwd", "type": "bin", "bytes": 16 }]
+        }
+      }
+    },
+    {
+      "name": "asset-absolute-url",
+      "ok": false,
+      "errors": ["unsafe_asset_url"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [{ "id": "evil", "url": "http://169.254.169.254/latest/meta-data", "type": "bin", "bytes": 16 }]
+        }
+      }
+    },
+    {
+      "name": "asset-encoded-traversal",
+      "ok": false,
+      "errors": ["unsafe_asset_url"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [{ "id": "evil", "url": "%2e%2e/%2e%2e/secret", "type": "bin", "bytes": 16 }]
+        }
+      }
+    },
+    {
+      "name": "asset-backslash",
+      "ok": false,
+      "errors": ["unsafe_asset_url"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [{ "id": "evil", "url": "..\\..\\secret", "type": "bin", "bytes": 16 }]
+        }
+      }
+    },
+    {
+      "name": "asset-too-large",
+      "ok": false,
+      "errors": ["asset_too_large"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [{ "id": "huge", "url": "big.bin", "type": "bin", "bytes": 104857600 }]
+        }
+      }
+    },
+    {
+      "name": "asset-total-too-large",
+      "ok": false,
+      "errors": ["assets_too_large"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [
+            { "id": "a", "url": "a.bin", "type": "bin", "bytes": 67108864 },
+            { "id": "b", "url": "b.bin", "type": "bin", "bytes": 67108864 },
+            { "id": "c", "url": "c.bin", "type": "bin", "bytes": 67108864 },
+            { "id": "d", "url": "d.bin", "type": "bin", "bytes": 67108864 },
+            { "id": "e", "url": "e.bin", "type": "bin", "bytes": 67108864 }
+          ]
+        }
+      }
+    },
+    {
+      "name": "asset-bad-sha",
+      "ok": false,
+      "errors": ["invalid_sha256"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [{ "id": "a", "url": "a.bin", "type": "bin", "bytes": 16, "sha256": "abc" }]
+        }
+      }
+    },
+    {
+      "name": "not-json",
+      "ok": false,
+      "errors": ["invalid_json"],
+      "warnings": [],
+      "raw": "{\"version\": \"1.0\","
+    },
+    {
+      "name": "environment-unsupported",
+      "ok": true,
+      "errors": [],
+      "warnings": ["environment_unsupported"],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [], "environment": "env/studio.hdr" }
+      }
+    },
+    {
+      "name": "asset-size-unknown",
+      "ok": true,
+      "errors": [],
+      "warnings": ["asset_size_unknown"],
+      "json": {
+        "version": "1.0",
+        "scene": { "nodes": [] },
+        "assets": { "baseUrl": "assets/", "files": [{ "id": "a", "url": "a.png", "type": "png" }] }
+      }
+    },
+    {
+      "name": "cast-shadow-alpha-test",
+      "ok": true,
+      "errors": [],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "leaf",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "castShadow": false,
+              "material": { "color": "#ffffff", "opacity": 1.0, "alphaTest": 0.4 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "invalid-alpha-test",
+      "ok": false,
+      "errors": ["invalid_material"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "leaf",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": { "color": "#ffffff", "alphaTest": 1.5 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "textured-material",
+      "ok": true,
+      "errors": [],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "pane",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": {
+                "color": "#ffffff",
+                "map": "checker",
+                "uvRepeat": [2, 2],
+                "uvOffset": [0.25, 0.5]
+              }
+            }
+          ]
+        },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [
+            { "id": "checker", "url": "checker.png", "type": "png", "bytes": 1024 }
+          ]
+        }
+      }
+    },
+    {
+      "name": "invalid-texture-uv",
+      "ok": false,
+      "errors": ["invalid_texture"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "pane",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": { "color": "#ffffff", "uvRepeat": [1] }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown-texture-asset",
+      "ok": false,
+      "errors": ["unknown_asset"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "pane",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": { "color": "#ffffff", "map": "missing" }
+            }
+          ]
+        },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [
+            { "id": "checker", "url": "checker.png", "type": "png", "bytes": 1024 }
+          ]
+        }
+      }
+    },
+    {
+      "name": "texture-rotation",
+      "ok": true,
+      "errors": [],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "pane",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": {
+                "color": "#ffffff",
+                "map": "checker",
+                "uvRepeat": [2, 2],
+                "uvOffset": [0.25, 0.5],
+                "uvRotation": 1.5707963267948966,
+                "uvCenter": [0.5, 0.5]
+              }
+            }
+          ]
+        },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [
+            { "id": "checker", "url": "checker.png", "type": "png", "bytes": 1024 }
+          ]
+        }
+      }
+    },
+    {
+      "name": "invalid-texture-rotation",
+      "ok": false,
+      "errors": ["invalid_texture"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "pane",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": { "color": "#ffffff", "uvRotation": "spin" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "invalid-texture-center",
+      "ok": false,
+      "errors": ["invalid_texture"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "pane",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": { "color": "#ffffff", "uvCenter": [0.5] }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "invalid-texture-asset-type",
+      "ok": false,
+      "errors": ["invalid_texture"],
+      "warnings": [],
+      "json": {
+        "version": "1.0",
+        "scene": {
+          "nodes": [
+            {
+              "id": "pane",
+              "type": "Mesh",
+              "geometry": { "kind": "plane", "params": [2, 2] },
+              "material": { "color": "#ffffff", "map": "payload" }
+            }
+          ]
+        },
+        "assets": {
+          "baseUrl": "assets/",
+          "files": [
+            { "id": "payload", "url": "payload.bin", "type": "bin", "bytes": 16 }
+          ]
+        }
+      }
+    }
+  ]
+}

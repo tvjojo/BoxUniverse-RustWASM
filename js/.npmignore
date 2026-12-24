@@ -1,0 +1,81 @@
+# Build outputs
+js/dist/
+target/
+
+# Development files
+.github/
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test files
+tests/
+coverage/
+*.test.js
+*.test.ts
+*.spec.js
+*.spec.ts
+
+# Documentation (keep README.md)
+docs/
+*.md
+!README.md
+
+# Examples
+examples/
+
+# PHP
+php/
+
+# Build scripts
+build*.bat
+build*.sh
+release*.bat
+release*.sh
+dev.bat
+dev.sh
+
+# Rust
+Cargo.toml
+Cargo.lock
+crates/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# Cache
+.cache/
+*.cache
+node_modules/
+
+# TypeScript config
+tsconfig.json
+tsconfig.*.json
+
+# ESLint
+.eslintrc*
+eslint.config.*
+
+# Prettier
+.prettierrc*
+prettier.config.*
+
+# Git
+.gitignore
+.gitattributes
+
+# CI/CD
+.circleci/
+.travis.yml
+appveyor.yml

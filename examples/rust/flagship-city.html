@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>G3 · Rust WebGL2 · Neon Grid</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #03050a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #hud { position: fixed; left: 14px; top: 14px; padding: 9px 12px; border-radius: 7px;
+    background: rgba(3,6,12,.7); color: #a9c1e8; font: 12px/1.55 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; border: 1px solid rgba(90,130,190,.2); }
+  #title { position: fixed; left: 16px; bottom: 14px; color: #e8eefc;
+    font: 600 19px/1.2 system-ui, sans-serif; letter-spacing: .04em;
+    text-shadow: 0 2px 12px rgba(0,0,0,.8); pointer-events: none; }
+  #title small { display: block; margin-top: 4px; color: #8fa6c8; font-size: 11px;
+    font-weight: 400; letter-spacing: .08em; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">Neon Grid<small>100k GPU instances · CSM · IBL · SSAO · bloom · DOF · FXAA · particles</small></div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_clear_color(0.008, 0.012, 0.025, 1);
+engine.set_ambient_color(0.06, 0.08, 0.14);
+engine.set_tone_mapping('aces');
+engine.set_output_color_space('srgb');
+engine.set_exposure(1.2);
+
+// --- ground --------------------------------------------------------------
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.12, 0);
+engine.set_scale('ground', 330, 1, 330);
+engine.set_color('ground', 0.035, 0.045, 0.07, 1);
+engine.set_material('ground', 'standard');
+engine.set_material_roughness('ground', 0.42);
+engine.set_material_metallic('ground', 0.25);
+
+// --- 100k instanced city blocks -----------------------------------------
+const COLS = 400;
+const ROWS = 250;
+const COUNT = COLS * ROWS;
+const SPACING = 0.85;
+
+const city = engine.create_instanced('city', 'box', COUNT);
+if (city === 0) {
+  hud.textContent = 'create_instanced failed: ' + engine.instance_error();
+  throw new Error(engine.instance_error());
+}
+engine.set_material('city', 'standard');
+engine.set_material_roughness('city', 0.5);
+engine.set_material_metallic('city', 0.18);
+engine.set_frustum_culled('city', true);
+
+function hslToRgb(h, s, l) {
+  const k = (n) => (n + h * 12) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0), f(8), f(4)];
+}
+
+const matrices = new Float32Array(COUNT * 16);
+const colors = new Float32Array(COUNT * 4);
+const fract = (value) => value - Math.floor(value);
+const hash2 = (x, y) => fract(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453);
+
+for (let row = 0; row < ROWS; row += 1) {
+  for (let col = 0; col < COLS; col += 1) {
+    const index = row * COLS + col;
+    const x = (col - (COLS - 1) / 2) * SPACING;
+    const z = (row - (ROWS - 1) / 2) * SPACING;
+    // Two-wide streets every nine lots turn the field into readable blocks.
+    const street = col % 9 < 2 || row % 9 < 2;
+    const visible = !street;
+    const rnd = hash2(col, row);
+    const cluster = Math.max(0, 1 - Math.sqrt((x / 95) ** 2 + (z / 60) ** 2));
+    let height = 0.45 + rnd * rnd * 4.6 + cluster * 2.4;
+    if (rnd > 0.97) height += 5.5 + rnd * 4;
+    if (!visible) height = 0.001;
+    const width = 0.45 + 0.1 * hash2(col + 7, row + 3);
+
+    const o = index * 16;
+    matrices[o] = width;
+    matrices[o + 5] = height;
+    matrices[o + 10] = width;
+    matrices[o + 12] = x;
+    matrices[o + 13] = height * 0.5 - 0.12;
+    matrices[o + 14] = z;
+    matrices[o + 15] = 1;
+
+    const hue =
+      0.53 +
+      0.34 * Math.min(1, height / 17) +
+      0.04 * Math.sin(x * 0.02 + z * 0.03);
+    const lightness = 0.2 + 0.32 * Math.min(1, height / 17);
+    const [r, g, b] = hslToRgb(hue % 1, 0.78, lightness);
+    const c = index * 4;
+    colors[c] = r;
+    colors[c + 1] = g;
+    colors[c + 2] = b;
+    colors[c + 3] = visible ? 1 : 0;
+  }
+}
+if (!engine.set_instance_matrices('city', matrices)) {
+  throw new Error(engine.instance_error());
+}
+engine.set_instance_colors('city', colors);
+
+// --- central reactor and landmark towers --------------------------------
+engine.create_mesh('reactor', 'box');
+engine.set_position('reactor', 0, 17, 0);
+engine.set_scale('reactor', 7, 34, 7);
+engine.set_color('reactor', 0.25, 0.9, 1.0, 1);
+engine.set_material_emissive('reactor', 0.18, 0.6, 0.85);
+
+engine.create_mesh('reactor_ring', 'torus');
+engine.set_position('reactor_ring', 0, 31, 0);
+engine.set_rotation('reactor_ring', Math.PI / 2.2, 0, 0);
+engine.set_scale('reactor_ring', 14, 14, 14);
+engine.set_color('reactor_ring', 1.0, 0.35, 0.9, 1);
+engine.set_material_emissive('reactor_ring', 0.7, 0.12, 0.55);
+
+for (let i = 0; i < 8; i += 1) {
+  const angle = (i / 8) * Math.PI * 2;
+  const name = `tower_${i}`;
+  const height = 26 + (i % 4) * 6;
+  engine.create_mesh(name, 'box');
+  engine.set_position(
+    name,
+    Math.cos(angle) * 42,
+    height * 0.5 - 0.1,
+    Math.sin(angle) * 42,
+  );
+  engine.set_scale(name, 3.5, height, 3.5);
+  engine.set_rotation(name, 0, -angle, 0);
+  const warm = i % 2 === 0;
+  engine.set_color(name, warm ? 1.0 : 0.3, warm ? 0.5 : 0.7, warm ? 0.18 : 1.0, 1);
+  engine.set_material_emissive(
+    name,
+    warm ? 0.55 : 0.08,
+    warm ? 0.16 : 0.32,
+    warm ? 0.04 : 0.6,
+  );
+}
+
+// --- sky, lights and post chain -----------------------------------------
+engine.set_environment_preset('night', 512, 256);
+engine.set_environment_background(true);
+engine.set_environment_enabled(true);
+engine.set_environment_intensity(0.8);
+
+engine.create_light('moon', 'directional');
+engine.set_rotation('moon', -0.9, 0.45, 0);
+engine.set_color('moon', 0.6, 0.75, 1.0, 1);
+engine.set_light_intensity('moon', 0.7);
+
+engine.create_light('cyan_fill', 'point');
+engine.set_position('cyan_fill', -20, 18, 14);
+engine.set_color('cyan_fill', 0.2, 0.7, 1.0, 1);
+engine.set_light_intensity('cyan_fill', 38);
+engine.set_light_range('cyan_fill', 70);
+
+engine.create_light('magenta_fill', 'point');
+engine.set_position('magenta_fill', 22, 14, -16);
+engine.set_color('magenta_fill', 1.0, 0.25, 0.75, 1);
+engine.set_light_intensity('magenta_fill', 32);
+engine.set_light_range('magenta_fill', 70);
+
+engine.set_shadow_cascades(4);
+engine.set_shadow_distance(210);
+engine.set_shadows_enabled(true);
+engine.set_ssao_enabled(true);
+engine.set_ssao_strength(0.72);
+engine.set_ssao_radius(0.9);
+engine.set_bloom_intensity(0.85);
+engine.set_bloom_threshold(0.62);
+engine.set_bloom_enabled(true);
+engine.set_dof_enabled(true);
+engine.set_dof_focus(95);
+engine.set_dof_range(130);
+engine.set_dof_max_blur(3.5);
+engine.set_fxaa_enabled(true);
+engine.set_vignette_enabled(true);
+engine.set_vignette_strength(0.55);
+
+// A rising energy plume from the reactor.
+engine.set_particle_emitter(0, 35, 0, 1.2);
+engine.set_particle_gravity(1.4);
+engine.set_particle_speed(5.5);
+engine.set_particle_spread(0.18);
+engine.set_particle_lifetime(2.2);
+engine.set_particle_size(0.065);
+engine.enable_particles(20000);
+engine.set_particles_enabled(true);
+
+// --- orbit camera --------------------------------------------------------
+const target = [0, 5, 0];
+let yaw = 0.66;
+let pitch = 0.4;
+let distance = 190;
+let auto = true;
+
+function applyCamera() {
+  const cp = Math.cos(pitch);
+  const x = target[0] + Math.sin(yaw) * cp * distance;
+  const y = target[1] + Math.sin(pitch) * distance;
+  const z = target[2] + Math.cos(yaw) * cp * distance;
+  engine.set_camera(x, y, z, target[0], target[1], target[2]);
+  engine.set_camera_fov(45);
+}
+applyCamera();
+
+const canvas = document.getElementById('stage');
+let dragging = false;
+let lastX = 0;
+let lastY = 0;
+canvas.addEventListener('pointerdown', (event) => {
+  dragging = true;
+  auto = false;
+  lastX = event.clientX;
+  lastY = event.clientY;
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener('pointermove', (event) => {
+  if (!dragging) return;
+  yaw -= (event.clientX - lastX) * 0.005;
+  pitch = Math.max(0.02, Math.min(1.1, pitch + (event.clientY - lastY) * 0.0035));
+  lastX = event.clientX;
+  lastY = event.clientY;
+  applyCamera();
+});
+canvas.addEventListener('pointerup', (event) => {
+  dragging = false;
+  canvas.releasePointerCapture(event.pointerId);
+});
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  distance = Math.max(40, Math.min(300, distance + Math.sign(event.deltaY) * 8));
+  applyCamera();
+}, { passive: false });
+
+// --- frame loop / telemetry ---------------------------------------------
+const samples = [];
+let last = 0;
+let frames = 0;
+
+function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+engine.render(performance.now());
+
+function frame(now) {
+  if (last > 0 && now - last < 250) {
+    samples.push(now - last);
+    if (samples.length > 180) samples.shift();
+  }
+  last = now;
+  if (auto) {
+    yaw += 0.0012;
+    applyCamera();
+  }
+
+  engine.render(now);
+  frames += 1;
+  const t = now / 1000;
+  engine.set_rotation('reactor_ring', Math.PI / 2.2, t * 0.3, 0);
+  engine.set_position('reactor_ring', 0, 31 + Math.sin(t * 0.9) * 0.6, 0);
+
+  if (frames % 15 === 0) {
+    const stats = window.__flagship.stats();
+    hud.textContent =
+      `G3  Neon Grid\n` +
+      `instances ${stats.instances} / ${COUNT}   groups ${stats.groups}\n` +
+      `frame ${stats.frameMs.toFixed(2)} ms  ${stats.fps.toFixed(0)} fps\n` +
+      `drawn ${stats.drawn}   culled ${stats.culled}   particles ${stats.particles}\n` +
+      `IBL ${stats.env ? 'on' : 'off'}  CSM ${stats.cascades}  ` +
+        `AO ${stats.ssao ? 'on' : 'off'}  bloom ${stats.bloom ? 'on' : 'off'}`;
+  }
+  requestAnimationFrame(frame);
+}
+
+window.__boxengine = engine;
+window.__flagship = {
+  name: 'city',
+  stats() {
+    const stats = Array.from(engine.scene_stats());
+    const info = Array.from(engine.environment_info());
+    return {
+      instances: stats[2],
+      groups: engine.instance_group_count(),
+      drawn: stats[0],
+      culled: stats[1],
+      frameMs: median(samples),
+      fps: median(samples) > 0 ? 1000 / median(samples) : 0,
+      objects: engine.object_count(),
+      particles: engine.particle_count(),
+      particlesEnabled: engine.particles_enabled(),
+      env: info[1] === 1,
+      cascades: engine.shadow_cascades(),
+      ssao: engine.ssao_enabled(),
+      bloom: engine.bloom_enabled(),
+      dof: engine.dof_enabled(),
+      fxaa: engine.fxaa_enabled(),
+      vignette: engine.vignette_enabled(),
+      shadows: engine.shadows_enabled(),
+    };
+  },
+  report() {
+    return this.stats();
+  },
+  setAuto(value) {
+    auto = Boolean(value);
+  },
+  setCamera(px, py, pz, tx, ty, tz) {
+    auto = false;
+    const dx = px - tx;
+    const dy = py - ty;
+    const dz = pz - tz;
+    distance = Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz));
+    yaw = Math.atan2(dx, dz);
+    pitch = Math.atan2(dy, Math.sqrt(dx * dx + dz * dz));
+    target[0] = tx;
+    target[1] = ty;
+    target[2] = tz;
+    applyCamera();
+  },
+  engine,
+};
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

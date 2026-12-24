@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BoxUniverse-RustWASM Physics Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: #0a0a0f;
+            color: #e0e0e0;
+        }
+        
+        #app {
+            display: flex;
+            width: 100%;
+            height: 100%;
+        }
+        
+        #sidebar {
+            width: 250px;
+            background: rgba(20, 20, 30, 0.95);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        
+        #viewport {
+            flex: 1;
+            position: relative;
+        }
+        
+        #canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        h1 {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: #4CAF50;
+        }
+        
+        h2 {
+            font-size: 14px;
+            font-weight: 500;
+            margin: 15px 0 10px;
+            color: #888;
+            text-transform: uppercase;
+        }
+        
+        button {
+            width: 100%;
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(76, 175, 80, 0.2);
+            color: #4CAF50;
+            border: 1px solid rgba(76, 175, 80, 0.3);
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        
+        button:hover {
+            background: rgba(76, 175, 80, 0.3);
+        }
+        
+        .stats {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #4CAF50;
+        }
+        
+        .info {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #888;
+        }
+        
+        .separator {
+            height: 1px;
+            background: rgba(255, 255, 255, 0.1);
+            margin: 15px 0;
+        }
+        
+        label {
+            display: block;
+            font-size: 12px;
+            margin-bottom: 5px;
+            color: #aaa;
+        }
+        
+        input[type="range"] {
+            width: 100%;
+            margin: 5px 0;
+            accent-color: #4CAF50;
+        }
+    </style>
+</head>
+<body>
+    <div style="position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9999;background:rgba(120,70,10,.94);color:#fff;padding:6px 12px;border-radius:6px;font:12px/1.4 system-ui;box-shadow:0 2px 8px rgba(0,0,0,.4)">历史 UI 模拟页（非真实引擎渲染）· 请查看 <a href="../../gallery.html?status=real" style="color:#9fd0ff">已验证真实样例</a></div>
+    <div id="app">
+        <div id="sidebar">
+            <h1>Physics Demo</h1>
+            
+            <h2>Simulation</h2>
+            <button id="btn-add-sphere">Add Sphere</button>
+            <button id="btn-add-box">Add Box</button>
+            <button id="btn-add-random">Add Random Objects</button>
+            
+            <div class="separator"></div>
+            
+            <h2>Gravity</h2>
+            <div class="control-group">
+                <label>Gravity Y</label>
+                <input type="range" id="gravity-y" min="-20" max="0" step="0.1" value="-9.81">
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>Actions</h2>
+            <button id="btn-reset">Reset Scene</button>
+            <button id="btn-pause">Pause/Resume</button>
+            
+            <div class="separator"></div>
+            
+            <h2>Info</h2>
+            <p style="font-size: 12px; color: #888;">
+                Click buttons to add physics objects.
+                Objects will fall and collide with the ground.
+            </p>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas"></canvas>
+            <div class="stats" id="stats">Objects: 0 | Physics: Running</div>
+            <div class="info">Physics simulation with gravity and collisions</div>
+        </div>
+    </div>
+
+    <script type="module">
+        // Physics Demo Application
+        
+        class Vec3 {
+            constructor(x = 0, y = 0, z = 0) {
+                this.x = x;
+                this.y = y;
+                this.z = z;
+            }
+        }
+        
+        class PhysicsBody {
+            constructor(name, type = 'dynamic') {
+                this.name = name;
+                this.type = type;
+                this.position = new Vec3();
+                this.velocity = new Vec3();
+                this.mass = 1.0;
+                this.restitution = 0.5;
+            }
+        }
+        
+        class PhysicsWorld {
+            constructor() {
+                this.bodies = [];
+                this.gravity = new Vec3(0, -9.81, 0);
+                this.paused = false;
+            }
+            
+            addBody(body) {
+                this.bodies.push(body);
+            }
+            
+            step(dt) {
+                if (this.paused) return;
+                
+                for (const body of this.bodies) {
+                    if (body.type === 'static') continue;
+                    
+                    // Apply gravity
+                    body.velocity.x += this.gravity.x * dt;
+                    body.velocity.y += this.gravity.y * dt;
+                    body.velocity.z += this.gravity.z * dt;
+                    
+                    // Update position
+                    body.position.x += body.velocity.x * dt;
+                    body.position.y += body.velocity.y * dt;
+                    body.position.z += body.velocity.z * dt;
+                    
+                    // Ground collision
+                    if (body.position.y < 0) {
+                        body.position.y = 0;
+                        body.velocity.y = -body.velocity.y * body.restitution;
+                        
+                        // Friction
+                        body.velocity.x *= 0.99;
+                        body.velocity.z *= 0.99;
+                    }
+                }
+            }
+        }
+        
+        // Application state
+        const state = {
+            world: new PhysicsWorld(),
+            objectCount: 0,
+            paused: false,
+            fps: 0,
+            frameCount: 0,
+            lastTime: performance.now(),
+        };
+        
+        // Initialize
+        function init() {
+            // Add ground
+            const ground = new PhysicsBody('ground', 'static');
+            state.world.addBody(ground);
+            
+            updateStats();
+        }
+        
+        // Add sphere
+        function addSphere() {
+            state.objectCount++;
+            const body = new PhysicsBody(`sphere_${state.objectCount}`);
+            body.position.x = Math.random() * 4 - 2;
+            body.position.y = Math.random() * 5 + 5;
+            body.position.z = Math.random() * 4 - 2;
+            body.restitution = 0.7;
+            state.world.addBody(body);
+            updateStats();
+        }
+        
+        // Add box
+        function addBox() {
+            state.objectCount++;
+            const body = new PhysicsBody(`box_${state.objectCount}`);
+            body.position.x = Math.random() * 4 - 2;
+            body.position.y = Math.random() * 5 + 5;
+            body.position.z = Math.random() * 4 - 2;
+            body.mass = 2.0;
+            body.restitution = 0.3;
+            state.world.addBody(body);
+            updateStats();
+        }
+        
+        // Add random objects
+        function addRandom() {
+            for (let i = 0; i < 5; i++) {
+                if (Math.random() > 0.5) {
+                    addSphere();
+                } else {
+                    addBox();
+                }
+            }
+        }
+        
+        // Update stats
+        function updateStats() {
+            const stats = document.getElementById('stats');
+            const status = state.paused ? 'Paused' : 'Running';
+            stats.textContent = `Objects: ${state.objectCount} | Physics: ${status}`;
+        }
+        
+        // Render loop
+        function render() {
+            // Update FPS
+            state.frameCount++;
+            const currentTime = performance.now();
+            if (currentTime - state.lastTime >= 1000) {
+                state.fps = state.frameCount;
+                state.frameCount = 0;
+                state.lastTime = currentTime;
+            }
+            
+            // Step physics
+            state.world.step(1 / 60);
+            
+            // Update visual positions (in a real app, this would update 3D objects)
+            // For demo, we just log to console
+            // console.log('Physics step:', state.world.bodies.length, 'bodies');
+            
+            requestAnimationFrame(render);
+        }
+        
+        // Setup UI
+        function setupUI() {
+            document.getElementById('btn-add-sphere').addEventListener('click', addSphere);
+            document.getElementById('btn-add-box').addEventListener('click', addBox);
+            document.getElementById('btn-add-random').addEventListener('click', addRandom);
+            
+            document.getElementById('gravity-y').addEventListener('input', (e) => {
+                state.world.gravity.y = parseFloat(e.target.value);
+            });
+            
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                state.world.bodies = [];
+                state.objectCount = 0;
+                init();
+                updateStats();
+            });
+            
+            document.getElementById('btn-pause').addEventListener('click', () => {
+                state.paused = !state.paused;
+                state.world.paused = state.paused;
+                updateStats();
+            });
+        }
+        
+        // Initialize and start
+        init();
+        setupUI();
+        render();
+        
+        console.log('Physics Demo initialized');
+    </script>
+</body>
+</html>

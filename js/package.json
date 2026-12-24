@@ -1,0 +1,164 @@
+{
+  "name": "@boxuniverse/boxengine",
+  "version": "0.4.0-p2",
+  "description": "BoxEngine: Rust/WASM 3D engine with a three.js-compatible facade. P0 baseline.",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./wasm": "./pkg/boxengine_wasm.js",
+    "./gameplay": "./gameplay-pkg/boxengine_gameplay_wasm.js",
+    "./format": {
+      "types": "./dist/format/boxscene.d.ts",
+      "import": "./dist/format/boxscene.js",
+      "default": "./dist/format/boxscene.js"
+    },
+    "./compat": {
+      "types": "./dist/compat/index.d.ts",
+      "import": "./dist/compat/index.js",
+      "default": "./dist/compat/index.js"
+    },
+    "./game": {
+      "types": "./dist/game/index.d.ts",
+      "import": "./dist/game/index.js",
+      "default": "./dist/game/index.js"
+    },
+    "./inspector": {
+      "types": "./dist/inspector/index.d.ts",
+      "import": "./dist/inspector/index.js",
+      "default": "./dist/inspector/index.js"
+    },
+    "./cli": {
+      "types": "./dist/cli/index.d.ts",
+      "import": "./dist/cli/index.js",
+      "default": "./dist/cli/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js",
+      "default": "./dist/react/index.js"
+    },
+    "./vue": {
+      "types": "./dist/vue/index.d.ts",
+      "import": "./dist/vue/index.js",
+      "default": "./dist/vue/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js",
+      "default": "./dist/node/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "bin",
+    "pkg",
+    "gameplay-pkg",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "boxengine": "bin/boxengine.mjs"
+  },
+  "scripts": {
+    "build": "npm run build:js",
+    "build:wasm": "cd ../crates/boxengine-wasm && wasm-pack build --target web --out-dir ../../pkg --release && cd ../.. && node tools/optimize-wasm.mjs pkg/boxengine_wasm_bg.wasm && node tools/sync-pkg.mjs",
+    "build:js": "tsc -p tsconfig.json && node create-bundle.js",
+    "build:webgpu": "cd ../crates/boxengine-wgpu-spike && wasm-pack build --target web --out-dir ../../webgpu-pkg --release",
+    "build:gameplay": "cd ../crates/boxengine-gameplay-wasm && wasm-pack build --target web --out-dir ../../gameplay-pkg --release && cd ../.. && node tools/optimize-wasm.mjs gameplay-pkg/boxengine_gameplay_wasm_bg.wasm --enable-bulk-memory --enable-nontrapping-float-to-int && node tools/sync-pkg.mjs",
+    "build:boxscene": "node ../tools/build-boxscene-demos.mjs",
+    "build:docs": "node ../tools/build-docs-site.mjs",
+    "verify:docs": "node ../tools/verify-docs-site.mjs",
+    "test:php": "php ../php/tests/run.php",
+    "build:all": "npm run build:wasm && npm run build:js",
+    "dev": "tsc -p tsconfig.json --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "verify:packages": "node ../tools/verify-packages.mjs --skip-build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src --ext .ts",
+    "lint:fix": "eslint src --ext .ts --fix",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "docs": "typedoc src/index.ts --out docs"
+  },
+  "keywords": [
+    "3d",
+    "engine",
+    "webgpu",
+    "webgl",
+    "wasm",
+    "rust",
+    "three.js",
+    "threejs",
+    "3d-graphics",
+    "rendering",
+    "physics",
+    "animation",
+    "particles",
+    "game-engine",
+    "web3d",
+    "realtime",
+    "pbr",
+    "shader"
+  ],
+  "author": "BoxUniverse Team",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/boxuniverse/BoxUniverse-RustWASM.git",
+    "directory": "js"
+  },
+  "bugs": {
+    "url": "https://github.com/boxuniverse/BoxUniverse-RustWASM/issues"
+  },
+  "homepage": "https://github.com/boxuniverse/BoxUniverse-RustWASM#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.40.0",
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0",
+    "vue": ">=3.5.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "browserslist": [
+    "last 2 Chrome versions",
+    "last 2 Firefox versions",
+    "last 2 Safari versions",
+    "last 2 Edge versions"
+  ],
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^29.1.1",
+    "marked": "^18.4.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0",
+    "vue": "^3.5.47"
+  }
+}

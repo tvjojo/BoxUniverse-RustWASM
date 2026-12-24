@@ -1,0 +1,222 @@
+{
+    "version": "1.0",
+    "meta": {
+        "generator": "boxengine-php/1.0"
+    },
+    "scene": {
+        "background": "#101622",
+        "nodes": [
+            {
+                "id": "ground",
+                "type": "Mesh",
+                "transform": {
+                    "position": [
+                        0,
+                        -0.25,
+                        0
+                    ]
+                },
+                "geometry": {
+                    "kind": "box",
+                    "params": [
+                        20,
+                        0.5,
+                        14
+                    ]
+                },
+                "material": {
+                    "kind": "standard",
+                    "color": "#263248",
+                    "opacity": 1,
+                    "roughness": 0.9,
+                    "metalness": 0,
+                    "emissive": "#000000"
+                }
+            },
+            {
+                "id": "pedestal",
+                "type": "Mesh",
+                "transform": {
+                    "position": [
+                        0,
+                        0.3,
+                        0
+                    ]
+                },
+                "geometry": {
+                    "kind": "box",
+                    "params": [
+                        2.4,
+                        0.6,
+                        2.4
+                    ]
+                },
+                "material": {
+                    "kind": "standard",
+                    "color": "#3c4a63",
+                    "opacity": 1,
+                    "roughness": 0.65,
+                    "metalness": 0,
+                    "emissive": "#000000"
+                }
+            },
+            {
+                "id": "crate",
+                "type": "Mesh",
+                "transform": {
+                    "position": [
+                        -3.4,
+                        0.8,
+                        0.6
+                    ],
+                    "rotation": [
+                        0,
+                        0.55,
+                        0
+                    ]
+                },
+                "geometry": {
+                    "kind": "box",
+                    "params": [
+                        1.1,
+                        1.1,
+                        1.1
+                    ]
+                },
+                "material": {
+                    "kind": "standard",
+                    "color": "#ff8a3d",
+                    "opacity": 1,
+                    "roughness": 0.4,
+                    "metalness": 0.1,
+                    "emissive": "#000000"
+                },
+                "castShadow": true
+            },
+            {
+                "id": "ball",
+                "type": "Mesh",
+                "transform": {
+                    "position": [
+                        0,
+                        1.7,
+                        0
+                    ]
+                },
+                "geometry": {
+                    "kind": "sphere",
+                    "params": [
+                        0.8
+                    ]
+                },
+                "material": {
+                    "kind": "standard",
+                    "color": "#3aa0ff",
+                    "opacity": 1,
+                    "roughness": 0.22,
+                    "metalness": 0.15,
+                    "emissive": "#000000"
+                },
+                "castShadow": true
+            },
+            {
+                "id": "column",
+                "type": "Mesh",
+                "transform": {
+                    "position": [
+                        3.2,
+                        0.9,
+                        -0.4
+                    ]
+                },
+                "geometry": {
+                    "kind": "cylinder",
+                    "params": [
+                        0.45,
+                        1.8
+                    ]
+                },
+                "material": {
+                    "kind": "standard",
+                    "color": "#d2b4ff",
+                    "opacity": 1,
+                    "roughness": 0.45,
+                    "metalness": 0,
+                    "emissive": "#000000"
+                },
+                "castShadow": true
+            },
+            {
+                "id": "carpet",
+                "type": "Mesh",
+                "transform": {
+                    "position": [
+                        0,
+                        0.02,
+                        4.2
+                    ]
+                },
+                "geometry": {
+                    "kind": "plane",
+                    "params": [
+                        6,
+                        4
+                    ]
+                },
+                "material": {
+                    "kind": "basic",
+                    "color": "#1b2433",
+                    "opacity": 1,
+                    "roughness": 0.8,
+                    "metalness": 0,
+                    "emissive": "#000000"
+                }
+            }
+        ],
+        "lights": [
+            {
+                "id": "sun",
+                "type": "directional",
+                "color": "#fff4e0",
+                "intensity": 2.4,
+                "position": [
+                    5,
+                    9,
+                    6
+                ],
+                "castShadow": true
+            },
+            {
+                "id": "fill",
+                "type": "point",
+                "color": "#7fb7ff",
+                "intensity": 1.2,
+                "position": [
+                    -5,
+                    4,
+                    -3
+                ],
+                "range": 20
+            }
+        ],
+        "cameras": [
+            {
+                "id": "main",
+                "type": "perspective",
+                "fov": 48,
+                "near": 0.1,
+                "far": 200,
+                "position": [
+                    8,
+                    5.5,
+                    12
+                ],
+                "target": [
+                    0,
+                    1,
+                    0
+                ]
+            }
+        ]
+    }
+}

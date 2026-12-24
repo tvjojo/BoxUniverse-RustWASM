@@ -1,0 +1,15 @@
+[package]
+name = "boxengine-physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine physics: physics simulation and collision detection"
+
+[dependencies]
+boxengine-core = { path = "../boxengine-core" }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "1"

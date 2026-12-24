@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 3D角色模型查看器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff66aa;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff66aa; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .part-list { display: flex; flex-direction: column; gap: 4px; }
+        .part-btn {
+            padding: 6px 10px;
+            background: rgba(255,102,170,0.2);
+            border: 1px solid rgba(255,102,170,0.3);
+            border-radius: 4px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+            text-align: left;
+        }
+        .part-btn:hover { background: rgba(255,102,170,0.4); }
+        .part-btn.active { background: rgba(255,102,170,0.6); border-color: #ff66aa; }
+        #info-panel {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 250px;
+        }
+        #info-panel h3 { color: #44aaff; margin-bottom: 10px; font-size: 14px; }
+        .info-row { font-size: 12px; margin: 4px 0; }
+        .info-label { color: #888; }
+        .info-value { color: #44aaff; }
+        #animation-controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            pointer-events: auto;
+        }
+        .anim-btn {
+            padding: 8px 16px;
+            background: rgba(0,0,0,0.7);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .anim-btn:hover { background: rgba(255,255,255,0.1); }
+        .anim-btn.active { background: rgba(68,170,255,0.3); border-color: #44aaff; }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🎭 3D角色模型查看器</div>
+            
+            <div id="controls">
+                <h3>🦴 骨骼部件</h3>
+                <div class="part-list">
+                    <button class="part-btn active" onclick="highlightPart('all')">全部显示</button>
+                    <button class="part-btn" onclick="highlightPart('head')">头部</button>
+                    <button class="part-btn" onclick="highlightPart('torso')">躯干</button>
+                    <button class="part-btn" onclick="highlightPart('left-arm')">左臂</button>
+                    <button class="part-btn" onclick="highlightPart('right-arm')">右臂</button>
+                    <button class="part-btn" onclick="highlightPart('left-leg')">左腿</button>
+                    <button class="part-btn" onclick="highlightPart('right-leg')">右腿</button>
+                </div>
+                
+                <div class="control-group" style="margin-top: 15px;">
+                    <label>旋转速度</label>
+                    <input type="range" min="0" max="5" step="0.5" value="1" id="rotSpeed">
+                </div>
+                
+                <div class="control-group">
+                    <label>
+                        <input type="checkbox" id="autoRotate" checked> 自动旋转
+                    </label>
+                </div>
+                
+                <div class="control-group">
+                    <label>
+                        <input type="checkbox" id="showSkeleton"> 显示骨骼
+                    </label>
+                </div>
+            </div>
+            
+            <div id="info-panel">
+                <h3>📊 模型信息</h3>
+                <div class="info-row"><span class="info-label">名称: </span><span class="info-value">类人角色</span></div>
+                <div class="info-row"><span class="info-label">部件数: </span><span class="info-value" id="partCount">7</span></div>
+                <div class="info-row"><span class="info-label">三角面: </span><span class="info-value" id="triCount">84</span></div>
+                <div class="info-row"><span class="info-label">当前动画: </span><span class="info-value" id="currentAnim">待机</span></div>
+                <div class="info-row"><span class="info-label">动画进度: </span><span class="info-value" id="animProgress">0%</span></div>
+            </div>
+            
+            <div id="animation-controls">
+                <button class="anim-btn active" onclick="setAnimation('idle')">待机</button>
+                <button class="anim-btn" onclick="setAnimation('walk')">行走</button>
+                <button class="anim-btn" onclick="setAnimation('run')">奔跑</button>
+                <button class="anim-btn" onclick="setAnimation('jump')">跳跃</button>
+                <button class="anim-btn" onclick="setAnimation('attack')">攻击</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let character = {};
+        let currentPart = 'all';
+        let currentAnimation = 'idle';
+        let animationTime = 0;
+        let autoRotating = true;
+        let rotationSpeed = 1;
+        let showSkeleton = false;
+        
+        const PART_COLORS = {
+            head: [0.9, 0.7, 0.5],
+            torso: [0.2, 0.6, 0.8],
+            'left-arm': [0.8, 0.4, 0.2],
+            'right-arm': [0.8, 0.4, 0.2],
+            'left-leg': [0.3, 0.5, 0.7],
+            'right-leg': [0.3, 0.5, 0.7]
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 2, 5);
+            cam.lookAt(0, 1, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setIntensity(0.4);
+
+            // Create character model
+            createCharacter();
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(10, 0.1, 10);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Grid
+            for (let i = -5; i <= 5; i++) {
+                const lineH = scene.createMesh('gridH_' + i);
+                lineH.setPosition(0, -0.05, i);
+                lineH.setScale(10, 0.05, 0.02);
+                const lineMatH = new BoxEngine.Material('gridMatH_' + i);
+                lineMatH.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+                lineH.setMaterial(lineMatH);
+
+                const lineV = scene.createMesh('gridV_' + i);
+                lineV.setPosition(i, -0.05, 0);
+                lineV.setScale(0.02, 0.05, 10);
+                const lineMatV = new BoxEngine.Material('gridMatV_' + i);
+                lineMatV.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+                lineV.setMaterial(lineMatV);
+            }
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((time) => {
+                // Update animation
+                updateAnimation(time);
+                
+                // Camera orbit
+                if (autoRotating) {
+                    const angle = time * 0.0005 * rotationSpeed;
+                    cam.setPosition(Math.sin(angle) * 5, 2, Math.cos(angle) * 5);
+                    cam.lookAt(0, 1, 0);
+                }
+
+                // Update UI
+                updateInfo();
+            });
+        }
+
+        function createCharacter() {
+            // Head
+            character.head = scene.createMesh('head');
+            character.head.setPosition(0, 2.3, 0);
+            character.head.setScale(0.4, 0.4, 0.4);
+            const headMat = new BoxEngine.Material('headMat');
+            headMat.setColor(new BoxEngine.Color(...PART_COLORS.head));
+            character.head.setMaterial(headMat);
+
+            // Torso
+            character.torso = scene.createMesh('torso');
+            character.torso.setPosition(0, 1.5, 0);
+            character.torso.setScale(0.6, 0.8, 0.3);
+            const torsoMat = new BoxEngine.Material('torsoMat');
+            torsoMat.setColor(new BoxEngine.Color(...PART_COLORS.torso));
+            character.torso.setMaterial(torsoMat);
+
+            // Left Arm
+            character.leftArm = scene.createMesh('leftArm');
+            character.leftArm.setPosition(-0.5, 1.5, 0);
+            character.leftArm.setScale(0.2, 0.7, 0.2);
+            const leftArmMat = new BoxEngine.Material('leftArmMat');
+            leftArmMat.setColor(new BoxEngine.Color(...PART_COLORS['left-arm']));
+            character.leftArm.setMaterial(leftArmMat);
+
+            // Right Arm
+            character.rightArm = scene.createMesh('rightArm');
+            character.rightArm.setPosition(0.5, 1.5, 0);
+            character.rightArm.setScale(0.2, 0.7, 0.2);
+            const rightArmMat = new BoxEngine.Material('rightArmMat');
+            rightArmMat.setColor(new BoxEngine.Color(...PART_COLORS['right-arm']));
+            character.rightArm.setMaterial(rightArmMat);
+
+            // Left Leg
+            character.leftLeg = scene.createMesh('leftLeg');
+            character.leftLeg.setPosition(-0.2, 0.5, 0);
+            character.leftLeg.setScale(0.25, 0.8, 0.25);
+            const leftLegMat = new BoxEngine.Material('leftLegMat');
+            leftLegMat.setColor(new BoxEngine.Color(...PART_COLORS['left-leg']));
+            character.leftLeg.setMaterial(leftLegMat);
+
+            // Right Leg
+            character.rightLeg = scene.createMesh('rightLeg');
+            character.rightLeg.setPosition(0.2, 0.5, 0);
+            character.rightLeg.setScale(0.25, 0.8, 0.25);
+            const rightLegMat = new BoxEngine.Material('rightLegMat');
+            rightLegMat.setColor(new BoxEngine.Color(...PART_COLORS['right-leg']));
+            character.rightLeg.setMaterial(rightLegMat);
+
+            // Eyes
+            character.leftEye = scene.createMesh('leftEye');
+            character.leftEye.setPosition(-0.1, 2.35, 0.18);
+            character.leftEye.setScale(0.08, 0.08, 0.05);
+            const eyeMat = new BoxEngine.Material('eyeMat');
+            eyeMat.setColor(new BoxEngine.Color(0.1, 0.1, 0.1));
+            character.leftEye.setMaterial(eyeMat);
+
+            character.rightEye = scene.createMesh('rightEye');
+            character.rightEye.setPosition(0.1, 2.35, 0.18);
+            character.rightEye.setScale(0.08, 0.08, 0.05);
+            character.rightEye.setMaterial(eyeMat);
+        }
+
+        function updateAnimation(time) {
+            animationTime += 0.016 * rotationSpeed;
+            
+            const animSpeed = 2;
+            const t = animationTime * animSpeed;
+            
+            switch (currentAnimation) {
+                case 'idle':
+                    // Subtle breathing
+                    character.torso.setScale(0.6, 0.8 + Math.sin(t * 2) * 0.02, 0.3);
+                    character.head.setPosition(0, 2.3 + Math.sin(t * 2) * 0.01, 0);
+                    break;
+                    
+                case 'walk':
+                    // Walking animation
+                    const walkCycle = Math.sin(t * 4);
+                    character.leftLeg.setPosition(-0.2, 0.5, walkCycle * 0.2);
+                    character.rightLeg.setPosition(0.2, 0.5, -walkCycle * 0.2);
+                    character.leftArm.setPosition(-0.5, 1.5, -walkCycle * 0.15);
+                    character.rightArm.setPosition(0.5, 1.5, walkCycle * 0.15);
+                    character.leftLeg.setRotation(walkCycle * 0.3, 0, 0);
+                    character.rightLeg.setRotation(-walkCycle * 0.3, 0, 0);
+                    character.leftArm.setRotation(-walkCycle * 0.3, 0, 0);
+                    character.rightArm.setRotation(walkCycle * 0.3, 0, 0);
+                    break;
+                    
+                case 'run':
+                    // Running animation
+                    const runCycle = Math.sin(t * 8);
+                    character.leftLeg.setPosition(-0.2, 0.5 + Math.abs(Math.sin(t * 8)) * 0.1, runCycle * 0.3);
+                    character.rightLeg.setPosition(0.2, 0.5 + Math.abs(Math.cos(t * 8)) * 0.1, -runCycle * 0.3);
+                    character.leftArm.setPosition(-0.5, 1.5, -runCycle * 0.25);
+                    character.rightArm.setPosition(0.5, 1.5, runCycle * 0.25);
+                    character.leftLeg.setRotation(runCycle * 0.5, 0, 0);
+                    character.rightLeg.setRotation(-runCycle * 0.5, 0, 0);
+                    character.leftArm.setRotation(-runCycle * 0.5, 0, 0);
+                    character.rightArm.setRotation(runCycle * 0.5, 0, 0);
+                    // Body lean
+                    character.torso.setRotation(-0.1, 0, 0);
+                    break;
+                    
+                case 'jump':
+                    // Jump animation
+                    const jumpPhase = (t % 2) / 2;
+                    let jumpHeight = 0;
+                    if (jumpPhase < 0.5) {
+                        jumpHeight = Math.sin(jumpPhase * Math.PI) * 1;
+                    }
+                    character.torso.setPosition(0, 1.5 + jumpHeight, 0);
+                    character.head.setPosition(0, 2.3 + jumpHeight, 0);
+                    character.leftArm.setPosition(-0.5, 1.5 + jumpHeight, 0.2);
+                    character.rightArm.setPosition(0.5, 1.5 + jumpHeight, 0.2);
+                    character.leftLeg.setPosition(-0.2, 0.5 + jumpHeight, -0.1);
+                    character.rightLeg.setPosition(0.2, 0.5 + jumpHeight, -0.1);
+                    break;
+                    
+                case 'attack':
+                    // Attack animation
+                    const attackPhase = (t % 1);
+                    if (attackPhase < 0.3) {
+                        // Wind up
+                        character.rightArm.setRotation(-1, 0, 0);
+                        character.rightArm.setPosition(0.5, 1.8, -0.3);
+                    } else if (attackPhase < 0.5) {
+                        // Strike
+                        character.rightArm.setRotation(0.5, 0, 0);
+                        character.rightArm.setPosition(0.5, 1.5, 0.5);
+                    } else {
+                        // Recovery
+                        character.rightArm.setRotation(0, 0, 0);
+                        character.rightArm.setPosition(0.5, 1.5, 0);
+                    }
+                    break;
+            }
+            
+            // Update progress display
+            const progress = Math.floor((animationTime % 2) / 2 * 100);
+            document.getElementById('animProgress').textContent = progress + '%';
+        }
+
+        function highlightPart(part) {
+            currentPart = part;
+            
+            // Reset all parts
+            for (const [name, mesh] of Object.entries(character)) {
+                mesh.setScale(mesh.scale.x, mesh.scale.y, mesh.scale.z);
+            }
+            
+            // Highlight selected part
+            if (part !== 'all') {
+                const mesh = character[part] || character[part.replace('-', '')];
+                if (mesh) {
+                    // Make other parts transparent/dim
+                    for (const [name, m] of Object.entries(character)) {
+                        if (name !== part && !name.includes(part)) {
+                            const mat = m.getMaterial();
+                            mat.setColor(new BoxEngine.Color(0.3, 0.3, 0.3));
+                        }
+                    }
+                    // Highlight selected
+                    const selectedMat = mesh.getMaterial();
+                    selectedMat.setColor(new BoxEngine.Color(...PART_COLORS[part] || [1, 0.5, 0]));
+                }
+            } else {
+                // Reset all colors
+                for (const [name, m] of Object.entries(character)) {
+                    const mat = m.getMaterial();
+                    const color = PART_COLORS[name] || [0.5, 0.5, 0.5];
+                    mat.setColor(new BoxEngine.Color(...color));
+                }
+            }
+            
+            // Update UI
+            document.querySelectorAll('.part-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.includes(part) || (part === 'all' && btn.textContent.includes('全部'))) {
+                    btn.classList.add('active');
+                }
+            });
+        }
+
+        function setAnimation(anim) {
+            currentAnimation = anim;
+            animationTime = 0;
+            
+            // Reset positions
+            character.torso.setPosition(0, 1.5, 0);
+            character.torso.setRotation(0, 0, 0);
+            character.head.setPosition(0, 2.3, 0);
+            character.leftArm.setPosition(-0.5, 1.5, 0);
+            character.leftArm.setRotation(0, 0, 0);
+            character.rightArm.setPosition(0.5, 1.5, 0);
+            character.rightArm.setRotation(0, 0, 0);
+            character.leftLeg.setPosition(-0.2, 0.5, 0);
+            character.leftLeg.setRotation(0, 0, 0);
+            character.rightLeg.setPosition(0.2, 0.5, 0);
+            character.rightLeg.setRotation(0, 0, 0);
+            
+            // Update UI
+            document.getElementById('currentAnim').textContent = 
+                {idle: '待机', walk: '行走', run: '奔跑', jump: '跳跃', attack: '攻击'}[anim];
+            
+            document.querySelectorAll('.anim-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.includes({idle: '待机', walk: '行走', run: '奔跑', jump: '跳跃', attack: '攻击'}[anim])) {
+                    btn.classList.add('active');
+                }
+            });
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            canvas.addEventListener('wheel', (e) => {
+                const pos = cam.getPosition();
+                const scale = 1 + e.deltaY * 0.001;
+                const newRadius = Math.sqrt(pos.x * pos.x + pos.z * pos.z) * scale;
+                if (newRadius > 2 && newRadius < 15) {
+                    cam.setPosition(pos.x * scale, pos.y, pos.z * scale);
+                }
+            });
+
+            document.getElementById('rotSpeed').addEventListener('input', (e) => {
+                rotationSpeed = parseFloat(e.target.value);
+            });
+
+            document.getElementById('autoRotate').addEventListener('change', (e) => {
+                autoRotating = e.target.checked;
+            });
+        }
+
+        function updateInfo() {
+            document.getElementById('partCount').textContent = Object.keys(character).length;
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · CanvasTexture / Loaders / LoadingManager</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>CanvasTexture · TextureLoader · ImageLoader · FileLoader · LoadingManager</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  CanvasTexture,
+  Color,
+  DirectionalLight,
+  FileLoader,
+  ImageLoader,
+  LoadingManager,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Scene,
+  Texture,
+  TextureLoader,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const scene = new Scene();
+scene.background = new Color(0x070b14);
+
+const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+camera.position.set(0, 3.2, 12.5);
+camera.lookAt(new Vector3(0, 2.4, 0));
+
+scene.add(new AmbientLight(0xcfe0ff, 0.9));
+
+const sun = new DirectionalLight(0xfff0d8, 2.2);
+sun.name = 'sun';
+sun.position.set(5, 11, 9);
+sun.target.position.set(0, 1, 0);
+scene.add(sun);
+
+const floor = new Mesh(
+  'plane',
+  new MeshStandardMaterial({ color: 0x131c2b, roughness: 0.9, metalness: 0.05 }),
+);
+floor.name = 'floor';
+floor.position.y = -0.8;
+floor.scale.set(40, 1, 40);
+scene.add(floor);
+
+// --- Dynamic 2D canvas texture --------------------------------------------
+const canvasElement = document.createElement('canvas');
+canvasElement.width = 128;
+canvasElement.height = 128;
+const context = canvasElement.getContext('2d');
+
+function drawCanvas(pattern, offset) {
+  if (!context) return;
+  if (pattern === 'A') {
+    context.fillStyle = '#ff5b6e';
+    context.fillRect(0, 0, 128, 128);
+    context.fillStyle = '#ffe08a';
+    context.fillRect(0, 0, 64, 64);
+    context.fillStyle = '#39d6b4';
+    context.fillRect(64, 64, 64, 64);
+  } else {
+    context.fillStyle = '#58a6ff';
+    context.fillRect(0, 0, 128, 128);
+    context.fillStyle = '#ffd93d';
+    context.fillRect(64, 0, 64, 64);
+    context.fillStyle = '#ff4de0';
+    context.fillRect(0, 64, 64, 64);
+  }
+  context.fillStyle = '#ffffff';
+  context.fillRect(offset % 64, 0, 14, 128);
+}
+
+drawCanvas('A', 0);
+const canvasTexture = new CanvasTexture(canvasElement);
+const canvasMesh = new Mesh('box', new MeshBasicMaterial({ color: 0xffffff, map: canvasTexture }));
+canvasMesh.name = 'texture_canvas';
+canvasMesh.position.set(-3.4, 2.4, 0);
+canvasMesh.scale.set(2.8, 2.8, 0.2);
+scene.add(canvasMesh);
+
+// --- Helper PNG data URL for TextureLoader + ImageLoader -------------------
+const checkerCanvas = document.createElement('canvas');
+checkerCanvas.width = 64;
+checkerCanvas.height = 64;
+const checkerContext = checkerCanvas.getContext('2d');
+if (checkerContext) {
+  checkerContext.fillStyle = '#1d3a5f';
+  checkerContext.fillRect(0, 0, 64, 64);
+  checkerContext.fillStyle = '#4be38a';
+  for (let y = 0; y < 4; y += 1) {
+    for (let x = 0; x < 4; x += 1) {
+      if ((x + y) % 2 === 0) checkerContext.fillRect(x * 16, y * 16, 16, 16);
+    }
+  }
+}
+const checkerUrl = checkerCanvas.toDataURL('image/png');
+
+// --- LoadingManager + loaders ---------------------------------------------
+const stats = {
+  pattern: 'A',
+  manager: { starts: [], progresses: [], loads: 0, errors: [], startCalls: 0 },
+  loadedJson: null,
+  textureLoaded: false,
+  imageLoaded: false,
+  image: null,
+};
+
+const manager = new LoadingManager(
+  () => {
+    stats.manager.loads += 1;
+    updateHud();
+  },
+  (url, loaded, total) => {
+    stats.manager.progresses.push([url, loaded, total]);
+  },
+  (url) => {
+    stats.manager.errors.push(url);
+  },
+);
+manager.onStart = (url, loaded, total) => {
+  stats.manager.startCalls += 1;
+  stats.manager.starts.push([url, loaded, total]);
+};
+
+const fileLoader = new FileLoader(manager);
+fileLoader.setResponseType('json');
+fileLoader.load(
+  './assets/loader-sample.json',
+  (json) => {
+    stats.loadedJson = json;
+    updateHud();
+  },
+  undefined,
+  (error) => {
+    stats.manager.errors.push(String(error));
+  },
+);
+
+const textureLoader = new TextureLoader(manager);
+const loadedTexture = textureLoader.load(checkerUrl, () => {
+  stats.textureLoaded = true;
+  updateHud();
+});
+const loadedMesh = new Mesh('box', new MeshBasicMaterial({ color: 0xffffff, map: loadedTexture }));
+loadedMesh.name = 'texture_loaded';
+loadedMesh.position.set(0, 2.4, 0);
+loadedMesh.scale.set(2.8, 2.8, 0.2);
+scene.add(loadedMesh);
+
+const imageLoader = new ImageLoader(manager);
+const imageTexture = new Texture();
+imageTexture.name = 'loader-image-texture';
+const imageMesh = new Mesh('box', new MeshBasicMaterial({ color: 0xffffff, map: imageTexture }));
+imageMesh.name = 'texture_image';
+imageMesh.position.set(3.4, 2.4, 0);
+imageMesh.scale.set(2.8, 2.8, 0.2);
+scene.add(imageMesh);
+imageLoader.load(checkerUrl, (image) => {
+  imageTexture.image = image;
+  imageTexture.needsUpdate = true;
+  stats.imageLoaded = true;
+  stats.image = {
+    width: image.naturalWidth || image.width,
+    height: image.naturalHeight || image.height,
+  };
+  updateHud();
+});
+
+// --- HUD / hooks -----------------------------------------------------------
+const state = { paused: false, elapsed: 0 };
+const hud = document.getElementById('hud');
+let hudFrames = 0;
+let hudLast = performance.now();
+let hudFps = '';
+let lastPaint = 0;
+
+function updateHud() {
+  const loaded = manager.itemsLoaded;
+  const total = manager.itemsTotal;
+  hud.textContent =
+    `compat textures & loaders${state.paused ? ' · paused' : ''}\n` +
+    `pattern=${stats.pattern} · manager ${loaded}/${total} · loads=${stats.manager.loads}\n` +
+    `json=${stats.loadedJson ? 'ok' : '…'} · texture=${stats.textureLoaded ? 'ok' : '…'} ` +
+    `· image=${stats.imageLoaded ? `${stats.image.width}×${stats.image.height}` : '…'}` +
+    (hudFps ? ` · ${hudFps}` : '');
+}
+
+function renderFrame() {
+  renderer.render(scene, camera);
+  updateHud();
+}
+
+function setPaused(value) {
+  state.paused = Boolean(value);
+}
+
+function setPattern(pattern) {
+  if (pattern !== 'A' && pattern !== 'B') return;
+  stats.pattern = pattern;
+  drawCanvas(pattern, 0);
+  canvasTexture.needsUpdate = true;
+  lastPaint = 0;
+  updateHud();
+}
+
+bindResize(renderer, camera);
+
+const compat = {
+  renderer,
+  scene,
+  camera,
+  meshes: { canvas: canvasMesh, loaded: loadedMesh, image: imageMesh },
+  textures: { canvas: canvasTexture, loaded: loadedTexture, image: imageTexture },
+  canvas: canvasElement,
+  manager,
+  stats,
+  state,
+  setPaused,
+  isPaused: () => state.paused,
+  renderFrame,
+  setPattern,
+};
+window.__compat = compat;
+
+renderFrame();
+
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  if (state.paused) return;
+  const now = performance.now();
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  state.elapsed += dt;
+
+  if (now - lastPaint >= 66) {
+    lastPaint = now;
+    drawCanvas(stats.pattern, (state.elapsed * 48) % 64);
+    canvasTexture.needsUpdate = true;
+  }
+  renderFrame();
+
+  hudFrames += 1;
+  if (now - hudLast >= 500) {
+    const fps = (hudFrames * 1000) / (now - hudLast);
+    hudFrames = 0;
+    hudLast = now;
+    hudFps = `${fps.toFixed(0)} fps`;
+  }
+});
+</script>
+</body>
+</html>

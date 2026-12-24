@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine - 3D数据仪表盘</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a14; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #viewport { display: flex; height: 100vh; }
+        #sidebar {
+            width: 320px; background: rgba(10,10,20,0.95); border-right: 1px solid rgba(255,255,255,0.1);
+            padding: 20px; overflow-y: auto; z-index: 10;
+        }
+        #canvas-container { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 18px; color: #64c8ff; margin-bottom: 20px; }
+        h2 { font-size: 14px; color: #888; text-transform: uppercase; margin: 15px 0 10px; }
+        .stat-card {
+            background: rgba(255,255,255,0.03); border-radius: 8px; padding: 15px;
+            margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.05);
+        }
+        .stat-card .label { font-size: 12px; color: #888; }
+        .stat-card .value { font-size: 24px; font-weight: bold; margin: 5px 0; }
+        .stat-card .change { font-size: 12px; }
+        .stat-card .change.up { color: #4CAF50; }
+        .stat-card .change.down { color: #f44336; }
+        .chart-container {
+            background: rgba(0,0,0,0.3); border-radius: 8px; padding: 15px;
+            margin-bottom: 10px;
+        }
+        .chart-container h3 { font-size: 12px; color: #64c8ff; margin-bottom: 10px; }
+        .bar-chart { display: flex; align-items: flex-end; gap: 8px; height: 100px; }
+        .bar {
+            flex: 1; background: linear-gradient(to top, #64c8ff, #64ffc8);
+            border-radius: 4px 4px 0 0; transition: height 0.5s;
+        }
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+        .control-group input[type="range"] { width: 100%; }
+        .stats {
+            position: absolute; top: 10px; right: 10px;
+            background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px;
+            font-family: monospace; font-size: 12px; color: #64c8ff;
+        }
+        .legend { display: flex; gap: 15px; margin-top: 10px; }
+        .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #888; }
+        .legend-color { width: 12px; height: 12px; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div id="viewport">
+        <div id="sidebar">
+            <h1>3D 数据仪表盘</h1>
+            
+            <h2>关键指标</h2>
+            <div class="stat-card">
+                <div class="label">总销售额</div>
+                <div class="value" style="color: #4CAF50;">¥128,540</div>
+                <div class="change up">↑ 12.5% 较上月</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">活跃用户</div>
+                <div class="value" style="color: #2196F3;">8,432</div>
+                <div class="change up">↑ 8.2% 较上月</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">转化率</div>
+                <div class="value" style="color: #FF9800;">3.24%</div>
+                <div class="change down">↓ 0.5% 较上月</div>
+            </div>
+            
+            <h2>月度数据</h2>
+            <div class="chart-container">
+                <h3>销售额趋势</h3>
+                <div class="bar-chart" id="barChart">
+                    <div class="bar" style="height: 60%"></div>
+                    <div class="bar" style="height: 75%"></div>
+                    <div class="bar" style="height: 45%"></div>
+                    <div class="bar" style="height: 90%"></div>
+                    <div class="bar" style="height: 70%"></div>
+                    <div class="bar" style="height: 85%"></div>
+                </div>
+            </div>
+            
+            <h2>3D 视图控制</h2>
+            <div class="control-group">
+                <label>旋转速度: <span id="rotSpeed">1.0</span></label>
+                <input type="range" id="rotateSpeed" min="0" max="3" step="0.1" value="1.0">
+            </div>
+            <div class="control-group">
+                <label>数据更新: <span id="updateRate">1.0</span></label>
+                <input type="range" id="dataUpdate" min="0.1" max="5" step="0.1" value="1.0">
+            </div>
+            
+            <div class="legend">
+                <div class="legend-item"><div class="legend-color" style="background: #4CAF50;"></div>销售</div>
+                <div class="legend-item"><div class="legend-color" style="background: #2196F3;"></div>用户</div>
+                <div class="legend-item"><div class="legend-color" style="background: #FF9800;"></div>转化</div>
+            </div>
+        </div>
+        
+        <div id="canvas-container">
+            <canvas id="canvas3d"></canvas>
+            <div class="stats" id="stats">FPS: 0 | Bars: 12</div>
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        let engine, scene, camera;
+        let dataBars = [];
+        let time = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let dataValues = [];
+        
+        async function init() {
+            engine = new BoxEngine('canvas3d');
+            await engine.initialize();
+            
+            scene = engine.createScene('dashboard');
+            camera = scene.createCamera('main');
+            camera.setPosition(15, 12, 15);
+            camera.setTarget(0, 2, 0);
+            
+            scene.createLight('ambient', 'ambient').setColor(0.3, 0.3, 0.35);
+            scene.createLight('sun', 'directional').setDirection(0.5, 1, 0.3).setColor(1, 0.95, 0.9);
+            
+            createDataBars(12);
+            
+            document.getElementById('rotateSpeed').addEventListener('input', (e) => {
+                document.getElementById('rotSpeed').textContent = e.target.value;
+            });
+            document.getElementById('dataUpdate').addEventListener('input', (e) => {
+                document.getElementById('updateRate').textContent = e.target.value;
+            });
+            
+            animate(performance.now());
+        }
+        
+        function createDataBars(count) {
+            for (const bar of dataBars) {
+                scene.removeMesh(bar.name);
+            }
+            dataBars = [];
+            dataValues = [];
+            
+            const months = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+            
+            for (let i = 0; i < count; i++) {
+                const mesh = scene.createMesh('bar_' + i);
+                const x = (i - count / 2) * 1.2;
+                mesh.setPosition(x, 0, 0);
+                mesh.setScale(0.8, 0.1, 0.8);
+                mesh.setColor(0.3, 0.7, 1, 1);
+                
+                const value = 0.3 + Math.random() * 0.7;
+                dataValues.push(value);
+                dataBars.push({ mesh, index: i, baseX: x, targetHeight: value * 8, currentHeight: 0.1 });
+            }
+        }
+        
+        function animate(timestamp) {
+            const deltaTime = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            const rotSpeed = parseFloat(document.getElementById('rotateSpeed').value);
+            const updateRate = parseFloat(document.getElementById('dataUpdate').value);
+            
+            // Update data values periodically
+            if (Math.floor(time * updateRate) % 3 === 0 && Math.floor(time * updateRate * 10) % 10 === 0) {
+                for (let i = 0; i < dataValues.length; i++) {
+                    dataValues[i] = Math.max(0.1, Math.min(1, dataValues[i] + (Math.random() - 0.5) * 0.1));
+                }
+            }
+            
+            // Update bars
+            for (const bar of dataBars) {
+                bar.targetHeight = dataValues[bar.index] * 8;
+                bar.currentHeight += (bar.targetHeight - bar.currentHeight) * 0.05;
+                
+                bar.mesh.setPosition(bar.baseX, bar.currentHeight / 2, 0);
+                bar.mesh.setScale(0.8, bar.currentHeight, 0.8);
+                
+                // Color based on height
+                const normalizedH = bar.currentHeight / 8;
+                const r = 0.2 + normalizedH * 0.3;
+                const g = 0.5 + normalizedH * 0.4;
+                const b = 0.8 + normalizedH * 0.2;
+                bar.mesh.setColor(r, g, b, 1);
+            }
+            
+            // Camera orbit
+            camera.setPosition(
+                Math.sin(time * 0.2 * rotSpeed) * 18,
+                12,
+                Math.cos(time * 0.2 * rotSpeed) * 18
+            );
+            camera.setTarget(0, 2, 0);
+            
+            engine.render();
+            
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = `FPS: ${fps} | Bars: ${dataBars.length}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

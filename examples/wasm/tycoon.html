@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 模拟经营</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+            min-width: 200px;
+        }
+        #hud h2 { color: #ffcc00; font-size: 16px; margin-bottom: 10px; }
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            margin: 4px 0;
+        }
+        .stat-label { color: #888; }
+        .stat-value { color: #00ff88; font-weight: bold; }
+        #shopPanel {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px;
+            border-radius: 10px;
+            pointer-events: auto;
+        }
+        #shopPanel h3 { font-size: 12px; color: #44aaff; margin-bottom: 8px; }
+        .shop-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,255,255,0.05);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 11px;
+        }
+        .shop-item:hover { background: rgba(255,255,255,0.1); }
+        .shop-icon { font-size: 20px; }
+        .shop-cost { color: #ffcc00; margin-left: auto; }
+        #eventLog {
+            position: absolute;
+            bottom: 15px;
+            left: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px;
+            border-radius: 10px;
+            width: 300px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        #eventLog h3 { font-size: 12px; color: #ff6600; margin-bottom: 8px; }
+        .log-entry {
+            font-size: 11px;
+            color: #aaa;
+            padding: 3px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        #timeDisplay {
+            position: absolute;
+            bottom: 15px;
+            right: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        .time-label { font-size: 11px; color: #888; }
+        .time-value { font-size: 18px; color: #44aaff; }
+        #controls {
+            position: absolute;
+            bottom: 180px;
+            left: 15px;
+            font-size: 11px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <h2>🏪 模拟经营</h2>
+                <div class="stat-row"><span class="stat-label">金币</span><span class="stat-value" id="money">1000</span></div>
+                <div class="stat-row"><span class="stat-label">声望</span><span class="stat-value" id="rep">50</span></div>
+                <div class="stat-row"><span class="stat-label">顾客</span><span class="stat-value" id="customers">0</span></div>
+                <div class="stat-row"><span class="stat-label">收入/天</span><span class="stat-value" id="income">0</span></div>
+            </div>
+            <div id="shopPanel">
+                <h3>🛒 购买设施</h3>
+                <div class="shop-item" onclick="buyItem('shelf')">
+                    <span class="shop-icon">📦</span>
+                    <span>货架</span>
+                    <span class="shop-cost">$100</span>
+                </div>
+                <div class="shop-item" onclick="buyItem('counter')">
+                    <span class="shop-icon">🛒</span>
+                    <span>收银台</span>
+                    <span class="shop-cost">$200</span>
+                </div>
+                <div class="shop-item" onclick="buyItem('decoration')">
+                    <span class="shop-icon">🎨</span>
+                    <span>装饰品</span>
+                    <span class="shop-cost">$150</span>
+                </div>
+                <div class="shop-item" onclick="buyItem('upgrade')">
+                    <span class="shop-icon">⬆️</span>
+                    <span>升级</span>
+                    <span class="shop-cost">$500</span>
+                </div>
+            </div>
+            <div id="eventLog">
+                <h3>📋 事件日志</h3>
+                <div id="logEntries"></div>
+            </div>
+            <div id="timeDisplay">
+                <div class="time-label">游戏时间</div>
+                <div class="time-value" id="gameTime">第 1 天</div>
+            </div>
+            <div id="controls">点击购买设施 | 自动营业赚钱</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let money = 1000, reputation = 50, customers = 0, income = 0;
+        let day = 1, dayTimer = 0;
+        let facilities = [];
+        let engine, scene;
+
+        const FACILITY_DATA = {
+            shelf: { cost: 100, income: 15, color: [0.6, 0.4, 0.2] },
+            counter: { cost: 200, income: 30, color: [0.4, 0.4, 0.5] },
+            decoration: { cost: 150, repBonus: 10, color: [0.8, 0.6, 0.8] },
+            upgrade: { cost: 500, multiplier: 1.5, color: [0.2, 0.8, 0.8] }
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(10, 12, 10);
+            cam.lookAt(0, 0, 0);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -2, -1);
+
+            // Floor
+            const floor = scene.createMesh('floor');
+            floor.setPosition(0, -0.1, 0);
+            floor.setScale(10, 0.2, 10);
+            const floorMat = new BoxEngine.Material('floorMat');
+            floorMat.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+            floor.setMaterial(floorMat);
+
+            // Start with basic setup
+            addFacility('shelf', -2, 0);
+            addFacility('shelf', 0, 0);
+            addFacility('counter', 2, 0);
+
+            addLog('店铺开业！祝生意兴隆！');
+            engine.startRenderLoop(update);
+        }
+
+        function buyItem(type) {
+            const data = FACILITY_DATA[type];
+            if (money < data.cost) {
+                addLog('金币不足！');
+                return;
+            }
+
+            money -= data.cost;
+            const x = -3 + facilities.length * 1.5;
+            const z = Math.floor(facilities.length / 4) * 2;
+            addFacility(type, x, z);
+
+            if (data.repBonus) reputation = Math.min(100, reputation + data.repBonus);
+            if (data.income) income += data.income;
+
+            addLog(`购买了${type === 'shelf' ? '货架' : type === 'counter' ? '收银台' : type === 'decoration' ? '装饰品' : '升级'}！`);
+            updateHUD();
+        }
+
+        function addFacility(type, x, z) {
+            const data = FACILITY_DATA[type];
+            const mesh = scene.createMesh('fac_' + Date.now() + Math.random());
+            mesh.setPosition(x, 0.5, z);
+            mesh.setScale(1, 1, 1);
+            const mat = new BoxEngine.Material('facMat_' + Date.now());
+            mat.setColor(new BoxEngine.Color(...data.color));
+            mesh.setMaterial(mat);
+            facilities.push({ mesh, type });
+        }
+
+        function addLog(msg) {
+            const log = document.getElementById('logEntries');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.textContent = `[第${day}天] ${msg}`;
+            log.insertBefore(entry, log.firstChild);
+            if (log.children.length > 10) log.removeChild(log.lastChild);
+        }
+
+        function update(time) {
+            dayTimer++;
+            if (dayTimer >= 3000) { // ~50 seconds per day at 60fps
+                dayTimer = 0;
+                day++;
+
+                // Daily income
+                const dailyIncome = Math.floor(income * (reputation / 100));
+                money += dailyIncome;
+
+                // Random customers
+                customers = Math.floor(Math.random() * 10 * (reputation / 50));
+                reputation = Math.min(100, reputation + Math.floor(Math.random() * 3) - 1);
+
+                addLog(`日收入: $${dailyIncome}，顾客: ${customers}人`);
+                updateHUD();
+            }
+
+            // Gentle camera orbit
+            const cam = scene.getActiveCamera();
+            if (cam) {
+                const angle = time * 0.0002;
+                cam.setPosition(Math.sin(angle) * 12, 12, Math.cos(angle) * 12);
+                cam.lookAt(0, 0, 0);
+            }
+        }
+
+        function updateHUD() {
+            document.getElementById('money').textContent = money;
+            document.getElementById('rep').textContent = reputation;
+            document.getElementById('customers').textContent = customers;
+            document.getElementById('income').textContent = income;
+            document.getElementById('gameTime').textContent = `第 ${day} 天`;
+        }
+
+        init();
+    </script>
+</body>
+</html>

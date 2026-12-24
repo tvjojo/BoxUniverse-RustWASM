@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1 · Rust Scene Graph · Nested Transforms</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 7, 14, 0, 2, 0);
+engine.set_camera_fov(50);
+
+// Ground.
+engine.create_mesh('ground', 'box');
+engine.set_position('ground', 0, -0.5, 0);
+engine.set_scale('ground', 24, 1, 24);
+engine.set_color('ground', 0.15, 0.18, 0.23, 1);
+
+// Rig (invisible parent) -> satellites (visible children).
+// The rig spins; every satellite inherits that rotation through the scene graph,
+// so their world positions orbit even though their local positions never change.
+engine.create_mesh('rig', 'box');
+engine.set_visible('rig', false);
+
+const SATELLITES = 6;
+for (let i = 0; i < SATELLITES; i += 1) {
+  const name = `sat_${i}`;
+  engine.create_mesh(name, i % 2 === 0 ? 'box' : 'sphere');
+  const angle = (i / SATELLITES) * Math.PI * 2;
+  engine.set_position(name, Math.cos(angle) * 4, 2 + (i % 3) * 1.5, Math.sin(angle) * 4);
+  engine.set_scale(name, 1, 1, 1);
+  engine.set_color(name, 0.4 + 0.1 * i, 0.7, 0.95 - 0.1 * i, 1);
+  engine.set_parent(name, 'rig');
+}
+
+// Grandchild: hangs off sat_0, so it inherits rig -> sat_0 -> itself.
+engine.create_mesh('moon', 'box');
+engine.set_position('moon', 0, 1.6, 0);
+engine.set_scale('moon', 0.5, 0.5, 0.5);
+engine.set_color('moon', 0.98, 0.9, 0.5, 1);
+engine.set_parent('moon', 'sat_0');
+
+window.__boxengine = engine;
+window.__hierarchy = {
+  local: () => Array.from(engine.get_position('moon')),
+  world: () => Array.from(engine.get_world_position('moon')),
+  rig: () => Array.from(engine.get_world_position('rig')),
+};
+
+let simulated = 0;
+
+function frame(now) {
+  const dt = Math.min(1 / 60, 1 / 20);
+  simulated += dt;
+
+  // Spin the rig: local transforms of children stay untouched.
+  engine.set_rotation('rig', 0, simulated * 0.8, 0);
+  engine.render(now);
+
+  const stats = engine.scene_stats();
+  const moonWorld = engine.get_world_position('moon');
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `draw        ${engine.last_draw_ms().toFixed(3)} ms\n` +
+    `fps         ${engine.fps().toFixed(1)}\n` +
+    `objects     ${engine.object_count()}\n` +
+    `draw calls  ${stats[0]}   culled ${stats[1]}\n` +
+    `moon local  ${engine.get_position('moon').map((v) => v.toFixed(2)).join(', ')}\n` +
+    `moon world  ${moonWorld.map((v) => v.toFixed(2)).join(', ')}\n` +
+    `simulated   ${simulated.toFixed(1)} s`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

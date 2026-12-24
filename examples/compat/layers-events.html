@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Layers / renderOrder / Events / Hooks</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>Layers · renderOrder · EventDispatcher · onBeforeRender / onAfterRender</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Layers,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = false;
+
+const scene = new Scene();
+scene.background = new Color(0x070b14);
+
+const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+camera.position.set(0, 3.2, 12.5);
+camera.lookAt(new Vector3(0, 2.6, 0));
+
+const ambient = new AmbientLight(0xffffff, 0.7);
+ambient.name = 'ambient';
+scene.add(ambient);
+
+const sun = new DirectionalLight(0xfff0d8, 2.0);
+sun.name = 'sun';
+sun.position.set(5, 10, 8);
+sun.target.position.set(0, 1, 0);
+scene.add(sun);
+
+const floor = new Mesh(
+  'plane',
+  new MeshStandardMaterial({ color: 0x131c2b, roughness: 0.9, metalness: 0.05 }),
+);
+floor.name = 'floor';
+floor.position.y = -0.7;
+floor.scale.set(40, 1, 40);
+scene.add(floor);
+
+// --- Layers: one solid box per channel (0 / 1 / 2) -------------------------
+const layer0 = new Mesh('box', new MeshBasicMaterial({ color: 0xff5b6e }));
+layer0.name = 'layer0_mesh';
+layer0.position.set(-3.6, 2.2, 0);
+layer0.scale.set(1.6, 2.6, 1.6);
+layer0.layers.set(0);
+scene.add(layer0);
+
+const layer1 = new Mesh('box', new MeshBasicMaterial({ color: 0x4be38a }));
+layer1.name = 'layer1_mesh';
+layer1.position.set(0, 2.2, 0);
+layer1.scale.set(1.6, 2.6, 1.6);
+layer1.layers.set(1);
+scene.add(layer1);
+
+const layer2 = new Mesh('box', new MeshBasicMaterial({ color: 0x58a6ff }));
+layer2.name = 'layer2_mesh';
+layer2.position.set(3.6, 2.2, 0);
+layer2.scale.set(1.6, 2.6, 1.6);
+layer2.layers.set(2);
+scene.add(layer2);
+
+// --- renderOrder: two identical coplanar boxes, explicit sort keys ---------
+const orderUnder = new Mesh('box', new MeshBasicMaterial({ color: 0xffd93d }));
+orderUnder.name = 'order_under';
+orderUnder.position.set(0, 5.9, 0.3);
+orderUnder.scale.set(2.4, 0.9, 0.25);
+orderUnder.renderOrder = 0;
+scene.add(orderUnder);
+
+const orderOver = new Mesh('box', new MeshBasicMaterial({ color: 0xff4de0 }));
+orderOver.name = 'order_over';
+orderOver.position.set(0, 5.9, 0.3);
+orderOver.scale.set(2.4, 0.9, 0.25);
+orderOver.renderOrder = 1;
+scene.add(orderOver);
+
+// --- Render hooks + EventDispatcher ---------------------------------------
+const hookSphere = new Mesh('sphere', new MeshBasicMaterial({ color: 0x5ef2ff }));
+hookSphere.name = 'hook_sphere';
+hookSphere.position.set(4.4, 5.8, 0.25);
+hookSphere.scale.set(1.1, 1.1, 1.1);
+scene.add(hookSphere);
+
+const stats = {
+  before: 0,
+  after: 0,
+  pulseCount: 0,
+  lastArgs: null,
+  lastAfter: null,
+  lastPulseTarget: false,
+  lastPulseScale: 1,
+};
+let pulseCount = 0;
+
+layer1.addEventListener('pulse', (event) => {
+  pulseCount += 1;
+  const scale = typeof event.scale === 'number' ? event.scale : 1.25;
+  layer1.scale.set(1.6 * scale, 2.6 * scale, 1.6 * scale);
+  stats.lastPulseTarget = event.target === layer1;
+  stats.lastPulseScale = scale;
+  stats.pulseCount = pulseCount;
+});
+
+hookSphere.onBeforeRender = (rendererArg, sceneArg, cameraArg, geometryArg, materialArg, groupArg) => {
+  stats.before += 1;
+  stats.lastArgs = {
+    renderer: rendererArg === renderer,
+    scene: sceneArg === scene,
+    camera: cameraArg === camera,
+    geometry: geometryArg === hookSphere.geometry,
+    material: materialArg === hookSphere.material,
+    groupNull: groupArg === null,
+    geometryType: typeof geometryArg === 'string' ? geometryArg : geometryArg?.type ?? '',
+  };
+  hookSphere.position.y = 5.8 + Math.sin(stats.before * 0.7) * 0.22;
+};
+
+hookSphere.onAfterRender = (rendererArg, sceneArg, cameraArg, geometryArg, materialArg, groupArg) => {
+  stats.after += 1;
+  stats.lastAfter = {
+    renderer: rendererArg === renderer,
+    scene: sceneArg === scene,
+    camera: cameraArg === camera,
+    geometry: geometryArg === hookSphere.geometry,
+    material: materialArg === hookSphere.material,
+    groupNull: groupArg === null,
+  };
+};
+
+const state = { paused: false };
+const hud = document.getElementById('hud');
+let hudFrames = 0;
+let hudLast = performance.now();
+let hudFps = '';
+
+function updateHud() {
+  hud.textContent =
+    `compat layers / events / hooks${state.paused ? ' · paused' : ''}\n` +
+    `camera layers=${camera.layers.mask} · pulses=${stats.pulseCount}\n` +
+    `hooks before=${stats.before} after=${stats.after}` +
+    (hudFps ? ` · ${hudFps}` : '');
+}
+
+function renderFrame() {
+  renderer.render(scene, camera);
+  updateHud();
+}
+
+function setPaused(value) {
+  state.paused = Boolean(value);
+}
+
+function emitPulse(scale) {
+  layer1.dispatchEvent({ type: 'pulse', scale });
+}
+
+function swapRenderOrder() {
+  const tmp = orderUnder.renderOrder;
+  orderUnder.renderOrder = orderOver.renderOrder;
+  orderOver.renderOrder = tmp;
+}
+
+function setCameraMask(mask) {
+  const layers = new Layers();
+  layers.mask = mask >>> 0;
+  camera.layers.mask = layers.mask;
+}
+
+function applyHelperStep() {
+  hookSphere.rotateOnWorldAxis(new Vector3(0, 1, 0), Math.PI / 6);
+  hookSphere.translateX(0.35);
+  return {
+    position: hookSphere.position.toArray(),
+    quaternion: hookSphere.quaternion.toArray(),
+    direction: hookSphere.getWorldDirection().toArray(),
+    scale: hookSphere.getWorldScale().toArray(),
+  };
+}
+
+bindResize(renderer, camera);
+
+const compat = {
+  renderer,
+  scene,
+  camera,
+  meshes: {
+    layer0,
+    layer1,
+    layer2,
+    orderUnder,
+    orderOver,
+    hookSphere,
+  },
+  stats,
+  state,
+  setPaused,
+  isPaused: () => state.paused,
+  renderFrame,
+  emitPulse,
+  swapRenderOrder,
+  setCameraMask,
+  applyHelperStep,
+};
+window.__compat = compat;
+
+renderFrame();
+
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  if (state.paused) return;
+  const now = performance.now();
+  last = now;
+  renderFrame();
+
+  hudFrames += 1;
+  if (now - hudLast >= 500) {
+    const fps = (hudFrames * 1000) / (now - hudLast);
+    hudFrames = 0;
+    hudLast = now;
+    hudFps = `${fps.toFixed(0)} fps`;
+  }
+});
+</script>
+</body>
+</html>

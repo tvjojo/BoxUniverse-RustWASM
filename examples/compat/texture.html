@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Textures</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>DataTexture map · shared uploads · UV repeat/offset · alphaTest · opacity</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  ClampToEdgeWrapping,
+  DataTexture,
+  DirectionalLight,
+  Mesh,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  RepeatWrapping,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat, createHud } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x080c14);
+
+const scene = new Scene();
+const camera = new PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(0, 3.4, 9.4);
+camera.lookAt(new Vector3(0, 1.0, 0));
+
+scene.add(new AmbientLight(0x9db4d8, 0.45));
+
+const key = new DirectionalLight(0xfff1dc, 2.1);
+key.name = 'key';
+key.position.set(4, 9, 6);
+key.target.position.set(0, 0.6, 0);
+scene.add(key);
+
+/** 8×8 RGBA8 texture: two alternating colours in 2×2 blocks. */
+function makeChecker(size, first, second) {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const block = ((x >> 1) + (y >> 1)) & 1;
+      const color = block ? second : first;
+      const i = (y * size + x) * 4;
+      data[i] = color[0];
+      data[i + 1] = color[1];
+      data[i + 2] = color[2];
+      data[i + 3] = 255;
+    }
+  }
+  return new DataTexture(data, size, size);
+}
+
+/** Horizontal cyan → magenta gradient, wrapped on the box. */
+function makeGradient(width, height) {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const t = x / (width - 1);
+      const i = (y * width + x) * 4;
+      data[i] = Math.round(40 + t * 215);
+      data[i + 1] = Math.round(220 - t * 160);
+      data[i + 2] = Math.round(255 - t * 60);
+      data[i + 3] = 255;
+    }
+  }
+  const texture = new DataTexture(data, width, height);
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  return texture;
+}
+
+/** Half-opaque stripes: alpha 0 texels are discarded by alphaTest. */
+function makeHoles(size) {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const solid = ((x + y) >> 1) % 2 === 0;
+      const i = (y * size + x) * 4;
+      data[i] = 255;
+      data[i + 1] = 214;
+      data[i + 2] = 96;
+      data[i + 3] = solid ? 255 : 0;
+    }
+  }
+  const texture = new DataTexture(data, size, size);
+  texture.wrapS = ClampToEdgeWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
+  return texture;
+}
+
+const checker = makeChecker(8, [255, 106, 76], [255, 244, 230]);
+checker.wrapS = RepeatWrapping;
+checker.wrapT = RepeatWrapping;
+// two-by-two tiling on every face, driven by the engine's per-material UV
+// transform (there is no shader edit and no re-upload).
+checker.repeat.set(2, 2);
+
+const gradient = makeGradient(32, 4);
+const holes = makeHoles(16);
+
+const ground = new Mesh('plane', new MeshLambertMaterial({ color: 0x35404f }));
+ground.name = 'ground';
+ground.position.y = -0.05;
+ground.scale.set(34, 1, 34);
+scene.add(ground);
+
+const sphere = new Mesh(
+  'sphere',
+  new MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.2, map: checker }),
+);
+sphere.name = 'checker_sphere';
+sphere.position.set(-2.4, 1.25, 0);
+sphere.scale.set(1.3, 1.3, 1.3);
+scene.add(sphere);
+
+const box = new Mesh(
+  'box',
+  new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.05, map: gradient }),
+);
+box.name = 'gradient_box';
+box.position.set(0.35, 1.05, -0.5);
+box.rotation.y = 0.55;
+box.scale.set(1.35, 1.35, 1.35);
+scene.add(box);
+
+const cutout = new Mesh(
+  'box',
+  new MeshStandardMaterial({
+    color: 0xffd966,
+    roughness: 0.62,
+    metalness: 0.0,
+    map: holes,
+    alphaTest: 0.5,
+  }),
+);
+cutout.name = 'cutout';
+cutout.position.set(2.7, 1.3, 0.2);
+cutout.rotation.y = -0.4;
+cutout.scale.set(1.5, 1.5, 1.5);
+scene.add(cutout);
+
+const glass = new Mesh(
+  'sphere',
+  new MeshStandardMaterial({ color: 0x66ccff, roughness: 0.18, metalness: 0.0, opacity: 0.35 }),
+);
+glass.name = 'glass';
+glass.transparent = true;
+glass.position.set(-0.9, 1.0, 2.4);
+glass.scale.set(0.85, 0.85, 0.85);
+scene.add(glass);
+
+// Scroll the gradient around the box: `offset.x` is a live per-material UV
+// transform, so the map slides without touching its pixels.
+gradient.offset.x = 0.15;
+
+bindResize(renderer, camera);
+const updateHud = createHud(document.getElementById('hud'), 'compat textures');
+
+renderer.setAnimationLoop(() => {
+  const t = performance.now() / 1000;
+  glass.position.x = -0.9 + Math.sin(t * 0.8) * 0.8;
+  cutout.rotation.y = -0.4 + Math.sin(t * 0.5) * 0.25;
+  gradient.offset.x = (t * 0.12) % 1;
+  renderer.render(scene, camera);
+  updateHud();
+});
+
+window.__compat = {
+  renderer,
+  scene,
+  camera,
+  textures: { checker, gradient, holes },
+  meshes: { ground, sphere, box, cutout, glass },
+};
+</script>
+</body>
+</html>

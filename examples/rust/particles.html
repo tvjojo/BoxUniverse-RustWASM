@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3 · Rust WebGL2 · GPU Particles</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const params = new URLSearchParams(location.search);
+const allocate = params.get('allocate') !== '0';
+const startCount = allocate
+  ? Math.min(200000, Math.max(1000, Number(params.get('count')) || 100000))
+  : 0;
+const startOn = params.get('particles') !== '0';
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 4.5, 18, 0, 3, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.02, 0.025, 0.045, 1);
+engine.set_ambient_color(0.12, 0.12, 0.16);
+
+// A dark stage so the additive particles read clearly.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, 0);
+engine.set_scale('ground', 40, 1, 40);
+engine.set_color('ground', 0.2, 0.21, 0.25, 1);
+
+for (let i = 0; i < 4; i += 1) {
+  const name = `block_${i}`;
+  const angle = (i / 4) * Math.PI * 2;
+  engine.create_mesh(name, 'box');
+  engine.set_position(name, Math.cos(angle) * 7, 0.8, Math.sin(angle) * 7);
+  engine.set_scale(name, 2.2, 3.6, 2.2);
+  engine.set_rotation(name, 0.1 * i, angle, 0.05 * i);
+  engine.set_color(name, 0.3 + i * 0.12, 0.35, 0.55 - i * 0.06, 1);
+}
+
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.75, 0.5, 0);
+engine.set_color('sun', 1.0, 0.95, 0.86, 1);
+engine.set_light_intensity('sun', 0.9);
+
+engine.set_particle_emitter(0, 0, 0, 1.0);
+engine.set_particle_gravity(-11.0);
+engine.set_particle_speed(9.0);
+engine.set_particle_spread(0.12);
+engine.set_particle_lifetime(2.2);
+engine.set_particle_size(0.055);
+const applied = startCount > 0 ? engine.enable_particles(startCount) : 0;
+const enabled = startCount > 0 ? engine.set_particles_enabled(startOn) : false;
+
+window.__boxengine = engine;
+window.__particles = {
+  setEnabled(value) {
+    return engine.set_particles_enabled(value);
+  },
+  setCount(count) {
+    return engine.enable_particles(count);
+  },
+  setEmitter(x, y, z, radius) {
+    engine.set_particle_emitter(x, y, z, radius);
+  },
+  setGravity(value) {
+    engine.set_particle_gravity(value);
+  },
+  setSpeed(value) {
+    engine.set_particle_speed(value);
+  },
+  setSpread(value) {
+    engine.set_particle_spread(value);
+  },
+  setLifetime(value) {
+    engine.set_particle_lifetime(value);
+  },
+  setSize(value) {
+    engine.set_particle_size(value);
+  },
+  report() {
+    return {
+      applied,
+      enabled: engine.particles_enabled(),
+      count: engine.particle_count(),
+      supported: engine.particles_supported(),
+      info: Array.from(engine.particle_info()),
+      emitter: Array.from(engine.particle_emitter()),
+      lifetime: engine.particle_lifetime(),
+      size: engine.particle_size(),
+      renderer: Array.from(engine.renderer_info()),
+      stats: Array.from(engine.scene_stats()),
+      drawMs: engine.last_draw_ms(),
+    };
+  },
+};
+
+let frames = 0;
+let last = performance.now();
+let median = 0;
+const samples = [];
+
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now > last) {
+    samples.push(now - last);
+    if (samples.length > 120) samples.shift();
+    const sorted = [...samples].sort((a, b) => a - b);
+    median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  }
+  last = now;
+
+  const report = window.__particles.report();
+  hud.textContent =
+    `demo        ${engine.demo()}   GPU particles\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `particles   ${report.enabled ? 'on' : 'off'}   count ${report.count}\n` +
+    `grid        ${report.info[3]} × ${report.info[4]}   supported ${report.supported}\n` +
+    `res         ${report.renderer[1]} tex / ${report.renderer[4]} fbo / ${report.renderer[3]} vao\n` +
+    `frame       ${median.toFixed(1)} ms (median)   draw ${report.drawMs.toFixed(3)} ms\n` +
+    `objects     ${engine.object_count()}   calls ${report.stats[0]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

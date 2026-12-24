@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 体积效果</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #b0bec5;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #b0bec5; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #b0bec5; float: right; }
+        .vol-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(176,190,197,0.2);
+            border: 1px solid #b0bec5;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .vol-btn:hover { background: rgba(176,190,197,0.4); }
+        .vol-btn.active { background: rgba(176,190,197,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">☁️ 体积效果</div>
+            
+            <div id="controls">
+                <h3>🎛️ 体积类型</h3>
+                <button class="vol-btn active" onclick="setVolType('fog')">🌫️ 体积雾</button>
+                <button class="vol-btn" onclick="setVolType('cloud')">☁️ 体积云</button>
+                <button class="vol-btn" onclick="setVolType('fire')">🔥 体积火</button>
+                <button class="vol-btn" onclick="setVolType('water')">💧 体积水</button>
+                <button class="vol-btn" onclick="setVolType('smoke')">💨 体积烟</button>
+                
+                <div class="control-group" style="margin-top: 15px;">
+                    <label>密度 <span class="value" id="densityVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="densitySlider">
+                </div>
+                <div class="control-group">
+                    <label>高度 <span class="value" id="heightVal">5</span></label>
+                    <input type="range" min="1" max="20" step="1" value="5" id="heightSlider">
+                </div>
+                <div class="control-group">
+                    <label>散射 <span class="value" id="scatterVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="scatterSlider">
+                </div>
+                <div class="control-group">
+                    <label>吸收 <span class="value" id="absorptionVal">0.3</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.3" id="absorptionSlider">
+                </div>
+                <button class="vol-btn" onclick="toggleFog()">开关雾</button>
+                <button class="vol-btn" onclick="toggleGodRays()">开关体积光</button>
+            </div>
+            
+            <div id="info">体积雾/云/火/水/烟 | 基于物理的散射和吸收 | 实时参数调节</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentType = 'fog';
+        let density = 0.5;
+        let volumeHeight = 5;
+        let scatter = 0.5;
+        let absorption = 0.3;
+        let fogEnabled = true;
+        let godRaysEnabled = false;
+        let streamingEnabled = true;
+        let time = 0;
+        let volumeObjects = [];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 5, 15);
+            cam.lookAt(0, 2, 0);
+
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.3, 0.3));
+            ambient.setIntensity(0.3);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(100, 1, 100);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Create volume objects
+            createVolumeObjects();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001;
+                
+                // Camera orbit
+                const camAngle = time * 0.1;
+                cam.setPosition(Math.sin(camAngle) * 20, 10, Math.cos(camAngle) * 20);
+                cam.lookAt(0, 2, 0);
+            });
+        }
+
+        function createVolumeObjects() {
+            volumeObjects.forEach(o => o.mesh.setScale(0, 0, 0));
+            volumeObjects = [];
+
+            // Create volume puffs
+            for (let i = 0; i < 50; i++) {
+                const obj = scene.createMesh('vol_' + i);
+                obj.setPosition(
+                    (Math.random() - 0.5) * 50,
+                    Math.random() * 15,
+                    (Math.random() - 0.5) * 50
+                );
+                obj.setScale(1 + Math.random() * 3, 1 + Math.random() * 2, 1 + Math.random() * 3);
+                
+                const mat = new BoxEngine.Material('volMat_' + i);
+                const alpha = 0.2 + Math.random() * 0.3;
+                mat.setColor(new BoxEngine.Color(0.7, 0.75, 0.8));
+                mat.setOpacity(0.3 + Math.random() * 0.3);
+                obj.setMaterial(mat);
+                
+                volumeObjects.push({
+                    mesh: obj,
+                    speed: 0.1 + Math.random() * 0.3,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        function setVolType(type) {
+            currentVolType = type;
+            document.querySelectorAll('.vol-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            // Update colors based on type
+            const colors = {
+                fog: [0.7, 0.75, 0.8],
+                cloud: [0.95, 0.95, 1],
+                fire: [1, 0.5, 0.2],
+                water: [0.3, 0.5, 1],
+                smoke: [0.3, 0.3, 0.3]
+            };
+            const color = colors[type] || colors.fog;
+            
+            volumeObjects.forEach(obj => {
+                const mat = obj.mesh.getMaterial();
+                mat.setColor(new BoxEngine.Color(color[0], color[1], color[2]));
+            });
+        }
+
+        function toggleFog() {
+            fogEnabled = !fogEnabled;
+            event.target.classList.toggle('active', fogEnabled);
+        }
+
+        function toggleGodRays() {
+            godRaysEnabled = !godRaysEnabled;
+            event.target.classList.toggle('active', godRaysEnabled);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * 25, 15, Math.cos(angle) * 25);
+                    cam.lookAt(0, 2, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('densitySlider').addEventListener('input', (e) => {
+                density = parseFloat(e.target.value);
+                document.getElementById('densityVal').textContent = density.toFixed(2);
+            });
+
+            document.getElementById('heightSlider').addEventListener('input', (e) => {
+                volumeHeight = parseInt(e.target.value);
+                document.getElementById('heightVal').textContent = volumeHeight;
+            });
+
+            document.getElementById('scatterSlider').addEventListener('input', (e) => {
+                scatter = parseFloat(e.target.value);
+                document.getElementById('scatterVal').textContent = scatter.toFixed(2);
+            });
+
+            document.getElementById('absorptionSlider').addEventListener('input', (e) => {
+                absorption = parseFloat(e.target.value);
+                document.getElementById('absorptionVal').textContent = absorption.toFixed(2);
+            });
+        }
+
+        function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            engine.initialize().then(() => {
+                scene = engine.createScene();
+                cam = scene.createCamera('main');
+                cam.setPosition(0, 10, 20);
+                cam.lookAt(0, 2, 0);
+
+                // Sun
+                const sun = scene.createLight('sun', 'directional');
+                sun.setDirection(-1, -2, -1);
+                sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+                sun.setIntensity(1.2);
+
+                const ambient = scene.createLight('ambient', 'ambient');
+                ambient.setColor(new BoxEngine.Color(0.3, 0.3, 0.35));
+                ambient.setIntensity(0.3);
+
+                // Ground
+                const ground = scene.createMesh('ground');
+                ground.setPosition(0, -0.5, 0);
+                ground.setScale(100, 1, 100);
+                const groundMat = new BoxEngine.Material('groundMat');
+                groundMat.setColor(new BoxEngine.Color(0.2, 0.2, 0.25));
+                ground.setMaterial(groundMat);
+
+                // Create volume objects
+                createVolumeObjects();
+
+                setupControls();
+
+                // Render loop
+                engine.startRenderLoop((deltaTime) => {
+                    time += deltaTime * 0.001;
+                    
+                    // Animate volume objects
+                    if (streamingEnabled) {
+                        updateVolumes();
+                    }
+
+                    // Camera orbit
+                    const camTime = performance.now() * 0.0001;
+                    cam.setPosition(Math.sin(camTime) * 20, 10, Math.cos(camTime) * 20);
+                    cam.lookAt(0, 2, 0);
+                });
+            });
+        }
+
+        function updateVolumes() {
+            volumeObjects.forEach((obj, i) => {
+                obj.mesh.position.x += Math.sin(time + i) * obj.speed * 0.01;
+                obj.mesh.position.z += Math.cos(time * 0.7 + i) * obj.speed * 0.01;
+                
+                // Wrap around
+                if (obj.mesh.position.x > 30) obj.mesh.position.x = -30;
+                if (obj.mesh.position.x < -30) obj.mesh.position.x = 30;
+                if (obj.mesh.position.z > 30) obj.mesh.position.z = -30;
+                if (obj.mesh.position.z < -30) obj.mesh.position.z = 30;
+            });
+        }
+
+        function setVolType(type) {
+            currentType = type;
+            document.querySelectorAll('.vol-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            // Update colors based on type
+            const colors = {
+                fog: [0.7, 0.75, 0.8],
+                cloud: [0.95, 0.95, 1],
+                fire: [1, 0.5, 0.2],
+                water: [0.3, 0.5, 1],
+                smoke: [0.3, 0.3, 0.3]
+            };
+            const color = colors[type] || colors.fog;
+            
+            volumeObjects.forEach(obj => {
+                const mat = obj.mesh.getMaterial();
+                mat.setColor(new BoxEngine.Color(color[0], color[1], color[2]));
+            });
+        }
+
+        function toggleFog() {
+            fogEnabled = !fogEnabled;
+            event.target.classList.toggle('active', fogEnabled);
+        }
+
+        function toggleGodRays() {
+            godRaysEnabled = !godRaysEnabled;
+            event.target.classList.toggle('active', godRaysEnabled);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+            
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * 25, 10, Math.cos(angle) * 25);
+                    cam.lookAt(0, 2, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+        }
+
+        init();
+    </script>
+</body>
+</html>

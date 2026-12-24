@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P2-A9 · LoadingManager · progress / cancel / cache</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #panel { position: fixed; left: 18px; top: 18px; width: 320px; padding: 14px 16px;
+    border-radius: 10px; background: rgba(8, 12, 22, .88); color: #9fb4d8;
+    border: 1px solid rgba(120, 150, 200, .18);
+    font: 12px/1.55 ui-monospace, monospace; }
+  h1 { margin: 0 0 10px; font-size: 13px; color: #cfe0ff; letter-spacing: .04em; }
+  #bar { height: 8px; border-radius: 4px; background: #141c2c; overflow: hidden;
+    margin: 8px 0 6px; }
+  #fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2f6bff, #3ad0c0);
+    transition: width .08s linear; }
+  #stats { white-space: pre; color: #8aa0c8; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  button { flex: 1; padding: 7px 8px; border-radius: 6px; cursor: pointer;
+    border: 1px solid rgba(120, 150, 200, .3); background: #17213a; color: #cfe0ff;
+    font: 11px ui-monospace, monospace; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: #24408a; border-color: #3a63c8; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="panel">
+  <h1>LoadingManager · P2-A9</h1>
+  <div id="phase">idle</div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="stats">waiting…</div>
+  <div class="row">
+    <button id="reload" class="primary" disabled>Reload cached</button>
+    <button id="cancel" disabled>Cancel</button>
+  </div>
+  <div class="row">
+    <button id="clear" disabled>Clear cache</button>
+  </div>
+</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+import { LoadingManager } from '../../js/dist/LoadingManager.js';
+
+const phaseEl = document.getElementById('phase');
+const fillEl = document.getElementById('fill');
+const statsEl = document.getElementById('stats');
+const reloadBtn = document.getElementById('reload');
+const cancelBtn = document.getElementById('cancel');
+const clearBtn = document.getElementById('clear');
+
+const params = new URLSearchParams(location.search);
+const throttle = Math.max(0, Number(params.get('throttle') ?? 0) || 0);
+const assets = [
+  '/examples/rust/assets/Ktx2Cube.glb',
+  '/examples/rust/assets/MeshoptSphere.glb',
+  '/examples/rust/assets/DracoSphere.glb',
+  '/examples/rust/assets/RiggedBar.glb',
+];
+
+let fetches = 0;
+let holdRequests = false;
+const nativeFetch = globalThis.fetch.bind(globalThis);
+async function fetchImpl(url, init) {
+  fetches += 1;
+  if (holdRequests) {
+    // Test hook: keep the request in flight until abort signals it.
+    await new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener(
+        'abort',
+        () => reject(new DOMException('held fetch aborted', 'AbortError')),
+        { once: true },
+      );
+    });
+  }
+  if (throttle > 0) {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, throttle);
+      init?.signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(new DOMException('throttled fetch aborted', 'AbortError'));
+        },
+        { once: true },
+      );
+    });
+  }
+  return nativeFetch(url, { ...init, cache: 'no-store' });
+}
+
+const manager = new LoadingManager({ fetchImpl });
+const state = {
+  phase: 'idle',
+  loaded: 0,
+  failed: 0,
+  aborted: 0,
+  bytesLoaded: 0,
+  bytesTotal: 0,
+  fetches: 0,
+  cacheHits: 0,
+  visibleLoaded: false,
+};
+let booting = null;
+
+await init();
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0.4, 0.35, 3.4, 0, 0, 0);
+engine.set_camera_fov(44);
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.55, 0.35, 0);
+engine.set_color('sun', 1, 0.97, 0.92, 1);
+engine.set_light_intensity('sun', 0.95);
+engine.create_light('fill', 'point');
+engine.set_position('fill', 2.4, 1.8, 3.2);
+engine.set_color('fill', 0.55, 0.72, 1, 1);
+engine.set_light_intensity('fill', 7);
+engine.set_light_range('fill', 20);
+
+manager.onStart = (url) => {
+  state.phase = 'loading';
+  sync();
+};
+manager.onProgress = (progress) => {
+  state.bytesLoaded = progress.bytesLoaded;
+  state.bytesTotal = Math.max(progress.bytesTotal, 1);
+  sync();
+};
+manager.onLoad = (url, bytes, cached) => {
+  if (cached) state.cacheHits += 1;
+  sync();
+};
+manager.onError = (url, error) => {
+  state.failed += 1;
+  console.warn(`loading failed: ${url}`, error);
+  sync();
+};
+manager.onAbort = () => {
+  state.aborted += 1;
+  sync();
+};
+
+function sync() {
+  state.fetches = fetches;
+  state.cacheHits = manager.cacheHitsCount;
+  state.bytesLoaded = manager.bytesReceived;
+  state.bytesTotal = Math.max(manager.bytesExpected, state.bytesLoaded);
+  const ratio = state.bytesTotal > 0 ? state.bytesLoaded / state.bytesTotal : 0;
+  fillEl.style.width = `${Math.min(100, ratio * 100).toFixed(1)}%`;
+  phaseEl.textContent = state.phase;
+  statsEl.textContent =
+    `files ${manager.loadedItems}/${manager.totalItems} · cache ${state.cacheHits}\n` +
+    `bytes ${(state.bytesLoaded / 1024).toFixed(1)} / ${(state.bytesTotal / 1024).toFixed(1)} KB\n` +
+    `fetches ${state.fetches} · errors ${state.failed} · aborted ${state.aborted}`;
+  const busy = manager.isBusy;
+  reloadBtn.disabled = busy || state.phase === 'loading';
+  cancelBtn.disabled = !busy;
+  clearBtn.disabled = busy || manager.cachedCount === 0;
+}
+
+async function loadAll({ intoScene = true } = {}) {
+  if (manager.isBusy) return;
+  state.phase = 'loading';
+  state.failed = 0;
+  state.aborted = 0;
+  sync();
+  const results = await Promise.allSettled(assets.map((url) => manager.load(url)));
+  state.fetches = fetches;
+  state.cacheHits = manager.cacheHitsCount;
+  if (results.some((result) => result.status === 'rejected' && result.reason?.name === 'AbortError')) {
+    state.phase = 'cancelled';
+  } else if (results.some((result) => result.status === 'rejected')) {
+    state.phase = 'failed';
+  } else {
+    state.phase = 'ready';
+    fillEl.style.width = '100%';
+    if (intoScene && !state.visibleLoaded) {
+      const first = results[0];
+      if (first.status === 'fulfilled') {
+        engine.load_gltf(new Uint8Array(first.value));
+        state.visibleLoaded = true;
+      }
+    }
+  }
+  sync();
+}
+
+reloadBtn.addEventListener('click', () => {
+  loadAll({ intoScene: false });
+});
+cancelBtn.addEventListener('click', () => {
+  manager.abortAll();
+});
+clearBtn.addEventListener('click', () => {
+  manager.clearCache();
+  state.cacheHits = 0;
+  sync();
+});
+
+let frames = 0;
+let last = performance.now();
+function frame(now) {
+  engine.render(now);
+  frames += 1;
+  if (now - last >= 500) {
+    frames = 0;
+    last = now;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+sync();
+booting = loadAll();
+
+window.__boxengine = engine;
+window.__loading = {
+  manager,
+  state,
+  assets,
+  loadAll,
+  reload: () => loadAll({ intoScene: false }),
+  cancel: () => manager.abortAll(),
+  clearCache: () => manager.clearCache(),
+  setHold: (value) => {
+    holdRequests = value;
+  },
+  ready: () => booting,
+};
+</script>
+</body>
+</html>

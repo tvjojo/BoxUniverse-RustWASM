@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 高级阴影系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ffd700;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+        }
+        #controls h3 { color: #ffd700; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ffd700; float: right; }
+        .shadow-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,215,0,0.2);
+            border: 1px solid #ffd700;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .shadow-btn:hover { background: rgba(255,215,0,0.4); }
+        .shadow-btn.active { background: rgba(255,215,0,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #ffd700; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌓 高级阴影系统</div>
+            
+            <div id="controls">
+                <h3>🎛️ 阴影设置</h3>
+                <div class="control-group">
+                    <label>阴影分辨率 <span class="value" id="shadowResVal">2048</span></label>
+                    <input type="range" min="512" max="4096" step="512" value="2048" id="shadowResSlider">
+                </div>
+                <div class="control-group">
+                    <label>阴影偏移 <span class="value" id="shadowBiasVal">0.005</span></label>
+                    <input type="range" min="0" max="0.02" step="0.001" value="0.005" id="shadowBiasSlider">
+                </div>
+                <div class="control-group">
+                    <label>阴影强度 <span class="value" id="shadowStrVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="shadowStrSlider">
+                </div>
+                <div class="control-group">
+                    <label>PCF半径 <span class="value" id="pcfRadiusVal">1.0</span></label>
+                    <input type="range" min="0" max="3" step="0.1" value="1" id="pcfRadiusSlider">
+                </div>
+                <button class="shadow-btn active" onclick="setShadowType('hard')">硬阴影</button>
+                <button class="shadow-btn" onclick="setShadowType('soft')">软阴影</button>
+                <button class="shadow-btn" onclick="setShadowType('pcf')">PCF滤波</button>
+                <button class="shadow-btn" onclick="setShadowType('vsm')">VSM</button>
+                <button class="shadow-btn" onclick="toggleCSM()">级联阴影</button>
+                <button class="shadow-btn" onclick="toggleDebug()">阴影贴图预览</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#ffd700; margin-bottom:8px;">📊 阴影统计</h3>
+                <div class="stat-row"><span class="stat-label">类型: </span><span class="stat-value" id="shadowType">PCF</span></div>
+                <div class="stat-row"><span class="stat-label">分辨率: </span><span class="stat-value" id="shadowRes">2048</span></div>
+                <div class="stat-row"><span class="stat-label">级联数: </span><span class="stat-value" id="cascadeCount">1</span></div>
+                <div class="stat-row"><span class="stat-label">Draw Calls: </span><span class="stat-value" id="shadowDraws">0</span></div>
+            </div>
+            
+            <div id="info">多种阴影技术 | 级联阴影映射 | PCF/VSM滤波</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let sunLight;
+        let shadowType = 'pcf';
+        let shadowResolution = 2048;
+        let shadowBias = 0.005;
+        let shadowStrength = 0.5;
+        let pcfRadius = 1.0;
+        let csmEnabled = false;
+        let cascadeCount = 1;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(5, 5, 5);
+            cam.lookAt(0, 0, 0);
+
+            // Sun light with shadows
+            sunLight = scene.createLight('sun', 'directional');
+            sunLight.setDirection(-1, -2, -1);
+            sunLight.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sunLight.setIntensity(1.5);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.3);
+
+            // Create scene
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Animate sun
+                const time = performance.now() * 0.0002;
+                sunLight.setDirection(
+                    Math.cos(time) * 2,
+                    -2,
+                    Math.sin(time) * 2
+                );
+                
+                // Camera orbit
+                const camAngle = time * 0.5;
+                cam.setPosition(Math.sin(camAngle) * 8, 5, Math.cos(camAngle) * 8);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createScene() {
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 0.1, 20);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.32, 0.35));
+            ground.setMaterial(groundMat);
+
+            // Objects to cast shadows
+            const objects = [
+                { pos: [0, 0.5, 0], scale: [1, 1, 1], color: [0.8, 0.2, 0.2] },
+                { pos: [2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.8, 0.2] },
+                { pos: [-2, 0.5, -2], scale: [0.6, 1.2, 0.6], color: [0.2, 0.2, 0.8] },
+                { pos: [2, 0.5, -2], scale: [0.7, 0.7, 0.7], color: [0.8, 0.8, 0.2] },
+                { pos: [-2, 0.5, 2], scale: [0.9, 0.9, 0.9], color: [0.8, 0.2, 0.8] },
+                { pos: [0, 1.5, 0], scale: [0.3, 1, 0.3], color: [0.5, 0.5, 0.5] },
+                { pos: [3, 0.5, 0], scale: [0.5, 2, 0.5], color: [0.6, 0.4, 0.2] },
+                { pos: [-3, 0.5, 0], scale: [0.5, 2, 0.5], color: [0.4, 0.6, 0.2] }
+            ];
+
+            objects.forEach((obj, i) => {
+                const mesh = scene.createMesh('shadow_obj_' + i);
+                mesh.setPosition(obj.pos[0], obj.pos[1], obj.pos[2]);
+                mesh.setScale(obj.scale[0], obj.scale[1], obj.scale[2]);
+                const mat = new BoxEngine.Material('shadow_mat_' + i);
+                mat.setColor(new BoxEngine.Color(obj.color[0], obj.color[1], obj.color[2]));
+                mesh.setMaterial(mat);
+            });
+        }
+
+        function setShadowType(type) {
+            shadowType = type;
+            document.querySelectorAll('.shadow-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            document.getElementById('shadowType').textContent = type.toUpperCase();
+        }
+
+        function toggleCSM() {
+            csmEnabled = !csmEnabled;
+            cascadeCount = csmEnabled ? 4 : 1;
+            document.getElementById('cascadeCount').textContent = cascadeCount;
+            event.target.classList.toggle('active', csmEnabled);
+        }
+
+        function toggleDebug() {
+            event.target.classList.toggle('active');
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('shadowResSlider').addEventListener('input', (e) => {
+                shadowResolution = parseInt(e.target.value);
+                document.getElementById('shadowResVal').textContent = shadowResolution;
+                document.getElementById('shadowRes').textContent = shadowResolution;
+            });
+
+            document.getElementById('shadowBiasSlider').addEventListener('input', (e) => {
+                shadowBias = parseFloat(e.target.value);
+                document.getElementById('shadowBiasVal').textContent = shadowBias.toFixed(3);
+            });
+
+            document.getElementById('shadowStrSlider').addEventListener('input', (e) => {
+                shadowStrength = parseFloat(e.target.value);
+                document.getElementById('shadowStrVal').textContent = shadowStrength.toFixed(2);
+            });
+
+            document.getElementById('pcfRadiusSlider').addEventListener('input', (e) => {
+                pcfRadius = parseFloat(e.target.value);
+                document.getElementById('pcfRadiusVal').textContent = pcfRadius.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+[package]
+name = "boxengine-random"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministic seeded RNG streams for BoxEngine (SplitMix64 + fork-able substreams; ported from BoxUniverse)"
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

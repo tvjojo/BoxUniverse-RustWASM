@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3 · Rust WebGL2 · Cascaded Shadow Maps</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const params = new URLSearchParams(location.search);
+const initialCascades = Math.min(4, Math.max(1, Number(params.get('cascades')) || 4));
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+// A raised camera looking down a long corridor keeps the far slabs and their
+// shadows on screen while still showing the near cascade.
+engine.set_camera(0, 34, 52, 0, 0, -72);
+engine.set_camera_fov(50);
+engine.set_ambient_color(0.11, 0.11, 0.14);
+
+// A 400-unit ground plane: geometry far beyond the P1 demo's 18 units.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, -80);
+engine.set_scale('ground', 400, 1, 400);
+engine.set_color('ground', 0.5, 0.5, 0.54, 1);
+
+// Pillars recede to -184 so the far cascade has real casters to resolve.
+const shapes = ['box', 'cylinder', 'box', 'cone'];
+for (let i = 0; i < 24; i += 1) {
+  const name = `pillar_${i}`;
+  const kind = shapes[i % shapes.length];
+  const height = 5 + (i % 4) * 1.6;
+  const x = i % 2 === 0 ? -5 : 5;
+  const z = 4 - i * 8;
+  engine.create_mesh(name, kind);
+  engine.set_position(name, x, -1 + height * 0.5, z);
+  engine.set_scale(name, 1.7, height, 1.7);
+  const warm = [0.85, 0.34, 0.24];
+  const cool = [0.28, 0.52, 0.86];
+  const c = i % 2 === 0 ? warm : cool;
+  engine.set_color(name, c[0], c[1], c[2], 1);
+}
+
+// Four tall blocks break up the silhouette and throw long shadows.
+for (let i = 0; i < 4; i += 1) {
+  const name = `tower_${i}`;
+  const z = -24 - i * 46;
+  engine.create_mesh(name, 'box');
+  engine.set_position(name, 0, 3, z);
+  engine.set_scale(name, 3.2, 8, 3.2);
+  engine.set_color(name, 0.9, 0.78, 0.38, 1);
+}
+
+// Wide slabs at increasing depths give the far cascades large, readable
+// shadow edges instead of only the tiny distant pillars.
+for (let i = 0; i < 3; i += 1) {
+  const name = `slab_${i}`;
+  const z = -58 - i * 52;
+  engine.create_mesh(name, 'box');
+  engine.set_position(name, 0, 0.2, z);
+  engine.set_scale(name, 26, 2.4, 3.5);
+  engine.set_color(name, 0.62, 0.66, 0.72, 1);
+}
+
+// A low sun from the upper left; the shadows stretch across the corridor.
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.95, 0.55, 0);
+engine.set_color('sun', 1.0, 0.95, 0.86, 1);
+engine.set_light_intensity('sun', 1.5);
+
+engine.set_shadow_distance(220);
+engine.set_shadow_cascades(initialCascades);
+const enabled = engine.set_shadows_enabled(true);
+
+window.__boxengine = engine;
+window.__csm = {
+  setCascades(count) {
+    return engine.set_shadow_cascades(count);
+  },
+  setDistance(value) {
+    return engine.set_shadow_distance(value);
+  },
+  report() {
+    return {
+      cascades: engine.shadow_cascades(),
+      distance: engine.shadow_distance(),
+      enabled: engine.shadows_enabled(),
+      requested: enabled,
+      info: Array.from(engine.renderer_info()),
+      stats: Array.from(engine.scene_stats()),
+      programs: engine.shader_program_count(),
+      draws: engine.last_draw_ms(),
+    };
+  },
+};
+
+function frame(now) {
+  engine.render(now);
+  const stats = engine.scene_stats();
+  const report = window.__csm.report();
+  hud.textContent =
+    `demo        ${engine.demo()}   CSM\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `shadows     ${report.enabled ? 'on' : 'off'}   cascades ${report.cascades}\n` +
+    `distance    ${report.distance.toFixed(0)}   programs ${report.programs}\n` +
+    `draw        ${report.draws.toFixed(3)} ms\n` +
+    `objects     ${engine.object_count()}   lights ${engine.light_count()}\n` +
+    `draw calls  ${stats[0]}   culled ${stats[1]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

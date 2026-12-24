@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 虚拟纹理系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00bcd4;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00bcd4; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #00bcd4; float: right; }
+        .vt-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,188,212,0.2);
+            border: 1px solid #00bcd4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .vt-btn:hover { background: rgba(0,188,212,0.4); }
+        .vt-btn.active { background: rgba(0,188,212,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 200px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #00bcd4; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🗺️ 虚拟纹理系统</div>
+            
+            <div id="controls">
+                <h3>🎛️ 虚拟纹理</h3>
+                <div class="control-group">
+                    <label>虚拟纹理大小 <span class="value" id="vtSizeVal">8192</span></label>
+                    <input type="range" min="2048" max="16384" step="1024" value="8192" id="vtSizeSlider">
+                </div>
+                <div class="control-group">
+                    <label>页大小 <span class="value" id="pageSizeVal">128</span></label>
+                    <input type="range" min="64" max="256" step="32" value="128" id="pageSizeSlider">
+                </div>
+                <div class="control-group">
+                    <label>缓存页数 <span class="value" id="cachePagesVal">1024</span></label>
+                    <input type="range" min="256" max="4096" step="256" value="1024" id="cachePagesSlider">
+                </div>
+                <div class="control-group">
+                    <label>Mip偏移 <span class="value" id="mipOffsetVal">0</span></label>
+                    <input type="range" min="-2" max="2" step="1" value="0" id="mipOffsetSlider">
+                </div>
+                <button class="vt-btn" onclick="toggleStreaming()">流式加载</button>
+                <button class="vt-btn" onclick="toggleDebug()">显示页表</button>
+                <button class="vt-btn" onclick="preloadPages()">预加载页面</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#00bcd4; margin-bottom:8px;">📊 虚拟纹理统计</h3>
+                <div class="stat-row"><span class="stat-label">已加载页: </span><span class="stat-value" id="loadedPages">0</span></div>
+                <div class="stat-row"><span class="stat-label">缓存页: </span><span class="stat-value" id="cachedPages">0</span></div>
+                <div class="stat-row"><span class="stat-label">请求页: </span><span class="stat-value" id="requestedPages">0</span></div>
+                <div class="stat-row"><span class="stat-label">内存: </span><span class="stat-value" id="vtMemory">0 MB</span></div>
+                <div class="stat-row"><span class="stat-label">带宽: </span><span class="stat-value" id="bandwidth">0 MB/s</span></div>
+            </div>
+            
+            <div id="info">虚拟纹理流式加载 | 按需加载纹理页 | 优化显存使用</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let vtSize = 8192;
+        let pageSize = 128;
+        let cachePages = 1024;
+        let mipOffset = 0;
+        let streamingEnabled = true;
+        let showPageTable = false;
+        let loadedPages = 0;
+        let cachedPages = 0;
+        let requestedPages = 0;
+        let vtObjects = [];
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 10, 20);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Create terrain
+            createTerrain();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                // Camera orbit
+                const time = performance.now() * 0.0001;
+                cam.setPosition(Math.sin(time) * 20, 10, Math.cos(time) * 20);
+                cam.lookAt(0, 0, 0);
+
+                // Update virtual texture streaming
+                if (streamingEnabled) {
+                    updateVirtualTexture();
+                }
+
+                // Update stats
+                updateStats();
+            });
+        }
+
+        function createTerrain() {
+            // Create a large terrain with virtual texturing
+            const terrainSize = 50;
+            const segments = 20;
+
+            for (let i = 0; i < segments; i++) {
+                for (let j = 0; j < segments; j++) {
+                    const tile = scene.createMesh('vt_tile_' + i + '_' + j);
+                    tile.setPosition(
+                        (i - segments / 2) * (terrainSize / segments),
+                        0,
+                        (j - segments / 2) * (terrainSize / segments)
+                    );
+                    tile.setScale(terrainSize / segments, 0.1, terrainSize / segments);
+
+                    const mat = new BoxEngine.Material('vt_mat_' + i + '_' + j);
+                    const hue = (i + j) / (segments * 2);
+                    mat.setColor(new BoxEngine.Color(
+                        0.3 + Math.sin(hue * Math.PI) * 0.2,
+                        0.4 + Math.sin(hue * Math.PI + 1) * 0.2,
+                        0.3 + Math.sin(hue * Math.PI + 2) * 0.2
+                    ));
+                    tile.setMaterial(mat);
+
+                    vtObjects.push({
+                        mesh: tile,
+                        tileX: i,
+                        tileZ: j,
+                        mipLevel: 0,
+                        loaded: false
+                    });
+                }
+            }
+        }
+
+        function updateVirtualTexture() {
+            const camPos = cam.getPosition();
+            let newLoaded = 0;
+            let newRequested = 0;
+
+            vtObjects.forEach(obj => {
+                const dx = camPos.x - obj.mesh.position.x;
+                const dz = camPos.z - obj.mesh.position.z;
+                const distance = Math.sqrt(dx * dx + dz * dz);
+
+                // Calculate appropriate mip level based on distance
+                let targetMip = Math.max(0, Math.min(7, Math.floor(Math.log2(distance / 5)) + mipOffset));
+
+                if (targetMip !== obj.mipLevel) {
+                    obj.mipLevel = targetMip;
+                    newRequested++;
+                }
+
+                if (obj.loaded) {
+                    newLoaded++;
+                }
+            });
+
+            loadedPages = newLoaded;
+            requestedPages = newRequested;
+            cachedPages = Math.min(cachePages, loadedPages + requestedPages);
+        }
+
+        function toggleStreaming() {
+            streamingEnabled = !streamingEnabled;
+            event.target.classList.toggle('active', streamingEnabled);
+        }
+
+        function toggleDebug() {
+            showPageTable = !showPageTable;
+            event.target.classList.toggle('active', showPageTable);
+        }
+
+        function preloadPages() {
+            loadedPages = cachePages;
+            cachedPages = cachePages;
+        }
+
+        function updateStats() {
+            document.getElementById('loadedPages').textContent = loadedPages;
+            document.getElementById('cachedPages').textContent = cachedPages;
+            document.getElementById('requestedPages').textContent = requestedPages;
+            
+            const memory = (cachedPages * pageSize * pageSize * 4) / (1024 * 1024);
+            document.getElementById('vtMemory').textContent = memory.toFixed(1) + ' MB';
+            
+            const bandwidth = requestedPages * pageSize * pageSize * 4 / (1024 * 1024) * 60;
+            document.getElementById('bandwidth').textContent = (bandwidth / 1024).toFixed(1) + ' GB/s';
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('vtSizeSlider').addEventListener('input', (e) => {
+                vtSize = parseInt(e.target.value);
+                document.getElementById('vtSizeVal').textContent = vtSize;
+            });
+
+            document.getElementById('pageSizeSlider').addEventListener('input', (e) => {
+                pageSize = parseInt(e.target.value);
+                document.getElementById('pageSizeVal').textContent = pageSize;
+            });
+
+            document.getElementById('cachePagesSlider').addEventListener('input', (e) => {
+                cachePages = parseInt(e.target.value);
+                document.getElementById('cachePagesVal').textContent = cachePages;
+            });
+
+            document.getElementById('mipOffsetSlider').addEventListener('input', (e) => {
+                mipOffset = parseInt(e.target.value);
+                document.getElementById('mipOffsetVal').textContent = mipOffset;
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

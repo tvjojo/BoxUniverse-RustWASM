@@ -1,0 +1,24 @@
+[package]
+name = "boxengine-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "BoxEngine render: renderer abstraction for WebGPU/WebGL"
+
+[dependencies]
+boxengine-core = { path = "../boxengine-core" }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "1"
+
+# 渲染后端
+wgpu = { workspace = true, optional = true }
+glow = { workspace = true, optional = true }
+
+[features]
+default = ["webgpu"]
+webgpu = ["dep:wgpu"]
+webgl = ["dep:glow"]

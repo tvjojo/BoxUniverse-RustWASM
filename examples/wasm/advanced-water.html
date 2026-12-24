@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 高级水面系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: linear-gradient(180deg, #87ceeb 0%, #1e3c72 100%); 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #00bcd4;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 240px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #00bcd4; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #00bcd4; float: right; }
+        .water-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(0,188,212,0.2);
+            border: 1px solid #00bcd4;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .water-btn:hover { background: rgba(0,188,212,0.4); }
+        .water-btn.active { background: rgba(0,188,212,0.6); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: rgba(255,255,255,0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🌊 高级水面系统</div>
+            
+            <div id="controls">
+                <h3>🎛️ 水面参数</h3>
+                <div class="control-group">
+                    <label>波浪高度 <span class="value" id="waveHeightVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="waveHeightSlider">
+                </div>
+                <div class="control-group">
+                    <label>波浪速度 <span class="value" id="waveSpeedVal">1.0</span></label>
+                    <input type="range" min="0" max="3" step="0.1" value="1" id="waveSpeedSlider">
+                </div>
+                <div class="control-group">
+                    <label>反射强度 <span class="value" id="reflectVal">0.8</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.8" id="reflectSlider">
+                </div>
+                <div class="control-group">
+                    <label>折射率 <span class="value" id="refractVal">1.33</span></label>
+                    <input type="range" min="1" max="2" step="0.01" value="1.33" id="refractSlider">
+                </div>
+                <div class="control-group">
+                    <label>透明度 <span class="value" id="opacityVal">0.9</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.9" id="opacitySlider">
+                </div>
+                <div class="control-group">
+                    <label>菲涅尔效应 <span class="value" id="fresnelVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="fresnelSlider">
+                </div>
+                <div class="control-group">
+                    <label>法线强度 <span class="value" id="normalVal">1.0</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="1" id="normalSlider">
+                </div>
+                <button class="water-btn" onclick="toggleReflection()">反射</button>
+                <button class="water-btn" onclick="toggleRefraction()">折射</button>
+                <button class="water-btn" onclick="toggleCaustics()">焦散</button>
+                <button class="water-btn" onclick="toggleFoam()">泡沫</button>
+            </div>
+            
+            <div id="info">拖拽旋转视角 | 调节水面参数 | 开关反射/折射效果</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let waterMesh = null;
+        let waveHeight = 0.5;
+        let waveSpeed = 1.0;
+        let reflectionStrength = 0.8;
+        let refractionIndex = 1.33;
+        let waterOpacity = 0.9;
+        let fresnelStrength = 0.5;
+        let normalStrength = 1.0;
+        let reflectionEnabled = true;
+        let refractionEnabled = true;
+        let causticsEnabled = false;
+        let foamEnabled = true;
+        let time = 0;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 4, 8);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -0.5, -0.5);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.5);
+
+            // Create water
+            createWater();
+
+            // Create scene objects
+            createScene();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001 * waveSpeed;
+                
+                // Camera orbit
+                const camAngle = time * 0.1;
+                cam.setPosition(Math.sin(camAngle) * 10, 4, Math.cos(camAngle) * 10);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createWater() {
+            waterMesh = scene.createMesh('water');
+            waterMesh.setPosition(0, 0, 0);
+            waterMesh.setScale(100, 1, 100);
+            
+            const waterMat = new BoxEngine.Material('waterMat');
+            waterMat.setColor(new BoxEngine.Color(0.1, 0.3, 0.5));
+            waterMat.setOpacity(waterOpacity);
+            waterMesh.setMaterial(waterMat);
+        }
+
+        function createScene() {
+            // Islands
+            const islandPositions = [
+                [-8, -0.2, -5],
+                [10, -0.2, 3],
+                [-3, -0.2, 8],
+                [6, -0.2, -8]
+            ];
+
+            islandPositions.forEach((pos, i) => {
+                const island = scene.createMesh('island_' + i);
+                island.setPosition(pos[0], pos[1], pos[2]);
+                island.setScale(3 + Math.random() * 2, 0.6, 3 + Math.random() * 2);
+                const islandMat = new BoxEngine.Material('islandMat_' + i);
+                islandMat.setColor(new BoxEngine.Color(0.9, 0.85, 0.7));
+                island.setMaterial(islandMat);
+
+                // Palm tree
+                const trunk = scene.createMesh('trunk_' + i);
+                trunk.setPosition(pos[0], pos[1] + 0.8, pos[2]);
+                trunk.setScale(0.2, 1.5, 0.2);
+                const trunkMat = new BoxEngine.Material('trunkMat_' + i);
+                trunkMat.setColor(new BoxEngine.Color(0.5, 0.3, 0.1));
+                trunk.setMaterial(trunkMat);
+
+                const leaves = scene.createMesh('leaves_' + i);
+                leaves.setPosition(pos[0], pos[1] + 1.8, pos[2]);
+                leaves.setScale(1.5, 0.4, 1.5);
+                const leavesMat = new BoxEngine.Material('leavesMat_' + i);
+                leavesMat.setColor(new BoxEngine.Color(0.2, 0.5, 0.1));
+                leaves.setMaterial(leavesMat);
+            });
+
+            // Rocks
+            for (let i = 0; i < 8; i++) {
+                const rock = scene.createMesh('rock_' + i);
+                rock.setPosition(
+                    (Math.random() - 0.5) * 30,
+                    -0.3,
+                    (Math.random() - 0.5) * 30
+                );
+                rock.setScale(0.5 + Math.random(), 0.3 + Math.random() * 0.5, 0.5 + Math.random());
+                const rockMat = new BoxEngine.Material('rockMat_' + i);
+                rockMat.setColor(new BoxEngine.Color(0.4, 0.38, 0.35));
+                rock.setMaterial(rockMat);
+            }
+
+            // Boats
+            const boatPositions = [[-5, 0.2, 2], [3, 0.2, -4]];
+            boatPositions.forEach((pos, i) => {
+                const boat = scene.createMesh('boat_' + i);
+                boat.setPosition(pos[0], pos[1], pos[2]);
+                boat.setScale(1, 0.4, 2);
+                const boatMat = new BoxEngine.Material('boatMat_' + i);
+                boatMat.setColor(new BoxEngine.Color(0.6, 0.4, 0.2));
+                boat.setMaterial(boatMat);
+            });
+        }
+
+        function toggleReflection() { reflectionEnabled = !reflectionEnabled; event.target.classList.toggle('active', reflectionEnabled); }
+        function toggleRefraction() { refractionEnabled = !refractionEnabled; event.target.classList.toggle('active', refractionEnabled); }
+        function toggleCaustics() { causticsEnabled = !causticsEnabled; event.target.classList.toggle('active', causticsEnabled); }
+        function toggleFoam() { foamEnabled = !foamEnabled; event.target.classList.toggle('active', foamEnabled); }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('waveHeightSlider').addEventListener('input', (e) => {
+                waveHeight = parseFloat(e.target.value);
+                document.getElementById('waveHeightVal').textContent = waveHeight.toFixed(1);
+            });
+
+            document.getElementById('waveSpeedSlider').addEventListener('input', (e) => {
+                waveSpeed = parseFloat(e.target.value);
+                document.getElementById('waveSpeedVal').textContent = waveSpeed.toFixed(1);
+            });
+
+            document.getElementById('reflectSlider').addEventListener('input', (e) => {
+                reflectionStrength = parseFloat(e.target.value);
+                document.getElementById('reflectVal').textContent = reflectionStrength.toFixed(2);
+            });
+
+            document.getElementById('refractSlider').addEventListener('input', (e) => {
+                refractionIndex = parseFloat(e.target.value);
+                document.getElementById('refractVal').textContent = refractionIndex.toFixed(2);
+            });
+
+            document.getElementById('opacitySlider').addEventListener('input', (e) => {
+                waterOpacity = parseFloat(e.target.value);
+                document.getElementById('opacityVal').textContent = waterOpacity.toFixed(2);
+            });
+
+            document.getElementById('fresnelSlider').addEventListener('input', (e) => {
+                fresnelStrength = parseFloat(e.target.value);
+                document.getElementById('fresnelVal').textContent = fresnelStrength.toFixed(2);
+            });
+
+            document.getElementById('normalSlider').addEventListener('input', (e) => {
+                normalStrength = parseFloat(e.target.value);
+                document.getElementById('normalVal').textContent = normalStrength.toFixed(1);
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1 · Rust WebGL2 · Multi Lights</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 6, 16, 0, 1.5, 0);
+engine.set_camera_fov(45);
+
+// Ground + a row of objects for the lights to hit.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, 0);
+engine.set_scale('ground', 40, 1, 40);
+engine.set_color('ground', 0.35, 0.35, 0.38, 1);
+
+const shapes = ['box', 'sphere', 'cylinder', 'cone', 'torus', 'capsule'];
+shapes.forEach((kind, i) => {
+  const name = `prop_${kind}`;
+  engine.create_mesh(name, kind);
+  engine.set_position(name, (i - (shapes.length - 1) / 2) * 2.4, 0.4, 0);
+  engine.set_scale(name, 1.6, 1.6, 1.6);
+  engine.set_color(name, 0.85, 0.85, 0.85, 1);
+});
+
+// --- Lights ---------------------------------------------------------------
+// 1. Directional "sun" from the upper left.
+engine.create_light('sun', 'directional');
+engine.set_position('sun', 0, 10, 0);
+engine.set_rotation('sun', -0.9, 0.6, 0); // aims local -Z down-left
+engine.set_color('sun', 1.0, 0.96, 0.88, 1);
+engine.set_light_intensity('sun', 0.55);
+
+// 2. Red point light on the left.
+engine.create_light('red_point', 'point');
+engine.set_position('red_point', -6, 2.5, 3);
+engine.set_color('red_point', 1.0, 0.15, 0.1, 1);
+engine.set_light_intensity('red_point', 6.0);
+engine.set_light_range('red_point', 14);
+
+// 3. Blue point light on the right.
+engine.create_light('blue_point', 'point');
+engine.set_position('blue_point', 6, 2.5, 3);
+engine.set_color('blue_point', 0.1, 0.35, 1.0, 1);
+engine.set_light_intensity('blue_point', 6.0);
+engine.set_light_range('blue_point', 14);
+
+// 4. Green spot from above, aimed at the middle prop.
+engine.create_light('green_spot', 'spot');
+engine.set_position('green_spot', 0, 9, 0);
+engine.set_rotation('green_spot', -Math.PI / 2, 0, 0);
+engine.set_color('green_spot', 0.2, 1.0, 0.35, 1);
+engine.set_light_intensity('green_spot', 40.0);
+engine.set_light_range('green_spot', 24);
+engine.set_light_cone_degrees('green_spot', 14, 30);
+
+// 5. Hemisphere fill (sky/ground ambient).
+engine.create_light('sky', 'hemisphere');
+engine.set_color('sky', 0.25, 0.32, 0.45, 1);
+engine.set_light_ground('sky', 0.18, 0.14, 0.12);
+engine.set_light_intensity('sky', 0.6);
+
+window.__boxengine = engine;
+
+function frame(now) {
+  engine.render(now);
+  const stats = engine.scene_stats();
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `lights      ${engine.light_count()}\n` +
+    `draw        ${engine.last_draw_ms().toFixed(3)} ms\n` +
+    `fps         ${engine.fps().toFixed(1)}\n` +
+    `objects     ${engine.object_count()}\n` +
+    `draw calls  ${stats[0]}   culled ${stats[1]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine 历史 TS 路径 — 纹理绑定 + PBR + 阴影</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0b0d14; color: #e6e8ee; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 300px; padding: 20px; background: rgba(18, 20, 30, 0.96); border-right: 1px solid rgba(255,255,255,0.1); overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 17px; color: #62b6ff; margin-bottom: 8px; }
+        p { font-size: 12px; line-height: 1.6; color: #9aa3b4; margin-bottom: 16px; }
+        h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #7f8aa0; margin: 18px 0 8px; }
+        button { width: 100%; padding: 9px; margin: 5px 0; background: rgba(98,182,255,0.14); color: #8ccaff; border: 1px solid rgba(98,182,255,0.35); border-radius: 6px; cursor: pointer; font-size: 13px; text-align: left; }
+        button.active { background: rgba(98,182,255,0.32); color: #fff; }
+        label { display: flex; justify-content: space-between; font-size: 12px; color: #c3cbd8; margin: 10px 0 4px; }
+        input[type=range] { width: 100%; }
+        #stats { position: absolute; top: 12px; right: 12px; padding: 8px 12px; border-radius: 6px; background: rgba(0,0,0,0.65); font: 12px/1.5 monospace; color: #a9d8ff; }
+        code { color: #8ccaff; }
+        body.embed #sidebar, body.embed #stats { display: none; }
+    </style>
+</head>
+<body>
+<div id="container">
+    <div id="sidebar">
+        <h1>历史 TS 路径 · 纹理 + PBR + 阴影</h1>
+        <p>基础色纹理通过 <code>engine.createTexture()</code> 与 <code>material.setMap()</code> 接入 Cook-Torrance GGX PBR，支持 UV repeat/offset 与方向光 3×3 PCF 阴影。纹理由 Canvas2D 程序化生成，非外部资源。</p>
+        <h2>基础色贴图</h2>
+        <button id="texChecker" class="active">棋盘格 (checker)</button>
+        <button id="texBricks">砖墙 (bricks)</button>
+        <button id="texStripes">彩色条纹 (stripes)</button>
+        <button id="texNone">无纹理 (solid color)</button>
+        <h2>UV 重复</h2>
+        <label>Repeat <span id="repeatVal">2</span></label>
+        <input id="repeat" type="range" min="1" max="6" step="1" value="2">
+        <h2>渲染管线</h2>
+        <button id="togglePbr" class="active">PBR：开启</button>
+        <button id="toggleShadow" class="active">方向光阴影：开启</button>
+        <h2>诊断</h2>
+        <div id="diag" style="font:12px/1.6 monospace;color:#8fa0b8"></div>
+    </div>
+    <div id="viewport">
+        <canvas id="canvas3d"></canvas>
+        <div id="stats">initializing…</div>
+    </div>
+</div>
+<script src="../../js/dist/boxengine-browser.js"></script>
+<script>
+(async function () {
+    const embedded = new URLSearchParams(location.search).has('embed');
+    if (embedded) document.body.classList.add('embed');
+    const engine = new BoxEngine('canvas3d');
+    await engine.initialize();
+    const scene = engine.createScene('main');
+
+    const cam = scene.createCamera('main');
+    cam.setPosition(7, 5.5, 9);
+    cam.setTarget(0, 1, 0);
+    cam.setPerspective(45, 0.1, 200);
+
+    const sun = scene.createLight('sun', 'directional');
+    sun.setDirection(-1, -2, -1);
+    sun.setColor(1, 0.96, 0.88);
+    sun.setIntensity(2.2);
+    sun.setCastShadow(true);
+
+    const fill = scene.createLight('fill', 'point');
+    fill.setPosition(-5, 4, -4);
+    fill.setColor(0.5, 0.65, 1.0);
+    fill.setIntensity(0.5);
+
+    // Procedural textures painted on a 2D canvas — no external assets, no JS GL calls.
+    function paintTexture(kind) {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d');
+        if (kind === 'checker') {
+            for (let y = 0; y < 4; y++) {
+                for (let x = 0; x < 4; x++) {
+                    ctx.fillStyle = (x + y) % 2 === 0 ? '#f2f2f2' : '#263248';
+                    ctx.fillRect(x * 64, y * 64, 64, 64);
+                }
+            }
+        } else if (kind === 'bricks') {
+            ctx.fillStyle = '#4c443e';
+            ctx.fillRect(0, 0, 256, 256);
+            for (let row = 0; row < 8; row++) {
+                const offset = (row % 2) * 32;
+                for (let col = -1; col < 5; col++) {
+                    ctx.fillStyle = (row + col) % 3 === 0 ? '#b56348' : '#a2543c';
+                    ctx.fillRect(col * 64 + offset + 2, row * 32 + 2, 60, 28);
+                }
+            }
+        } else {
+            const colors = ['#e85d5d', '#f0c85a', '#58c98a', '#5ba8f0'];
+            for (let i = 0; i < 4; i++) {
+                ctx.fillStyle = colors[i];
+                ctx.fillRect(i * 64, 0, 64, 256);
+            }
+            ctx.fillStyle = 'rgba(0,0,0,0.28)';
+            for (let y = 0; y < 256; y += 32) ctx.fillRect(0, y, 256, 8);
+        }
+        return c;
+    }
+
+    const checkerCanvas = paintTexture('checker');
+    const groundTex = engine.createTexture();
+    groundTex.loadFromCanvas(checkerCanvas);
+    groundTex.setRepeat(8, 8);
+
+    const canvases = {
+        checker: checkerCanvas,
+        bricks: paintTexture('bricks'),
+        stripes: paintTexture('stripes'),
+    };
+    const heroTex = engine.createTexture();
+    const pillarTex = engine.createTexture();
+    pillarTex.loadFromCanvas(canvases.bricks);
+    pillarTex.setRepeat(2, 2);
+
+    const ground = scene.createMesh('ground');
+    ground.setGeometry(Geometry.box(18, 0.2, 18));
+    ground.setPosition(0, -0.1, 0);
+    ground.setColor(0.9, 0.9, 0.9, 1);
+    ground.getMaterial().setRoughness(0.85).setMetallic(0.0);
+    ground.getMaterial().setMap(groundTex);
+
+    const hero = scene.createMesh('hero');
+    hero.setGeometry(Geometry.sphere(1.05, 40, 24));
+    hero.setPosition(0, 1.05, 0);
+    hero.setColor(1, 1, 1, 1);
+    hero.getMaterial().setMetallic(0.35).setRoughness(0.35);
+    hero.getMaterial().setMap(heroTex);
+
+    const pillar = scene.createMesh('pillar');
+    pillar.setGeometry(Geometry.box(1.1, 3.0, 1.1));
+    pillar.setPosition(2.7, 1.5, -1.4);
+    pillar.setColor(1, 1, 1, 1);
+    pillar.getMaterial().setMetallic(0.2).setRoughness(0.5);
+    pillar.getMaterial().setMap(pillarTex);
+
+    let activeKind = 'checker';
+    let pbrOn = true;
+    let shadowOn = true;
+    let repeat = 2;
+
+    function apply() {
+        if (activeKind) {
+            heroTex.loadFromCanvas(canvases[activeKind]);
+            heroTex.setRepeat(repeat, repeat);
+        }
+        hero.getMaterial().setMap(activeKind ? heroTex : null);
+        document.getElementById('repeatVal').textContent = String(repeat);
+        for (const k of ['checker', 'bricks', 'stripes', 'none']) {
+            document.getElementById('tex' + k[0].toUpperCase() + k.slice(1)).classList.toggle(
+                'active', (k === 'none' ? !activeKind : activeKind === k));
+        }
+        document.getElementById('togglePbr').classList.toggle('active', pbrOn);
+        document.getElementById('togglePbr').textContent = 'PBR：' + (pbrOn ? '开启' : '关闭');
+        document.getElementById('toggleShadow').classList.toggle('active', shadowOn);
+        document.getElementById('toggleShadow').textContent = '方向光阴影：' + (shadowOn ? '开启' : '关闭');
+        engine.render();
+        updateDiag();
+    }
+
+    function updateDiag() {
+        const stats = engine.getShadowStats();
+        document.getElementById('diag').textContent =
+            'Texture: ' + (activeKind || 'none') + '\n' +
+            'PBR: ' + pbrOn + '\n' +
+            'Shadow: ' + shadowOn + '\n' +
+            'Bound albedo textures: ' + stats.boundTextures + '\n' +
+            'Shadow passes: ' + stats.passes;
+        document.getElementById('stats').textContent =
+            'WebGL2 · legacy TS · texture ' + (activeKind || 'off') + ' · repeat ' + repeat +
+            ' · PBR ' + (pbrOn ? 'on' : 'off') + ' · shadows ' + (shadowOn ? 'on' : 'off');
+    }
+
+    for (const kind of ['checker', 'bricks', 'stripes']) {
+        document.getElementById('tex' + kind[0].toUpperCase() + kind.slice(1)).addEventListener('click', function () {
+            activeKind = kind;
+            apply();
+        });
+    }
+    document.getElementById('texNone').addEventListener('click', function () {
+        activeKind = null;
+        apply();
+    });
+    document.getElementById('repeat').addEventListener('input', function (e) {
+        repeat = parseInt(e.target.value, 10);
+        apply();
+    });
+    document.getElementById('togglePbr').addEventListener('click', function () {
+        pbrOn = !pbrOn;
+        engine.setPbrEnabled(pbrOn);
+        apply();
+    });
+    document.getElementById('toggleShadow').addEventListener('click', function () {
+        shadowOn = !shadowOn;
+        engine.setShadowsEnabled(shadowOn);
+        apply();
+    });
+
+    apply();
+    requestAnimationFrame(function frame() {
+        engine.render();
+        requestAnimationFrame(frame);
+    });
+
+    window.__textureDemo = {
+        engine,
+        scene,
+        setTexture: function (kind) { activeKind = kind || null; apply(); },
+        setRepeat: function (n) { repeat = n; apply(); },
+        setPbr: function (v) { pbrOn = v; engine.setPbrEnabled(v); apply(); },
+        setShadows: function (v) { shadowOn = v; engine.setShadowsEnabled(v); apply(); },
+        getStats: function () { return engine.getShadowStats(); }
+    };
+})();
+</script>
+</body>
+</html>

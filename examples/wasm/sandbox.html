@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 沙盒建造</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+        }
+        #hud h2 { color: #ffcc00; font-size: 16px; margin-bottom: 8px; }
+        .stat { font-size: 13px; margin: 3px 0; }
+        .stat span { color: #00ff88; }
+        #toolbar {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+            background: rgba(0,0,0,0.8);
+            padding: 10px 15px;
+            border-radius: 10px;
+            pointer-events: auto;
+        }
+        .tool-btn {
+            width: 50px;
+            height: 50px;
+            border: 2px solid #444;
+            border-radius: 8px;
+            background: rgba(50,50,50,0.8);
+            color: white;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            transition: all 0.2s;
+        }
+        .tool-btn:hover, .tool-btn.active { border-color: #ffcc00; }
+        .tool-btn .icon { font-size: 20px; }
+        #colorPicker {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px;
+            border-radius: 10px;
+            pointer-events: auto;
+        }
+        #colorPicker h3 { font-size: 12px; color: #aaa; margin-bottom: 8px; }
+        .color-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 5px;
+        }
+        .color-btn {
+            width: 24px;
+            height: 24px;
+            border-radius: 4px;
+            border: 2px solid transparent;
+            cursor: pointer;
+        }
+        .color-btn:hover, .color-btn.active { border-color: white; }
+        #controls {
+            position: absolute;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 11px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <h2>🏗️ 沙盒建造</h2>
+                <div class="stat">方块: <span id="blocks">0</span></div>
+                <div class="stat">模式: <span id="mode">放置</span></div>
+            </div>
+            <div id="toolbar">
+                <button class="tool-btn active" onclick="setTool('place')">
+                    <span class="icon">🧱</span>
+                    <span>放置</span>
+                </button>
+                <button class="tool-btn" onclick="setTool('destroy')">
+                    <span class="icon">💥</span>
+                    <span>破坏</span>
+                </button>
+                <button class="tool-btn" onclick="setTool('paint')">
+                    <span class="icon">🎨</span>
+                    <span>涂色</span>
+                </button>
+                <button class="tool-btn" onclick="clearAll()">
+                    <span class="icon">🗑️</span>
+                    <span>清空</span>
+                </button>
+            </div>
+            <div id="colorPicker">
+                <h3>颜色</h3>
+                <div class="color-grid" id="colorGrid"></div>
+            </div>
+            <div id="controls">左键操作 | 右键旋转视角 | 滚轮缩放</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const GRID_SIZE = 16;
+        const BLOCK_SIZE = 1;
+
+        const COLORS = [
+            [0.8, 0.2, 0.2], [0.2, 0.8, 0.2], [0.2, 0.2, 0.8],
+            [0.8, 0.8, 0.2], [0.8, 0.2, 0.8], [0.2, 0.8, 0.8],
+            [0.9, 0.5, 0.2], [0.5, 0.3, 0.2], [0.6, 0.6, 0.6],
+            [1, 1, 1], [0.2, 0.2, 0.2], [0.5, 0.8, 0.5],
+            [0.8, 0.5, 0.8], [0.5, 0.5, 1], [1, 0.6, 0.6], [0.6, 1, 0.6]
+        ];
+
+        let blocks = [];
+        let currentTool = 'place';
+        let currentColor = 0;
+        let camera = { x: 8, y: 12, z: 20, targetX: 8, targetZ: 8 };
+        let engine, scene;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            const cam = scene.createCamera('main');
+            cam.setPosition(camera.x, camera.y, camera.z);
+            cam.lookAt(camera.targetX, 0, camera.targetZ);
+
+            scene.createLight('sun', 'directional').setDirection(-1, -3, -1);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(GRID_SIZE/2, -0.5, GRID_SIZE/2);
+            ground.setScale(GRID_SIZE, 1, GRID_SIZE);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.3, 0.5, 0.3));
+            ground.setMaterial(groundMat);
+
+            // Grid lines
+            for (let i = 0; i <= GRID_SIZE; i++) {
+                const hLine = scene.createMesh('hline' + i);
+                hLine.setPosition(GRID_SIZE/2, 0.01, i);
+                hLine.setScale(GRID_SIZE, 0.1, 0.05);
+                const hMat = new BoxEngine.Material('hlineMat' + i);
+                hMat.setColor(new BoxEngine.Color(0.4, 0.6, 0.4));
+                hLine.setMaterial(hMat);
+
+                const vLine = scene.createMesh('vline' + i);
+                vLine.setPosition(i, 0.01, GRID_SIZE/2);
+                vLine.setScale(0.05, 0.1, GRID_SIZE);
+                const vMat = new BoxEngine.Material('vlineMat' + i);
+                vMat.setColor(new BoxEngine.Color(0.4, 0.6, 0.4));
+                vLine.setMaterial(vMat);
+            }
+
+            // Color picker
+            const colorGrid = document.getElementById('colorGrid');
+            COLORS.forEach((c, i) => {
+                const btn = document.createElement('div');
+                btn.className = 'color-btn' + (i === 0 ? ' active' : '');
+                btn.style.background = `rgb(${c.map(v => v * 255).join(',')})`;
+                btn.onclick = () => {
+                    currentColor = i;
+                    document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                };
+                colorGrid.appendChild(btn);
+            });
+
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function setupInput() {
+            const canvas = document.getElementById('gameCanvas');
+            let dragging = false, lastX, lastY;
+
+            canvas.addEventListener('mousedown', (e) => {
+                if (e.button === 0) {
+                    placeBlock();
+                } else {
+                    dragging = true;
+                    lastX = e.clientX;
+                    lastY = e.clientY;
+                }
+            });
+
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    camera.targetX -= (e.clientX - lastX) * 0.05;
+                    camera.targetZ += (e.clientY - lastY) * 0.05;
+                    lastX = e.clientX;
+                    lastY = e.clientY;
+                }
+            });
+
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            canvas.addEventListener('wheel', (e) => {
+                camera.y = Math.max(5, Math.min(30, camera.y + e.deltaY * 0.05));
+            });
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+        }
+
+        function placeBlock() {
+            // Simple grid placement (center of view)
+            const x = Math.floor(camera.targetX) % GRID_SIZE;
+            const z = Math.floor(camera.targetZ) % GRID_SIZE;
+
+            if (currentTool === 'place') {
+                const key = `${x},${z}`;
+                if (blocks.find(b => b.key === key)) return;
+
+                const mesh = scene.createMesh('block_' + Date.now());
+                mesh.setPosition(x + 0.5, 0.5, z + 0.5);
+                mesh.setScale(BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+                const mat = new BoxEngine.Material('blockMat_' + Date.now());
+                mat.setColor(new BoxEngine.Color(...COLORS[currentColor]));
+                mesh.setMaterial(mat);
+
+                blocks.push({ key, mesh });
+                updateHUD();
+            } else if (currentTool === 'destroy') {
+                const key = `${x},${z}`;
+                const idx = blocks.findIndex(b => b.key === key);
+                if (idx !== -1) {
+                    blocks[idx].mesh.setScale(0, 0, 0);
+                    blocks.splice(idx, 1);
+                    updateHUD();
+                }
+            } else if (currentTool === 'paint') {
+                const key = `${x},${z}`;
+                const block = blocks.find(b => b.key === key);
+                if (block) {
+                    block.mesh.getMaterial().setColor(new BoxEngine.Color(...COLORS[currentColor]));
+                }
+            }
+        }
+
+        function setTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+            event.target.closest('.tool-btn').classList.add('active');
+            document.getElementById('mode').textContent = 
+                tool === 'place' ? '放置' : tool === 'destroy' ? '破坏' : '涂色';
+        }
+
+        function clearAll() {
+            blocks.forEach(b => b.mesh.setScale(0, 0, 0));
+            blocks = [];
+            updateHUD();
+        }
+
+        function update(time) {
+            // Camera orbit
+            camera.x += (camera.targetX - camera.x) * 0.05;
+            camera.z += (camera.targetZ - camera.z) * 0.05;
+
+            const cam = scene.getActiveCamera();
+            if (cam) {
+                cam.setPosition(camera.x, camera.y, camera.z);
+                cam.lookAt(camera.targetX, 0, camera.targetZ);
+            }
+        }
+
+        function updateHUD() {
+            document.getElementById('blocks').textContent = blocks.length;
+        }
+
+        init();
+    </script>
+</body>
+</html>

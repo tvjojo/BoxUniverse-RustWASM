@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine JS API + WASM 基础示例</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0a0a0f; 
+            color: #e0e0e0; 
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            overflow: hidden;
+        }
+        #container { 
+            display: flex; 
+            height: 100vh; 
+        }
+        #sidebar {
+            width: 320px;
+            background: rgba(20,20,30,0.95);
+            border-right: 1px solid rgba(255,255,255,0.1);
+            padding: 20px;
+            overflow-y: auto;
+        }
+        #viewport { 
+            flex: 1; 
+            position: relative; 
+        }
+        canvas { 
+            width: 100%; 
+            height: 100%; 
+            display: block; 
+        }
+        h1 { 
+            font-size: 18px; 
+            color: #2196F3; 
+            margin-bottom: 20px; 
+        }
+        h2 { 
+            font-size: 14px; 
+            color: #888; 
+            text-transform: uppercase; 
+            margin: 15px 0 10px; 
+        }
+        button { 
+            width: 100%; 
+            padding: 10px; 
+            margin: 5px 0; 
+            background: rgba(33,150,243,0.2); 
+            color: #2196F3; 
+            border: 1px solid rgba(33,150,243,0.3); 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 13px; 
+        }
+        button:hover { 
+            background: rgba(33,150,243,0.3); 
+        }
+        .separator { 
+            height: 1px; 
+            background: rgba(255,255,255,0.1); 
+            margin: 15px 0; 
+        }
+        .info { 
+            position: absolute; 
+            bottom: 10px; 
+            left: 50%; 
+            transform: translateX(-50%); 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 20px; 
+            border-radius: 6px; 
+            font-size: 13px; 
+            color: #888; 
+        }
+        .stats { 
+            position: absolute; 
+            top: 10px; 
+            right: 10px; 
+            background: rgba(0,0,0,0.7); 
+            padding: 10px 15px; 
+            border-radius: 6px; 
+            font-family: monospace; 
+            font-size: 12px; 
+            color: #2196F3; 
+        }
+        .panel { 
+            background: rgba(0,0,0,0.3); 
+            padding: 12px; 
+            border-radius: 6px; 
+            margin: 10px 0; 
+        }
+        .panel h3 { 
+            font-size: 12px; 
+            color: #2196F3; 
+            margin-bottom: 8px; 
+        }
+        .code-block {
+            background: rgba(0,0,0,0.5);
+            padding: 10px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 11px;
+            color: #aaa;
+            overflow-x: auto;
+            max-height: 250px;
+            overflow-y: auto;
+        }
+        .code-block .keyword { color: #c678dd; }
+        .code-block .string { color: #98c379; }
+        .code-block .comment { color: #5c6370; }
+        .code-block .number { color: #d19a66; }
+        .code-block .function { color: #61afef; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>JS API + WASM 示例</h1>
+            
+            <h2>实时对象</h2>
+            <div class="panel">
+                <h3>场景物体</h3>
+                <div id="object-list">加载中...</div>
+            </div>
+            
+            <div class="panel">
+                <h3>选中的物体</h3>
+                <div id="selected-object">无</div>
+            </div>
+            
+            <div class="separator"></div>
+            
+            <h2>操作</h2>
+            <button onclick="addRandomObject()">添加随机物体</button>
+            <button onclick="removeSelectedObject()">删除选中物体</button>
+            <button onclick="toggleObjectVisibility()">切换可见性</button>
+            
+            <div class="separator"></div>
+            
+            <h2>代码示例</h2>
+            <div class="panel">
+                <h3>JS API 调用方式</h3>
+                <div class="code-block">
+<span class="comment">// 1. 导入BoxEngine</span>
+<span class="keyword">import</span> { BoxEngine } <span class="keyword">from</span> <span class="string">'./js/src/index.ts'</span>;
+
+<span class="comment">// 2. 创建引擎</span>
+<span class="keyword">const</span> engine = <span class="keyword">new</span> <span class="function">BoxEngine</span>(<span class="string">'canvas'</span>);
+<span class="keyword">await</span> engine.<span class="function">initialize</span>();
+
+<span class="comment">// 3. 创建场景</span>
+<span class="keyword">const</span> scene = engine.<span class="function">createScene</span>(<span class="string">'main'</span>);
+
+<span class="comment">// 4. 创建相机</span>
+<span class="keyword">const</span> camera = scene.<span class="function">createCamera</span>(<span class="string">'cam'</span>);
+camera.<span class="function">setPosition</span>(<span class="number">5</span>, <span class="number">5</span>, <span class="number">5</span>);
+camera.<span class="function">setTarget</span>(<span class="number">0</span>, <span class="number">0</span>, <span class="number">0</span>);
+
+<span class="comment">// 5. 创建灯光</span>
+<span class="keyword">const</span> light = scene.<span class="function">createLight</span>(<span class="string">'sun'</span>, <span class="string">'directional'</span>);
+light.<span class="function">setDirection</span>(<span class="number">0.5</span>, <span class="number">1</span>, <span class="number">0.3</span>);
+
+<span class="comment">// 6. 创建网格</span>
+<span class="keyword">const</span> cube = scene.<span class="function">createMesh</span>(<span class="string">'cube'</span>);
+cube.<span class="function">setPosition</span>(<span class="number">0</span>, <span class="number">1</span>, <span class="number">0</span>);
+
+<span class="comment">// 7. 渲染循环</span>
+engine.<span class="function">startRenderLoop</span>();
+                </div>
+            </div>
+            
+            <div class="panel">
+                <h3>交互式控制</h3>
+                <div class="code-block">
+<span class="comment">// 旋转物体</span>
+cube.<span class="function">setRotation</span>(x, y + <span class="number">1</span>, z);
+
+<span class="comment">// 改变颜色</span>
+cube.<span class="function">setColor</span>(<span class="number">1</span>, <span class="number">0</span>, <span class="number">0</span>, <span class="number">1</span>);
+
+<span class="comment">// 切换可见性</span>
+cube.<span class="function">setVisible</span>(!cube.<span class="function">isVisible</span>());
+
+<span class="comment">// 获取物体信息</span>
+<span class="keyword">const</span> pos = cube.<span class="function">getPosition</span>();
+                </div>
+            </div>
+        </div>
+        
+        <div id="viewport">
+            <canvas id="canvas3d"></canvas>
+            <div class="stats" id="stats">FPS: 0 | Objects: 0</div>
+            <div class="info">JS API直接调用WASM • 点击右侧按钮添加物体</div>
+        </div>
+    </div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        // ============================================================
+        // 第1步: 导入BoxEngine JS API
+        // ============================================================
+        
+        let engine, scene;
+        let selectedObject = null;
+        let objectCounter = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        
+        // ============================================================
+        // 第2步: 初始化引擎
+        // ============================================================
+        async function init() {
+            try {
+                console.log('初始化BoxEngine WASM引擎...');
+                
+                // 创建引擎实例
+                engine = new BoxEngine('canvas3d', {
+                    backend: 'auto',
+                    antialias: true,
+                    debug: true
+                });
+                
+                // 异步初始化 (加载WASM模块)
+                await engine.initialize();
+                
+                console.log('引擎初始化成功');
+                
+                // 创建场景
+                scene = engine.createScene('main');
+                
+                // 创建相机
+                const camera = scene.createCamera('main');
+                camera.setPosition(8, 6, 8);
+                camera.setTarget(0, 0, 0);
+                camera.setPerspective(45, 0.1, 1000);
+                
+                // 创建灯光
+                const sun = scene.createLight('sun', 'directional');
+                sun.setDirection(0.5, 1, 0.3);
+                sun.setColor(1, 0.95, 0.8);
+                sun.setIntensity(1.5);
+                
+                const fill = scene.createLight('fill', 'point');
+                fill.setPosition(-5, 3, -5);
+                fill.setColor(0.6, 0.7, 1.0);
+                fill.setIntensity(0.5);
+                
+                // 创建初始物体
+                createInitialObjects();
+                
+                // 启动渲染循环
+                animate(performance.now());
+                
+                // 更新UI
+                updateObjectList();
+                
+                document.getElementById('stats').textContent = 'WASM Ready!';
+                
+            } catch (error) {
+                console.error('初始化失败:', error);
+                document.getElementById('stats').textContent = `Error: ${error.message}`;
+            }
+        }
+        
+        // ============================================================
+        // 第3步: 创建初始物体
+        // ============================================================
+        function createInitialObjects() {
+            // 地面
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.5, 0);
+            ground.setScale(20, 0.1, 20);
+            ground.setColor(0.3, 0.3, 0.3, 1);
+            
+            // 中心立方体
+            const cube = scene.createMesh('cube');
+            cube.setPosition(0, 1, 0);
+            cube.setScale(2, 2, 2);
+            cube.setColor(0.2, 0.6, 1.0, 1);
+            objectCounter++;
+            
+            // 球体
+            const sphere = scene.createMesh('sphere');
+            sphere.setPosition(3, 1, 0);
+            sphere.setColor(1.0, 0.3, 0.3, 1);
+            objectCounter++;
+            
+            // 圆柱
+            const cylinder = scene.createMesh('cylinder');
+            cylinder.setPosition(-3, 1.5, 0);
+            cylinder.setColor(0.3, 1.0, 0.3, 1);
+            objectCounter++;
+        }
+        
+        // ============================================================
+        // 第4步: 渲染循环
+        // ============================================================
+        function animate(time) {
+            const deltaTime = (time - lastTime) / 1000;
+            lastTime = time;
+            
+            // 旋转立方体
+            const cube = scene.getMesh('cube');
+            if (cube) {
+                cube.setRotation(
+                    cube.getRotation().x + deltaTime * 30,
+                    cube.getRotation().y + deltaTime * 50,
+                    cube.getRotation().z
+                );
+            }
+            
+            // 渲染场景
+            engine.render();
+            
+            // 更新FPS
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = 
+                    `FPS: ${fps} | Objects: ${scene.object_count()}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // ============================================================
+        // 第5步: UI更新
+        // ============================================================
+        function updateObjectList() {
+            const objectList = document.getElementById('object-list');
+            const names = scene.object_names();
+            
+            if (names && names.length > 0) {
+                objectList.innerHTML = names.map(name => 
+                    `<div style="padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 12px; cursor: pointer;" 
+                          onclick="selectObject('${name}')">
+                        <span style="color: #2196F3;">●</span>
+                        <span style="color: #fff;">${name}</span>
+                    </div>`
+                ).join('');
+            } else {
+                objectList.innerHTML = '<div style="color: #666; font-size: 12px;">无物体</div>';
+            }
+        }
+        
+        // ============================================================
+        // 控制函数
+        // ============================================================
+        function selectObject(name) {
+            selectedObject = name;
+            document.getElementById('selected-object').innerHTML = 
+                `<span style="color: #2196F3;">${name}</span>`;
+            console.log('选中物体:', name);
+        }
+        
+        function addRandomObject() {
+            objectCounter++;
+            const types = ['box', 'sphere', 'cylinder', 'cone'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            const name = `${type}_${objectCounter}`;
+            
+            const mesh = scene.createMesh(name);
+            
+            // 随机位置
+            const x = (Math.random() - 0.5) * 10;
+            const z = (Math.random() - 0.5) * 10;
+            mesh.setPosition(x, 1, z);
+            
+            // 随机颜色
+            const r = Math.random();
+            const g = Math.random();
+            const b = Math.random();
+            mesh.setColor(r, g, b, 1);
+            
+            console.log(`添加物体: ${name} (${type})`);
+            
+            updateObjectList();
+        }
+        
+        function removeSelectedObject() {
+            if (selectedObject) {
+                scene.removeMesh(selectedObject);
+                console.log(`删除物体: ${selectedObject}`);
+                selectedObject = null;
+                document.getElementById('selected-object').innerHTML = '无';
+                updateObjectList();
+            }
+        }
+        
+        function toggleObjectVisibility() {
+            if (selectedObject) {
+                const mesh = scene.getMesh(selectedObject);
+                if (mesh) {
+                    mesh.setVisible(!mesh.isVisible());
+                    console.log(`${selectedObject} 可见性: ${mesh.isVisible()}`);
+                }
+            }
+        }
+        
+        // 暴露到全局作用域
+        window.selectObject = selectObject;
+        window.addRandomObject = addRandomObject;
+        window.removeSelectedObject = removeSelectedObject;
+        window.toggleObjectVisibility = toggleObjectVisibility;
+        
+        // ============================================================
+        // 第6步: 启动
+        // ============================================================
+        init();
+    </script>
+</body>
+</html>

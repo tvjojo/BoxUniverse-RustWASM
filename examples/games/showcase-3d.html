@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>showcase-3d · BoxEngine PBR showcase</title>
+<link rel="icon" href="data:," />
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px; background: rgba(4, 8, 14, 0.66); color: #9fb4d8; font: 12px/1.55 ui-monospace, 'Cascadia Mono', Consolas, monospace; white-space: pre; pointer-events: none; backdrop-filter: blur(6px); }
+  #title { position: fixed; right: 14px; top: 12px; color: #dbe6f8; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; text-align: right; pointer-events: none; }
+  #title small { display: block; margin-top: 3px; color: #6f82a3; font-size: 11px; letter-spacing: 0.04em; text-transform: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">showcase-3d<small>PBR · shadows · orbit · instancing</small></div>
+<script type="module">
+import {
+  ACESFilmicToneMapping,
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Euler,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  OrbitControls,
+  PerspectiveCamera,
+  PointLight,
+  Quaternion,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootGame } from './common.js';
+
+await bootGame();
+
+// --- renderer / scene / camera ---------------------------------------------
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x05070c);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new Scene();
+scene.background = new Color(0x080b12);
+
+const camera = new PerspectiveCamera(42, 1, 0.1, 200);
+camera.position.set(7.5, 5.2, 10.5);
+bindResize(renderer, camera);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.6, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.075;
+controls.minDistance = 5;
+controls.maxDistance = 24;
+controls.maxPolarAngle = Math.PI * 0.48;
+
+// --- stage -------------------------------------------------------------------
+const floor = new Mesh(
+  'plane',
+  new MeshStandardMaterial({ color: 0x2c3240, roughness: 0.78, metalness: 0.08 }),
+);
+floor.name = 'floor';
+floor.scale.set(26, 1, 18);
+floor.receiveShadow = true;
+scene.add(floor);
+
+const backWall = new Mesh(
+  'box',
+  new MeshStandardMaterial({ color: 0x232a38, roughness: 0.85, metalness: 0.02 }),
+);
+backWall.name = 'wall_back';
+backWall.position.set(0, 4, -8.5);
+backWall.scale.set(26, 8, 0.3);
+backWall.receiveShadow = true;
+scene.add(backWall);
+
+// Instanced ring of pillars: one InstancedMesh group, one instanced draw call.
+const ringCount = 12;
+const ring = new InstancedMesh(
+  'box',
+  new MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }),
+  ringCount,
+);
+ring.name = 'ring';
+const palette = [0xffc35a, 0x4d7bd8, 0x4fc48a, 0xd9704a];
+for (let i = 0; i < ringCount; i += 1) {
+  const angle = (i / ringCount) * Math.PI * 2;
+  ring.setMatrixAt(
+    i,
+    new Matrix4().compose(
+      new Vector3(Math.cos(angle) * 6.0, 0.7, Math.sin(angle) * 6.0),
+      new Quaternion().setFromEuler(new Euler(0, -angle, 0)),
+      new Vector3(0.42, 1.4, 0.42),
+    ),
+  );
+  ring.setColorAt(i, palette[i % palette.length]);
+}
+ring.castShadow = true;
+scene.add(ring);
+
+// --- PBR exhibits -------------------------------------------------------------
+const pedestalMaterial = new MeshStandardMaterial({ color: 0x767d89, roughness: 0.85, metalness: 0.0 });
+const exhibits = [
+  { name: 'gold', geometry: 'sphere', color: 0xffc35a, roughness: 0.12, metalness: 1.0, scale: 1.7, y: 2.6 },
+  { name: 'copper', geometry: 'torus', color: 0xd9704a, roughness: 0.28, metalness: 0.9, scale: 1.8, y: 2.55 },
+  { name: 'pearl', geometry: 'sphere', color: 0xf0ecdf, roughness: 0.38, metalness: 0.0, scale: 1.6, y: 2.55 },
+  { name: 'cobalt', geometry: 'box', color: 0x4d7bd8, roughness: 0.2, metalness: 0.35, scale: 1.45, y: 2.55 },
+  { name: 'jade', geometry: 'cone', color: 0x4fc48a, roughness: 0.55, metalness: 0.0, scale: 1.7, y: 2.7 },
+];
+const exhibitMeshes = exhibits.map((spec, index) => {
+  const x = (index - (exhibits.length - 1) / 2) * 2.7;
+  const pedestal = new Mesh('cylinder', pedestalMaterial);
+  pedestal.name = 'pedestal_' + spec.name;
+  pedestal.position.set(x, 0.65, -2.8);
+  pedestal.scale.set(1.0, 1.3, 1.0);
+  pedestal.castShadow = true;
+  pedestal.receiveShadow = true;
+  scene.add(pedestal);
+
+  const mesh = new Mesh(
+    spec.geometry,
+    new MeshStandardMaterial({
+      color: spec.color,
+      roughness: spec.roughness,
+      metalness: spec.metalness,
+    }),
+  );
+  mesh.name = 'exhibit_' + spec.name;
+  mesh.position.set(x, spec.y, -2.8);
+  mesh.scale.set(spec.scale, spec.scale, spec.scale);
+  mesh.castShadow = true;
+  scene.add(mesh);
+  return { mesh, baseY: spec.y, phase: index * 0.9 };
+});
+
+// --- lights --------------------------------------------------------------------
+scene.add(new AmbientLight(0x8ba0c8, 0.25));
+
+const key = new DirectionalLight(0xfff0d8, 2.4);
+key.name = 'key';
+key.position.set(6, 11, 7);
+key.target.position.set(0, 1, -1);
+key.castShadow = true;
+scene.add(key);
+
+const warm = new PointLight(0xff7a3c, 14, 16);
+warm.name = 'warm_point';
+warm.position.set(-5.5, 3.0, 3.2);
+scene.add(warm);
+
+const cool = new PointLight(0x4a86ff, 12, 16);
+cool.name = 'cool_point';
+cool.position.set(5.5, 2.6, 2.6);
+scene.add(cool);
+
+// --- loop ----------------------------------------------------------------------
+const hud = document.getElementById('hud');
+const frameTimes = [];
+let lastFrame = performance.now();
+let frames = 0;
+let hudLast = performance.now();
+
+renderer.setAnimationLoop((time) => {
+  const t = time / 1000;
+  frameTimes.push(time - lastFrame);
+  lastFrame = time;
+  if (frameTimes.length > 240) frameTimes.shift();
+
+  ring.rotation.y = t * 0.12;
+  for (const exhibit of exhibitMeshes) {
+    exhibit.mesh.position.y = exhibit.baseY + Math.sin(t * 1.2 + exhibit.phase) * 0.1;
+    exhibit.mesh.rotation.y = t * 0.45 + exhibit.phase;
+  }
+  warm.position.x = -5.5 + Math.sin(t * 0.5) * 1.4;
+  cool.position.x = 5.5 + Math.cos(t * 0.5) * 1.4;
+
+  controls.update();
+  renderer.render(scene, camera);
+
+  frames += 1;
+  const now = performance.now();
+  if (now - hudLast >= 500) {
+    const fps = (frames * 1000) / (now - hudLast);
+    frames = 0;
+    hudLast = now;
+    hud.textContent = 'showcase-3d\n' + fps.toFixed(0) + ' fps';
+  }
+});
+
+window.addEventListener('beforeunload', () => {
+  controls.dispose();
+  renderer.dispose();
+});
+
+window.__compat = { renderer, scene, camera, controls, ring, frameTimes };
+</script>
+</body>
+</html>

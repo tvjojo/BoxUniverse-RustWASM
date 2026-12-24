@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine - 发光效果</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #000; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #viewport { width: 100vw; height: 100vh; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        .controls {
+            position: fixed; top: 20px; right: 20px;
+            background: rgba(0,0,0,0.8); padding: 20px; border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.1); min-width: 250px;
+        }
+        .controls h2 { font-size: 16px; color: #00ffff; margin-bottom: 15px; }
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+        .control-group input[type="range"] { width: 100%; }
+        .stats {
+            position: fixed; bottom: 20px; left: 20px;
+            background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px;
+            font-family: monospace; font-size: 12px; color: #00ffff;
+        }
+        .title {
+            position: fixed; top: 20px; left: 20px;
+            font-size: 24px; color: #00ffff; text-shadow: 0 0 20px #00ffff;
+        }
+    </style>
+</head>
+<body>
+    <div id="viewport">
+        <canvas id="canvas3d"></canvas>
+    </div>
+    
+    <div class="title">发光效果 Glow Effect</div>
+    
+    <div class="controls">
+        <h2>效果控制</h2>
+        <div class="control-group">
+            <label>发光强度: <span id="glowValue">1.0</span></label>
+            <input type="range" id="glowIntensity" min="0" max="3" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>发光半径: <span id="radiusValue">0.5</span></label>
+            <input type="range" id="glowRadius" min="0.1" max="2" step="0.1" value="0.5">
+        </div>
+        <div class="control-group">
+            <label>脉冲速度: <span id="pulseValue">1.0</span></label>
+            <input type="range" id="pulseSpeed" min="0" max="5" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>颜色模式</label>
+            <select id="colorMode" style="width:100%; padding:5px; background:#222; color:#fff; border:1px solid #444; border-radius:4px;">
+                <option value="cyan">青色 Cyan</option>
+                <option value="rainbow">彩虹 Rainbow</option>
+                <option value="fire">火焰 Fire</option>
+                <option value="neon">霓虹 Neon</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>物体数量: <span id="countValue">5</span></label>
+            <input type="range" id="objectCount" min="1" max="20" step="1" value="5">
+        </div>
+    </div>
+    
+    <div class="stats" id="stats">FPS: 0 | Objects: 0</div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        let engine, scene, camera;
+        let glowObjects = [];
+        let time = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        
+        const colorModes = {
+            cyan: (t) => [0, 0.8 + Math.sin(t) * 0.2, 1],
+            rainbow: (t) => [Math.sin(t) * 0.5 + 0.5, Math.sin(t + 2) * 0.5 + 0.5, Math.sin(t + 4) * 0.5 + 0.5],
+            fire: (t) => [1, Math.sin(t * 2) * 0.3 + 0.2, 0],
+            neon: (t) => [Math.sin(t * 3) * 0.5 + 0.5, 0, Math.cos(t * 2) * 0.5 + 0.5]
+        };
+        
+        async function init() {
+            engine = new BoxEngine('canvas3d');
+            await engine.initialize();
+            
+            scene = engine.createScene('glow');
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 8, 15);
+            camera.setTarget(0, 0, 0);
+            
+            scene.createLight('ambient', 'ambient').setColor(0.1, 0.1, 0.15);
+            scene.createLight('sun', 'directional').setDirection(0.5, 1, 0.3).setColor(0.3, 0.3, 0.4);
+            
+            createGlowObjects(5);
+            
+            document.getElementById('glowIntensity').addEventListener('input', (e) => {
+                document.getElementById('glowValue').textContent = e.target.value;
+            });
+            document.getElementById('glowRadius').addEventListener('input', (e) => {
+                document.getElementById('radiusValue').textContent = e.target.value;
+            });
+            document.getElementById('pulseSpeed').addEventListener('input', (e) => {
+                document.getElementById('pulseValue').textContent = e.target.value;
+            });
+            document.getElementById('objectCount').addEventListener('input', (e) => {
+                const count = parseInt(e.target.value);
+                document.getElementById('countValue').textContent = count;
+                createGlowObjects(count);
+            });
+            
+            animate(performance.now());
+        }
+        
+        function createGlowObjects(count) {
+            // Remove old objects
+            for (const obj of glowObjects) {
+                scene.removeMesh(obj.name);
+            }
+            glowObjects = [];
+            
+            for (let i = 0; i < count; i++) {
+                const mesh = scene.createMesh('glow_' + i);
+                const angle = (i / count) * Math.PI * 2;
+                const radius = 3 + Math.random() * 2;
+                mesh.setPosition(Math.cos(angle) * radius, 1 + Math.random() * 2, Math.sin(angle) * radius);
+                mesh.setScale(0.5 + Math.random() * 0.5, 0.5 + Math.random() * 0.5, 0.5 + Math.random() * 0.5);
+                mesh.setColor(0, 0.8, 1, 1);
+                mesh.type = ['box', 'sphere', 'cylinder', 'cone'][Math.floor(Math.random() * 4)];
+                glowObjects.push({
+                    mesh,
+                    baseY: mesh.position.y,
+                    phase: Math.random() * Math.PI * 2,
+                    speed: 0.5 + Math.random() * 1.5
+                });
+            }
+        }
+        
+        function animate(time) {
+            const deltaTime = (time - lastTime) / 1000;
+            lastTime = time;
+            time *= 0.001;
+            
+            const intensity = parseFloat(document.getElementById('glowIntensity').value);
+            const radius = parseFloat(document.getElementById('glowRadius').value);
+            const pulseSpeed = parseFloat(document.getElementById('pulseSpeed').value);
+            const colorMode = document.getElementById('colorMode').value;
+            
+            for (const obj of glowObjects) {
+                // Float animation
+                obj.mesh.setPosition(
+                    obj.mesh.position.x,
+                    obj.baseY + Math.sin(time * obj.speed + obj.phase) * 0.5,
+                    obj.mesh.position.z
+                );
+                
+                // Rotation
+                obj.mesh.setRotation(
+                    time * 30 * obj.speed,
+                    time * 20 * obj.speed,
+                    0
+                );
+                
+                // Glow pulse
+                const pulse = Math.sin(time * pulseSpeed * 2 + obj.phase) * 0.5 + 0.5;
+                const colorFn = colorModes[colorMode];
+                const c = colorFn(time + obj.phase);
+                
+                // Scale based on glow
+                const scale = (0.5 + pulse * radius * 0.5) * intensity;
+                obj.mesh.setScale(scale, scale, scale);
+                
+                // Color with brightness
+                const brightness = 0.3 + pulse * 0.7 * intensity;
+                obj.mesh.setColor(
+                    c[0] * brightness,
+                    c[1] * brightness,
+                    c[2] * brightness,
+                    1
+                );
+            }
+            
+            // Camera orbit
+            camera.setPosition(Math.sin(time * 0.2) * 15, 8, Math.cos(time * 0.2) * 15);
+            camera.setTarget(0, 1, 0);
+            
+            engine.render();
+            
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = `FPS: ${fps} | Objects: ${glowObjects.length}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

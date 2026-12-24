@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P1-E · three.js compat · Controls</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./compat.css" />
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<div id="title">three.js compat<small>MapControls · PointerLockControls · FlyControls</small></div>
+<script type="module">
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  FlyControls,
+  Group,
+  MapControls,
+  Mesh,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  PointLight,
+  PointerLockControls,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from '../../js/dist/compat/index.js';
+import { bindResize, bootCompat } from './common.js';
+
+await bootCompat();
+
+const renderer = new WebGLRenderer({ canvas: '#stage', antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+
+const scene = new Scene();
+scene.background = new Color(0x070b12);
+
+const camera = new PerspectiveCamera(50, 1, 0.1, 300);
+
+scene.add(new AmbientLight(0x8fa6c8, 0.55));
+
+const sun = new DirectionalLight(0xfff1d6, 2.4);
+sun.name = 'sun';
+sun.position.set(12, 18, 8);
+sun.target.position.set(0, 1, 0);
+sun.castShadow = true;
+scene.add(sun);
+
+const lamp = new PointLight(0xff9a3c, 3.2, 26, 2);
+lamp.name = 'lamp';
+lamp.position.set(0, 5.2, 0);
+scene.add(lamp);
+
+// Ground plane.
+const floor = new Mesh('plane', new MeshLambertMaterial({ color: 0x1c2634 }));
+floor.name = 'floor';
+floor.position.y = -0.02;
+floor.scale.set(70, 1, 70);
+scene.add(floor);
+
+// A small block city: the landmarks make camera movement obvious.
+const palette = [0x4d96ff, 0x6bcb77, 0xffd93d, 0xff6b6b, 0xb983ff, 0x2f6f9e];
+for (let row = -2; row <= 2; row += 1) {
+  for (let col = -2; col <= 2; col += 1) {
+    const height =
+      row === 0 && col === 0 ? 3.6 : 0.9 + ((row * 7 + col * 13 + 50) % 5) * 0.55;
+    const block = new Mesh(
+      'box',
+      new MeshLambertMaterial({
+        color: row === 0 && col === 0 ? 0x9fc6ff : palette[(row * 3 + col + 8) % palette.length],
+      }),
+    );
+    block.name = `block_${row + 2}_${col + 2}`;
+    block.position.set(col * 2.7, height / 2, row * 2.7);
+    block.scale.set(1.35, height, 1.35);
+    block.castShadow = true;
+    scene.add(block);
+  }
+}
+
+// Rotating beacon above the central tower for visual motion.
+const beacon = new Group();
+beacon.name = 'beacon';
+beacon.position.set(0, 4.35, 0);
+scene.add(beacon);
+
+const orb = new Mesh(
+  'sphere',
+  new MeshStandardMaterial({ color: 0x6bcb77, roughness: 0.35, metalness: 0.25 }),
+);
+orb.name = 'beacon_orb';
+orb.scale.set(0.85, 0.85, 0.85);
+orb.castShadow = true;
+beacon.add(orb);
+
+for (let i = 0; i < 3; i += 1) {
+  const angle = (i / 3) * Math.PI * 2;
+  const satellite = new Mesh('box', new MeshLambertMaterial({ color: 0xffd93d }));
+  satellite.name = `beacon_sat_${i}`;
+  satellite.position.set(Math.cos(angle) * 1.6, 0, Math.sin(angle) * 1.6);
+  satellite.scale.set(0.35, 0.35, 0.35);
+  satellite.castShadow = true;
+  beacon.add(satellite);
+}
+
+const MODES = ['map', 'pointerlock', 'fly'];
+const LABELS = {
+  map: 'MapControls',
+  pointerlock: 'PointerLockControls',
+  fly: 'FlyControls',
+};
+
+const compat = {
+  renderer,
+  scene,
+  camera,
+  controls: null,
+  mode: '',
+};
+window.__compat = compat;
+
+const hud = document.getElementById('hud');
+let lastHud = performance.now();
+let hudFrames = 0;
+
+function renderHud(fps = null) {
+  const suffix = fps === null ? '' : `\n${fps.toFixed(0)} fps`;
+  const hint =
+    compat.mode === 'pointerlock'
+      ? 'click canvas to lock · WASD via moveForward'
+      : compat.mode === 'fly'
+        ? 'WASD move · R/F up/down · drag to look'
+        : 'left drag pan · right drag orbit · wheel zoom';
+  hud.textContent = `compat controls · ${LABELS[compat.mode] ?? '…'}${suffix}\n${hint}\nkeys 1 map / 2 pointer lock / 3 fly`;
+}
+
+function setMode(next) {
+  if (!MODES.includes(next)) return;
+  if (compat.controls) {
+    compat.controls.dispose();
+    compat.controls = null;
+  }
+  compat.mode = next;
+
+  if (next === 'map') {
+    camera.position.set(10, 7.5, 14);
+    camera.lookAt(new Vector3(0, 0.8, 0));
+    const controls = new MapControls(camera, renderer.domElement);
+    controls.target.set(0, 0.8, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 4;
+    controls.maxDistance = 44;
+    controls.maxPolarAngle = Math.PI * 0.47;
+    compat.controls = controls;
+  } else if (next === 'pointerlock') {
+    camera.position.set(0, 1.7, 11.5);
+    camera.lookAt(new Vector3(0, 1.7, 0));
+    const controls = new PointerLockControls(camera, renderer.domElement);
+    controls.minPolarAngle = 0.25;
+    controls.maxPolarAngle = Math.PI - 0.25;
+    controls.pointerSpeed = 1.0;
+    controls.addEventListener('lock', () => {
+      renderHud();
+    });
+    controls.addEventListener('unlock', () => {
+      renderHud();
+    });
+    compat.controls = controls;
+  } else {
+    camera.position.set(11, 6.5, 13);
+    camera.lookAt(new Vector3(0, 1.5, 0));
+    const controls = new FlyControls(camera, renderer.domElement);
+    controls.movementSpeed = 7;
+    controls.rollSpeed = 0.004;
+    controls.rotationSpeed = 1.6;
+    controls.dragToLook = true;
+    compat.controls = controls;
+  }
+  renderHud();
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Digit1' || event.key === '1') setMode('map');
+  else if (event.code === 'Digit2' || event.key === '2') setMode('pointerlock');
+  else if (event.code === 'Digit3' || event.key === '3') setMode('fly');
+});
+
+renderer.domElement.addEventListener('click', () => {
+  const controls = compat.controls;
+  if (compat.mode === 'pointerlock' && controls instanceof PointerLockControls && !controls.isLocked) {
+    controls.lock();
+  }
+});
+
+bindResize(renderer, camera);
+setMode('map');
+
+const beaconStart = performance.now();
+let lastFrame = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = Math.min((now - lastFrame) / 1000, 0.1);
+  lastFrame = now;
+
+  const t = (now - beaconStart) / 1000;
+  beacon.rotation.y = t * 0.9;
+
+  const controls = compat.controls;
+  if (controls instanceof MapControls) {
+    controls.update();
+  } else if (controls instanceof FlyControls) {
+    controls.update(dt);
+  }
+
+  renderer.render(scene, camera);
+
+  hudFrames += 1;
+  if (now - lastHud >= 500) {
+    const fps = (hudFrames * 1000) / (now - lastHud);
+    hudFrames = 0;
+    lastHud = now;
+    renderHud(fps);
+  }
+});
+
+window.__compat.setMode = setMode;
+window.__compat.MODES = MODES;
+</script>
+</body>
+</html>

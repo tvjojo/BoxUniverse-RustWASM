@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine - 3D加载动画</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a14; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        canvas { width: 100vw; height: 100vh; display: block; }
+        .controls {
+            position: fixed; top: 20px; right: 20px;
+            background: rgba(0,0,0,0.8); padding: 20px; border-radius: 12px;
+            border: 1px solid rgba(100,255,200,0.2); min-width: 280px;
+        }
+        .controls h2 { font-size: 16px; color: #64ffc8; margin-bottom: 15px; }
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+        .control-group input[type="range"] { width: 100%; }
+        .style-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .style-btn {
+            padding: 10px; border: 1px solid rgba(100,255,200,0.3);
+            background: rgba(100,255,200,0.1); color: #64ffc8;
+            border-radius: 6px; cursor: pointer; font-size: 12px;
+            transition: all 0.3s;
+        }
+        .style-btn:hover { background: rgba(100,255,200,0.2); }
+        .style-btn.active { background: rgba(100,255,200,0.3); border-color: #64ffc8; }
+        .stats {
+            position: fixed; bottom: 20px; left: 20px;
+            background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 6px;
+            font-family: monospace; font-size: 12px; color: #64ffc8;
+        }
+        .title {
+            position: fixed; top: 20px; left: 20px;
+            font-size: 24px; color: #64ffc8; text-shadow: 0 0 20px #64ffc8;
+        }
+        .progress-bar {
+            position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%);
+            width: 300px; height: 6px; background: rgba(255,255,255,0.1);
+            border-radius: 3px; overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%; background: linear-gradient(90deg, #64ffc8, #64c8ff);
+            border-radius: 3px; transition: width 0.3s;
+        }
+        .progress-text {
+            position: fixed; bottom: 75px; left: 50%; transform: translateX(-50%);
+            font-size: 14px; color: #64ffc8;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas3d"></canvas>
+    
+    <div class="title">3D加载动画 Loading Animations</div>
+    
+    <div class="controls">
+        <h2>动画类型</h2>
+        <div class="control-group">
+            <div class="style-buttons">
+                <button class="style-btn active" data-style="orbit">轨道环</button>
+                <button class="style-btn" data-style="wave">波浪</button>
+                <button class="style-btn" data-style="spiral">螺旋</button>
+                <button class="style-btn" data-style="bounce">弹跳</button>
+                <button class="style-btn" data-style="pulse">脉冲</button>
+                <button class="style-btn" data-style="dna">DNA</button>
+            </div>
+        </div>
+        <div class="control-group">
+            <label>动画速度: <span id="speedValue">1.0</span></label>
+            <input type="range" id="animSpeed" min="0.1" max="5" step="0.1" value="1.0">
+        </div>
+        <div class="control-group">
+            <label>物体数量: <span id="countValue">12</span></label>
+            <input type="range" id="objCount" min="4" max="30" step="2" value="12">
+        </div>
+        <div class="control-group">
+            <label>物体大小: <span id="sizeValue">0.5</span></label>
+            <input type="range" id="objSize" min="0.2" max="1.5" step="0.1" value="0.5">
+        </div>
+    </div>
+    
+    <div class="progress-text" id="progressText">Loading... 0%</div>
+    <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width: 0%"></div></div>
+    <div class="stats" id="stats">FPS: 0 | Style: orbit</div>
+
+    <script src="../../js/dist/boxengine-browser.js"></script>
+    <script>
+        let engine, scene, camera;
+        let loaderObjects = [];
+        let time = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let currentStyle = 'orbit';
+        let progress = 0;
+        
+        async function init() {
+            engine = new BoxEngine('canvas3d');
+            await engine.initialize();
+            
+            scene = engine.createScene('loader');
+            camera = scene.createCamera('main');
+            camera.setPosition(0, 5, 12);
+            camera.setTarget(0, 0, 0);
+            
+            scene.createLight('ambient', 'ambient').setColor(0.2, 0.2, 0.25);
+            scene.createLight('sun', 'directional').setDirection(0.5, 1, 0.3).setColor(1, 0.95, 0.9);
+            
+            createLoaderObjects(12);
+            
+            document.querySelectorAll('.style-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    currentStyle = btn.dataset.style;
+                });
+            });
+            
+            document.getElementById('animSpeed').addEventListener('input', (e) => {
+                document.getElementById('speedValue').textContent = e.target.value;
+            });
+            document.getElementById('objCount').addEventListener('input', (e) => {
+                const count = parseInt(e.target.value);
+                document.getElementById('countValue').textContent = count;
+                createLoaderObjects(count);
+            });
+            document.getElementById('objSize').addEventListener('input', (e) => {
+                document.getElementById('sizeValue').textContent = e.target.value;
+            });
+            
+            animate(performance.now());
+        }
+        
+        function createLoaderObjects(count) {
+            for (const obj of loaderObjects) {
+                scene.removeMesh(obj.name);
+            }
+            loaderObjects = [];
+            
+            for (let i = 0; i < count; i++) {
+                const mesh = scene.createMesh('loader_' + i);
+                mesh.setColor(0.4, 0.8, 0.6, 1);
+                loaderObjects.push({ mesh, index: i });
+            }
+        }
+        
+        function animate(timestamp) {
+            const deltaTime = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+            time += deltaTime;
+            
+            const speed = parseFloat(document.getElementById('animSpeed').value);
+            const size = parseFloat(document.getElementById('objSize').value);
+            const count = loaderObjects.length;
+            const t = time * speed;
+            
+            // Simulate loading progress
+            progress = (Math.sin(t * 0.5) * 0.5 + 0.5) * 100;
+            document.getElementById('progressFill').style.width = progress + '%';
+            document.getElementById('progressText').textContent = `Loading... ${Math.round(progress)}%`;
+            
+            for (const obj of loaderObjects) {
+                const i = obj.index;
+                const angle = (i / count) * Math.PI * 2;
+                
+                switch (currentStyle) {
+                    case 'orbit':
+                        const orbitR = 3;
+                        obj.mesh.setPosition(
+                            Math.cos(angle + t) * orbitR,
+                            Math.sin(t * 2 + i * 0.5) * 1.5,
+                            Math.sin(angle + t) * orbitR
+                        );
+                        obj.mesh.setRotation(t * 50, t * 30, 0);
+                        break;
+                        
+                    case 'wave':
+                        obj.mesh.setPosition(
+                            (i - count / 2) * 0.8,
+                            Math.sin(t * 3 + i * 0.5) * 2,
+                            0
+                        );
+                        obj.mesh.setRotation(t * 40, 0, Math.sin(t * 2 + i) * 30);
+                        break;
+                        
+                    case 'spiral':
+                        const spiralAngle = t + i * 0.5;
+                        const spiralR = 2 + i * 0.15;
+                        const spiralY = (i / count) * 4 - 2;
+                        obj.mesh.setPosition(
+                            Math.cos(spiralAngle) * spiralR,
+                            spiralY + Math.sin(t * 2) * 0.3,
+                            Math.sin(spiralAngle) * spiralR
+                        );
+                        obj.mesh.setRotation(t * 60, spiralAngle * 57, 0);
+                        break;
+                        
+                    case 'bounce':
+                        const bouncePhase = (t + i * 0.3) % 2;
+                        const bounceY = bouncePhase < 1 ? 
+                            Math.sin(bouncePhase * Math.PI) * 3 : 0;
+                        obj.mesh.setPosition(
+                            Math.cos(angle) * 2.5,
+                            bounceY + 0.5,
+                            Math.sin(angle) * 2.5
+                        );
+                        const bounceScale = bouncePhase < 1 ? 
+                            1 + Math.sin(bouncePhase * Math.PI) * 0.3 : 1;
+                        obj.mesh.setScale(bounceScale * size, size, bounceScale * size);
+                        break;
+                        
+                    case 'pulse':
+                        const pulseScale = 1 + Math.sin(t * 3 + i * 0.8) * 0.5;
+                        obj.mesh.setPosition(
+                            Math.cos(angle + t * 0.5) * 3,
+                            Math.sin(angle * 2 + t * 0.5) * 2,
+                            Math.sin(angle + t * 0.5) * 3
+                        );
+                        obj.mesh.setScale(pulseScale * size, pulseScale * size, pulseScale * size);
+                        break;
+                        
+                    case 'dna':
+                        const dnaAngle = t * 2 + i * 0.8;
+                        const dnaY = (i / count) * 6 - 3;
+                        const strand = i % 2 === 0 ? 1 : -1;
+                        obj.mesh.setPosition(
+                            Math.cos(dnaAngle) * 2 * strand,
+                            dnaY,
+                            Math.sin(dnaAngle) * 2 * strand
+                        );
+                        obj.mesh.setRotation(t * 40, dnaAngle * 57, 0);
+                        break;
+                }
+                
+                // Color based on position
+                const colorT = (i / count + t * 0.2) % 1;
+                const r = Math.sin(colorT * Math.PI * 2) * 0.3 + 0.4;
+                const g = Math.sin(colorT * Math.PI * 2 + 2) * 0.3 + 0.6;
+                const b = Math.sin(colorT * Math.PI * 2 + 4) * 0.3 + 0.6;
+                obj.mesh.setColor(r, g, b, 1);
+                
+                if (currentStyle !== 'bounce' && currentStyle !== 'pulse') {
+                    obj.mesh.setScale(size, size, size);
+                }
+            }
+            
+            // Camera gentle orbit
+            camera.setPosition(Math.sin(time * 0.15) * 12, 5, Math.cos(time * 0.15) * 12);
+            camera.setTarget(0, 0, 0);
+            
+            engine.render();
+            
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const fps = Math.round(1 / deltaTime);
+                document.getElementById('stats').textContent = `FPS: ${fps} | Style: ${currentStyle} | Objects: ${count}`;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+    </script>
+</body>
+</html>

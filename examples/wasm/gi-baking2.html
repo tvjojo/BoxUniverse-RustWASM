@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 实时GI烘焙</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #ff9800;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #ff9800; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #ff9800; float: right; }
+        .gi-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255,152,0,0.2);
+            border: 1px solid #ff9800;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .gi-btn:hover { background: rgba(255,152,0,0.4); }
+        .gi-btn.active { background: rgba(255,152,0,0.6); }
+        #stats {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        .stat-row { font-size: 12px; margin: 4px 0; }
+        .stat-label { color: #888; }
+        .stat-value { color: #ff9800; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">💡 实时GI烘焙</div>
+            
+            <div id="controls">
+                <h3>🎛️ GI设置</h3>
+                <div class="control-group">
+                    <label>探针数量 <span class="value" id="probeCountVal">16</span></label>
+                    <input type="range" min="4" max="64" step="4" value="16" id="probeCountSlider">
+                </div>
+                <div class="control-group">
+                    <label>烘焙质量 <span class="value" id="bakeQualityVal">中等</span></label>
+                    <input type="range" min="1" max="3" step="1" value="2" id="bakeQualitySlider">
+                </div>
+                <div class="control-group">
+                    <label>间接光强度 <span class="value" id="indirectStrVal">0.5</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="0.5" id="indirectStrSlider">
+                </div>
+                <button class="gi-btn active" onclick="toggleRealtime()">实时GI</button>
+                <button class="gi-btn" onclick="bakeGI()">烘焙GI</button>
+                <button class="gi-btn" onclick="toggleDebug()">显示探针</button>
+            </div>
+            
+            <div id="stats">
+                <h3 style="color:#ff9800; margin-bottom:8px;">📊 GI统计</h3>
+                <div class="stat-row"><span class="stat-label">探针数: </span><span class="stat-value" id="probeCount">0</span></div>
+                <div class="stat-row"><span class="stat-label">烘焙时间: </span><span class="stat-value" id="bakeTime">0 ms</span></div>
+                <div class="stat-row"><span class="stat-label">GI模式: </span><span class="stat-value" id="giMode">实时</span></div>
+            </div>
+            
+            <div id="info">实时全局光照烘焙 | 探针系统 | 间接光照</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let probes = [];
+        let probeCount = 16;
+        let bakeQuality = 2;
+        let indirectStrength = 0.5;
+        let realtimeEnabled = true;
+        let showDebug = false;
+        let bakeTime = 0;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(5, 5, 5);
+            cam.lookAt(0, 0, 0);
+
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.85));
+            sun.setIntensity(1.2);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.3, 0.4, 0.5));
+            ambient.setIntensity(0.3);
+
+            createScene();
+            createProbes();
+            setupControls();
+
+            engine.startRenderLoop((deltaTime) => {
+                const time = performance.now() * 0.0002;
+                cam.setPosition(Math.sin(time) * 8, 4, Math.cos(time) * 8);
+                cam.lookAt(0, 0, 0);
+            });
+        }
+
+        function createScene() {
+            const floor = scene.createMesh('floor');
+            floor.setPosition(0, -0.5, 0);
+            floor.setScale(10, 0.1, 10);
+            const floorMat = new BoxEngine.Material('floorMat');
+            floorMat.setColor(new BoxEngine.Color(0.4, 0.4, 0.45));
+            floor.setMaterial(floorMat);
+
+            const objects = [
+                { pos: [0, 0.5, 0], scale: [1, 1, 1], color: [0.8, 0.2, 0.2] },
+                { pos: [2, 0.5, 2], scale: [0.8, 0.8, 0.8], color: [0.2, 0.8, 0.2] },
+                { pos: [-2, 0.5, -2], scale: [0.6, 1.2, 0.6], color: [0.2, 0.2, 0.8] }
+            ];
+
+            objects.forEach((obj, i) => {
+                const mesh = scene.createMesh('gi_obj_' + i);
+                mesh.setPosition(obj.pos[0], obj.pos[1], obj.pos[2]);
+                mesh.setScale(obj.scale[0], obj.scale[1], obj.scale[2]);
+                const mat = new BoxEngine.Material('gi_mat_' + i);
+                mat.setColor(new BoxEngine.Color(obj.color[0], obj.color[1], obj.color[2]));
+                mesh.setMaterial(mat);
+            });
+        }
+
+        function createProbes() {
+            probes.forEach(p => p.mesh.setScale(0, 0, 0));
+            probes = [];
+            const gridSize = Math.ceil(Math.sqrt(probeCount));
+            for (let i = 0; i < probeCount; i++) {
+                const row = Math.floor(i / gridSize);
+                const col = i % gridSize;
+                const x = (col - gridSize / 2 + 0.5) * 3;
+                const z = (row - gridSize / 2 + 0.5) * 3;
+                const probe = scene.createMesh('probe_' + i);
+                probe.setPosition(x, 2, z);
+                probe.setScale(0.3, 0.3, 0.3);
+                const mat = new BoxEngine.Material('probeMat_' + i);
+                mat.setColor(new BoxEngine.Color(1, 0.8, 0));
+                probe.setMaterial(mat);
+                probes.push({ mesh: probe });
+            }
+            document.getElementById('probeCount').textContent = probes.length;
+        }
+
+        function bakeGI() {
+            const startTime = performance.now();
+            probes.forEach(p => {});
+            bakeTime = performance.now() - startTime;
+            document.getElementById('bakeTime').textContent = bakeTime.toFixed(0) + ' ms';
+        }
+
+        function toggleRealtime() { realtimeEnabled = !realtimeEnabled; event.target.classList.toggle('active', realtimeEnabled); document.getElementById('giMode').textContent = realtimeEnabled ? '实时' : '烘焙'; }
+        function toggleDebug() { showDebug = !showDebug; probes.forEach(p => p.mesh.setVisible(showDebug)); event.target.classList.toggle('active', showDebug); }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => { if (dragging) { const dx = e.clientX - lastX; const pos = cam.getPosition(); const angle = Math.atan2(pos.x, pos.z) + dx * 0.01; const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z); cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius); cam.lookAt(0, 0, 0); lastX = e.clientX; } });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            document.getElementById('probeCountSlider').addEventListener('input', (e) => { probeCount = parseInt(e.target.value); document.getElementById('probeCountVal').textContent = probeCount; });
+            document.getElementById('bakeQualitySlider').addEventListener('input', (e) => { bakeQuality = parseInt(e.target.value); const q = ['低', '中等', '高']; document.getElementById('bakeQualityVal').textContent = q[bakeQuality - 1]; });
+            document.getElementById('indirectStrSlider').addEventListener('input', (e) => { indirectStrength = parseFloat(e.target.value); document.getElementById('indirectStrVal').textContent = indirectStrength.toFixed(1); });
+        }
+
+        init();
+    </script>
+</body>
+</html>

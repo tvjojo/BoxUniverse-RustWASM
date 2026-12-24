@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3 · Rust WebGL2 · Post Effects Chain</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+const params = new URLSearchParams(location.search);
+const effectSet = new Set((params.get('effects') || 'all').toLowerCase().split(','));
+const want = (name) => effectSet.has('all') || effectSet.has(name);
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(8, 5, 15, 0, 2, -6);
+engine.set_camera_fov(50);
+engine.set_ambient_color(0.10, 0.10, 0.13);
+engine.set_tone_mapping('aces');
+engine.set_output_color_space('srgb');
+
+// Ground + receding pillars give the depth pass real near/far content.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -1, -6);
+engine.set_scale('ground', 48, 1, 48);
+engine.set_color('ground', 0.48, 0.48, 0.52, 1);
+
+for (let i = 0; i < 5; i += 1) {
+  const name = `pillar_${i}`;
+  const z = -1 - i * 8;
+  engine.create_mesh(name, i % 2 === 0 ? 'box' : 'cylinder');
+  engine.set_position(name, i % 2 === 0 ? -4.5 : 4.5, 2.2, z);
+  engine.set_scale(name, 2.2, 6.4, 2.2);
+  const c = i % 2 === 0 ? [0.78, 0.34, 0.28] : [0.3, 0.55, 0.85];
+  engine.set_color(name, c[0], c[1], c[2], 1);
+}
+
+// Bright emissive spheres are the bloom source.
+const glow = [
+  { name: 'glow_a', pos: [0, 1.2, -4], color: [1.0, 0.55, 0.2] },
+  { name: 'glow_b', pos: [-2.5, 1.0, -13], color: [0.25, 0.9, 0.55] },
+  { name: 'glow_c', pos: [2.8, 1.4, -24], color: [0.45, 0.6, 1.0] },
+];
+for (const g of glow) {
+  engine.create_mesh(g.name, 'sphere');
+  engine.set_position(g.name, ...g.pos);
+  engine.set_scale(g.name, 2.0, 2.0, 2.0);
+  engine.set_color(g.name, ...g.color, 1);
+  engine.set_material_emissive(g.name, g.color[0] * 1.4, g.color[1] * 1.4, g.color[2] * 1.4);
+}
+
+// Two near crates give outline/DOF clear silhouettes.
+engine.create_mesh('crate_a', 'box');
+engine.set_position('crate_a', 4.2, 0.4, 2.5);
+engine.set_scale('crate_a', 3.4, 3.0, 3.4);
+engine.set_color('crate_a', 0.72, 0.58, 0.3, 1);
+engine.create_mesh('crate_b', 'box');
+engine.set_position('crate_b', -6.2, 0.2, -3.5);
+engine.set_scale('crate_b', 2.8, 2.6, 2.8);
+engine.set_color('crate_b', 0.5, 0.66, 0.42, 1);
+
+// A soft sun; the post chain does the visual heavy lifting.
+engine.create_light('sun', 'directional');
+engine.set_rotation('sun', -0.65, -0.55, 0);
+engine.set_color('sun', 1.0, 0.95, 0.86, 1);
+engine.set_light_intensity('sun', 1.0);
+
+engine.set_bloom_intensity(0.8);
+engine.set_bloom_threshold(0.68);
+engine.set_dof_focus(12);
+engine.set_dof_range(9);
+engine.set_dof_max_blur(6);
+engine.set_outline_strength(0.75);
+engine.set_outline_threshold(0.0005);
+engine.set_vignette_strength(0.55);
+
+const enabled = {
+  bloom: want('bloom') ? engine.set_bloom_enabled(true) : false,
+  dof: want('dof') ? engine.set_dof_enabled(true) : false,
+  outline: want('outline') ? engine.set_outline_enabled(true) : false,
+  vignette: want('vignette') ? engine.set_vignette_enabled(true) : false,
+};
+
+window.__boxengine = engine;
+window.__effects = {
+  enabled: { ...enabled },
+  setBloom(value) {
+    const on = engine.set_bloom_enabled(value);
+    window.__effects.enabled.bloom = on;
+    return on;
+  },
+  setBloomIntensity(value) {
+    return engine.set_bloom_intensity(value);
+  },
+  setBloomThreshold(value) {
+    return engine.set_bloom_threshold(value);
+  },
+  setDof(value) {
+    const on = engine.set_dof_enabled(value);
+    window.__effects.enabled.dof = on;
+    return on;
+  },
+  setDofFocus(value) {
+    return engine.set_dof_focus(value);
+  },
+  setDofRange(value) {
+    return engine.set_dof_range(value);
+  },
+  setDofBlur(value) {
+    return engine.set_dof_max_blur(value);
+  },
+  setOutline(value) {
+    const on = engine.set_outline_enabled(value);
+    window.__effects.enabled.outline = on;
+    return on;
+  },
+  setOutlineStrength(value) {
+    return engine.set_outline_strength(value);
+  },
+  setOutlineThreshold(value) {
+    return engine.set_outline_threshold(value);
+  },
+  setVignette(value) {
+    const on = engine.set_vignette_enabled(value);
+    window.__effects.enabled.vignette = on;
+    return on;
+  },
+  setVignetteStrength(value) {
+    return engine.set_vignette_strength(value);
+  },
+  report() {
+    const info = Array.from(engine.renderer_info());
+    return {
+      enabled: {
+        bloom: engine.bloom_enabled(),
+        dof: engine.dof_enabled(),
+        outline: engine.outline_enabled(),
+        vignette: engine.vignette_enabled(),
+      },
+      bloomIntensity: engine.bloom_intensity(),
+      bloomThreshold: engine.bloom_threshold(),
+      dofFocus: engine.dof_focus(),
+      dofRange: engine.dof_range(),
+      dofBlur: engine.dof_max_blur(),
+      outlineStrength: engine.outline_strength(),
+      outlineThreshold: engine.outline_threshold(),
+      vignetteStrength: engine.vignette_strength(),
+      info,
+      stats: Array.from(engine.scene_stats()),
+      drawMs: engine.last_draw_ms(),
+      graphPasses: engine.frame_graph_passes(),
+    };
+  },
+};
+
+function frame(now) {
+  engine.render(now);
+  const report = window.__effects.report();
+  const on = report.enabled;
+  hud.textContent =
+    `demo        ${engine.demo()}   post chain\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `bloom       ${on.bloom ? 'on' : 'off'} ${report.bloomIntensity.toFixed(2)}  ` +
+      `threshold ${report.bloomThreshold.toFixed(2)}\n` +
+    `dof         ${on.dof ? 'on' : 'off'} focus ${report.dofFocus.toFixed(1)}  ` +
+      `range ${report.dofRange.toFixed(1)}  blur ${report.dofBlur.toFixed(1)}px\n` +
+    `outline     ${on.outline ? 'on' : 'off'} ${report.outlineStrength.toFixed(2)}  ` +
+      `vignette ${on.vignette ? 'on' : 'off'} ${report.vignetteStrength.toFixed(2)}\n` +
+    `res         ${report.info[1]} tex / ${report.info[4]} fbo / ${report.info[3]} vao\n` +
+    `graph       ${report.graphPasses}\n` +
+    `draw        ${report.drawMs.toFixed(3)} ms   calls ${report.stats[0]}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

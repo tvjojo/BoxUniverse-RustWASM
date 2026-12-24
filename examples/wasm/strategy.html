@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxUniverse - 即时战略</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+        }
+        #hud h2 { color: #00ff88; font-size: 16px; margin-bottom: 8px; }
+        .resource {
+            display: flex;
+            gap: 15px;
+            font-size: 13px;
+        }
+        .resource span { color: #ffcc00; }
+        #minimap {
+            position: absolute;
+            bottom: 15px;
+            left: 15px;
+            width: 150px;
+            height: 150px;
+            background: rgba(0,0,0,0.8);
+            border: 2px solid #444;
+            border-radius: 8px;
+        }
+        #selection {
+            position: absolute;
+            bottom: 15px;
+            left: 180px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 10px;
+            min-width: 200px;
+        }
+        #selection h3 { color: #44aaff; margin-bottom: 5px; }
+        .unit-stat { font-size: 12px; color: #aaa; }
+        #actions {
+            position: absolute;
+            bottom: 15px;
+            right: 15px;
+            display: flex;
+            gap: 10px;
+            pointer-events: auto;
+        }
+        .action-btn {
+            width: 60px;
+            height: 60px;
+            border: 2px solid #444;
+            border-radius: 8px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            font-size: 12px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        .action-btn:hover { border-color: #00ff88; }
+        .action-btn .icon { font-size: 24px; }
+        #tooltip {
+            position: absolute;
+            background: rgba(0,0,0,0.9);
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            pointer-events: none;
+            display: none;
+        }
+        .hp-bar {
+            position: absolute;
+            height: 4px;
+            background: #333;
+            border-radius: 2px;
+        }
+        .hp-fill {
+            height: 100%;
+            background: #00ff00;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="hud">
+                <h2>⚔️ 即时战略</h2>
+                <div class="resource">
+                    <div>💰 <span id="gold">500</span></div>
+                    <div>🪵 <span id="wood">300</span></div>
+                    <div>👥 <span id="units">5</span>/<span id="maxUnits">20</span></div>
+                </div>
+            </div>
+            <div id="minimap"></div>
+            <div id="selection">
+                <h3 id="selTitle">未选择</h3>
+                <div class="unit-stat" id="selInfo">点击选择单位</div>
+            </div>
+            <div id="actions">
+                <button class="action-btn" onclick="trainUnit('worker')">
+                    <span class="icon">👷</span>
+                    <span>工人</span>
+                </button>
+                <button class="action-btn" onclick="trainUnit('soldier')">
+                    <span class="icon">⚔️</span>
+                    <span>战士</span>
+                </button>
+                <button class="action-btn" onclick="trainUnit('archer')">
+                    <span class="icon">🏹</span>
+                    <span>弓手</span>
+                </button>
+                <button class="action-btn" onclick="buildBuilding()">
+                    <span class="icon">🏠</span>
+                    <span>建筑</span>
+                </button>
+            </div>
+            <div id="tooltip"></div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        const MAP_SIZE = 40;
+        const CELL_SIZE = 2;
+
+        let gold = 500, wood = 300;
+        let units = [], buildings = [], enemies = [];
+        let selectedUnit = null;
+        let camera = { x: 0, y: 30, z: 20, targetX: 0, targetZ: 0 };
+        let engine, scene;
+
+        const UNIT_TYPES = {
+            worker: { hp: 50, atk: 5, speed: 0.1, cost: 50, icon: '👷', color: [0.2, 0.6, 0.2] },
+            soldier: { hp: 100, atk: 15, speed: 0.08, cost: 100, icon: '⚔️', color: [0.6, 0.2, 0.2] },
+            archer: { hp: 60, atk: 20, speed: 0.1, cost: 80, icon: '🏹', color: [0.2, 0.2, 0.6] }
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { antialias: true, alpha: false });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            // Camera
+            const cam = scene.createCamera('main');
+            cam.setPosition(camera.x, camera.y, camera.z);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            scene.createLight('sun', 'directional').setDirection(-1, -2, -1);
+
+            // Ground
+            const ground = scene.createMesh('ground');
+            ground.setPosition(0, -0.1, 0);
+            ground.setScale(MAP_SIZE * CELL_SIZE, 0.2, MAP_SIZE * CELL_SIZE);
+            const groundMat = new BoxEngine.Material('groundMat');
+            groundMat.setColor(new BoxEngine.Color(0.25, 0.45, 0.25));
+            ground.setMaterial(groundMat);
+
+            // Base buildings
+            createBuilding(-8, 0, 0, [0.4, 0.4, 0.6]);
+            createBuilding(8, 0, 0, [0.6, 0.4, 0.4]);
+
+            // Starting units
+            for (let i = 0; i < 5; i++) {
+                createUnit('worker', -8 + i * 1.5, 0, 3);
+            }
+
+            // Enemy units
+            for (let i = 0; i < 3; i++) {
+                createEnemy(8 + i * 2, 0, -5);
+            }
+
+            setupInput();
+            engine.startRenderLoop(update);
+        }
+
+        function createUnit(type, x, z, owner = 0) {
+            const stats = UNIT_TYPES[type];
+            const mesh = scene.createMesh('unit_' + Math.random());
+            mesh.setPosition(x, 0.5, z);
+            mesh.setScale(0.8, 1.2, 0.8);
+            const mat = new BoxEngine.Material('unitMat_' + Math.random());
+            mat.setColor(new BoxEngine.Color(...stats.color));
+            mesh.setMaterial(mat);
+
+            const unit = { type, mesh, hp: stats.hp, maxHp: stats.hp, atk: stats.atk, 
+                          speed: stats.speed, target: null, owner };
+            units.push(unit);
+            return unit;
+        }
+
+        function createEnemy(x, z) {
+            const mesh = scene.createMesh('enemy_' + Math.random());
+            mesh.setPosition(x, 0.5, z);
+            mesh.setScale(1, 1.5, 1);
+            const mat = new BoxEngine.Material('enemyMat_' + Math.random());
+            mat.setColor(new BoxEngine.Color(0.8, 0.2, 0.2));
+            mesh.setMaterial(mat);
+
+            enemies.push({ mesh, hp: 80, maxHp: 80, atk: 10, speed: 0.05, target: null });
+        }
+
+        function createBuilding(x, y, z, color) {
+            const mesh = scene.createMesh('building_' + Math.random());
+            mesh.setPosition(x, 1, z);
+            mesh.setScale(2, 2, 2);
+            const mat = new BoxEngine.Material('bldMat_' + Math.random());
+            mat.setColor(new BoxEngine.Color(...color));
+            mesh.setMaterial(mat);
+            buildings.push({ mesh, hp: 200 });
+        }
+
+        function setupInput() {
+            const canvas = document.getElementById('gameCanvas');
+            let dragging = false;
+            let lastX, lastY;
+
+            canvas.addEventListener('mousedown', (e) => {
+                dragging = true;
+                lastX = e.clientX;
+                lastY = e.clientY;
+            });
+
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const dy = e.clientY - lastY;
+                    camera.targetX -= dx * 0.1;
+                    camera.targetZ += dy * 0.1;
+                    lastX = e.clientX;
+                    lastY = e.clientY;
+                }
+            });
+
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+            canvas.addEventListener('wheel', (e) => {
+                camera.y = Math.max(10, Math.min(50, camera.y + e.deltaY * 0.05));
+            });
+        }
+
+        function trainUnit(type) {
+            const stats = UNIT_TYPES[type];
+            if (gold < stats.cost) {
+                return;
+            }
+            gold -= stats.cost;
+            createUnit(type, -8 + Math.random() * 3, 5 + Math.random() * 3);
+            updateHUD();
+        }
+
+        function buildBuilding() {
+            if (gold < 200) return;
+            gold -= 200;
+            createBuilding(-5 + Math.random() * 10, 0, 5 + Math.random() * 5, [0.5, 0.5, 0.3]);
+            updateHUD();
+        }
+
+        function update(time) {
+            // Smooth camera
+            camera.x += (camera.targetX - camera.x) * 0.05;
+            camera.z += (camera.targetZ - camera.z) * 0.05;
+            const cam = scene.getActiveCamera();
+            if (cam) {
+                cam.setPosition(camera.x, camera.y, camera.z);
+                cam.lookAt(camera.targetX, 0, camera.targetZ);
+            }
+
+            // Simple AI: enemies move toward nearest unit
+            enemies.forEach(enemy => {
+                if (enemy.hp <= 0) return;
+                let nearest = null, minDist = Infinity;
+                units.forEach(u => {
+                    if (u.hp <= 0) return;
+                    const dx = u.mesh.getPosition().x - enemy.mesh.getPosition().x;
+                    const dz = u.mesh.getPosition().z - enemy.mesh.getPosition().z;
+                    const dist = Math.sqrt(dx * dx + dz * dz);
+                    if (dist < minDist) { minDist = dist; nearest = u; }
+                });
+
+                if (nearest && minDist > 1.5) {
+                    const pos = enemy.mesh.getPosition();
+                    const dx = nearest.mesh.getPosition().x - pos.x;
+                    const dz = nearest.mesh.getPosition().z - pos.z;
+                    const len = Math.sqrt(dx * dx + dz * dz);
+                    enemy.mesh.setPosition(
+                        pos.x + (dx / len) * enemy.speed,
+                        0.5,
+                        pos.z + (dz / len) * enemy.speed
+                    );
+                } else if (nearest && minDist <= 1.5) {
+                    nearest.hp -= 0.1;
+                    if (nearest.hp <= 0) {
+                        nearest.mesh.setScale(0, 0, 0);
+                    }
+                }
+            });
+
+            // Gold income
+            if (Math.random() < 0.01) {
+                gold += 5;
+                wood += 2;
+                updateHUD();
+            }
+        }
+
+        function updateHUD() {
+            document.getElementById('gold').textContent = gold;
+            document.getElementById('wood').textContent = wood;
+            document.getElementById('units').textContent = units.filter(u => u.hp > 0).length;
+        }
+
+        init();
+    </script>
+</body>
+</html>

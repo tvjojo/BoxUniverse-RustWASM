@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 布料/软体模拟</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #1a1a2e; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            color: #e91e63;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #e91e63; margin-bottom: 10px; font-size: 14px; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .value { color: #e91e63; float: right; }
+        .cloth-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(233,30,99,0.2);
+            border: 1px solid #e91e63;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .cloth-btn:hover { background: rgba(233,30,99,0.4); }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">🎪 布料/软体模拟</div>
+            
+            <div id="controls">
+                <h3>🎛️ 物理参数</h3>
+                <div class="control-group">
+                    <label>重力 <span class="value" id="gravityVal">9.8</span></label>
+                    <input type="range" min="0" max="20" step="0.5" value="9.8" id="gravitySlider">
+                </div>
+                <div class="control-group">
+                    <label>刚度 <span class="value" id="stiffnessVal">0.5</span></label>
+                    <input type="range" min="0" max="1" step="0.05" value="0.5" id="stiffnessSlider">
+                </div>
+                <div class="control-group">
+                    <label>阻尼 <span class="value" id="dampingVal">0.95</span></label>
+                    <input type="range" min="0.8" max="1" step="0.01" value="0.95" id="dampingSlider">
+                </div>
+                <div class="control-group">
+                    <label>风力 <span class="value" id="windVal">0.5</span></label>
+                    <input type="range" min="0" max="3" step="0.1" value="0.5" id="windSlider">
+                </div>
+                <div class="control-group">
+                    <label>细分 <span class="value" id="subdivVal">20</span></label>
+                    <input type="range" min="5" max="40" step="5" value="20" id="subdivSlider">
+                </div>
+                <button class="cloth-btn" onclick="resetCloth()">重置布料</button>
+                <button class="cloth-btn" onclick="applyForce()">施加力</button>
+                <button class="cloth-btn" onclick="toggleWind()">开关风力</button>
+            </div>
+            
+            <div id="info">拖拽旋转视角 | 调节物理参数 | 观察布料动态效果</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let clothParticles = [];
+        let clothConstraints = [];
+        let clothMeshes = [];
+        let gravity = 9.8;
+        let stiffness = 0.5;
+        let damping = 0.95;
+        let windStrength = 0.5;
+        let windEnabled = true;
+        let subdivisions = 20;
+        let time = 0;
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 2, 5);
+            cam.lookAt(0, 1, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setColor(new BoxEngine.Color(1, 0.95, 0.9));
+            sun.setIntensity(1);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setColor(new BoxEngine.Color(0.4, 0.5, 0.6));
+            ambient.setIntensity(0.4);
+
+            // Create support structure
+            createSupport();
+
+            // Create cloth
+            createCloth();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001;
+                
+                // Update cloth physics
+                updateClothPhysics(deltaTime * 0.001);
+                
+                // Update cloth visualization
+                updateClothVisualization();
+                
+                // Camera orbit
+                const camAngle = time * 0.1;
+                cam.setPosition(Math.sin(camAngle) * 5, 2, Math.cos(camAngle) * 5);
+                cam.lookAt(0, 1, 0);
+            });
+        }
+
+        function createSupport() {
+            // Top bar
+            const bar = scene.createMesh('bar');
+            bar.setPosition(0, 2.5, 0);
+            bar.setScale(2, 0.1, 0.1);
+            const barMat = new BoxEngine.Material('barMat');
+            barMat.setColor(new BoxEngine.Color(0.5, 0.3, 0.1));
+            bar.setMaterial(barMat);
+
+            // Support poles
+            [[-1, 1.25, 0], [1, 1.25, 0]].forEach((pos, i) => {
+                const pole = scene.createMesh('pole_' + i);
+                pole.setPosition(pos[0], pos[1], pos[2]);
+                pole.setScale(0.1, 2.5, 0.1);
+                const poleMat = new BoxEngine.Material('poleMat_' + i);
+                poleMat.setColor(new BoxEngine.Color(0.4, 0.25, 0.1));
+                pole.setMaterial(poleMat);
+            });
+        }
+
+        function createCloth() {
+            clothParticles = [];
+            clothConstraints = [];
+            clothMeshes = [];
+
+            const clothWidth = 2;
+            const clothHeight = 2;
+            const spacing = clothWidth / subdivisions;
+
+            // Create particles
+            for (let j = 0; j <= subdivisions; j++) {
+                for (let i = 0; i <= subdivisions; i++) {
+                    const x = (i / subdivisions - 0.5) * clothWidth;
+                    const y = 2.5 - (j / subdivisions) * clothHeight;
+                    const z = 0;
+
+                    const particle = {
+                        position: { x, y, z },
+                        oldPosition: { x, y, z },
+                        acceleration: { x: 0, y: 0, z: 0 },
+                        mass: 1,
+                        pinned: j === 0 && (i === 0 || i === subdivisions || i === subdivisions / 2)
+                    };
+
+                    clothParticles.push(particle);
+                }
+            }
+
+            // Create constraints (springs)
+            for (let j = 0; j <= subdivisions; j++) {
+                for (let i = 0; i <= subdivisions; i++) {
+                    const idx = j * (subdivisions + 1) + i;
+
+                    // Horizontal constraint
+                    if (i < subdivisions) {
+                        clothConstraints.push({
+                            p1: idx,
+                            p2: idx + 1,
+                            restLength: spacing
+                        });
+                    }
+
+                    // Vertical constraint
+                    if (j < subdivisions) {
+                        clothConstraints.push({
+                            p1: idx,
+                            p2: idx + subdivisions + 1,
+                            restLength: spacing
+                        });
+                    }
+
+                    // Diagonal constraints
+                    if (i < subdivisions && j < subdivisions) {
+                        clothConstraints.push({
+                            p1: idx,
+                            p2: idx + subdivisions + 2,
+                            restLength: spacing * Math.SQRT2
+                        });
+                        clothConstraints.push({
+                            p1: idx + 1,
+                            p2: idx + subdivisions + 1,
+                            restLength: spacing * Math.SQRT2
+                        });
+                    }
+                }
+            }
+
+            // Create visual meshes for cloth patches
+            for (let j = 0; j < subdivisions; j++) {
+                for (let i = 0; i < subdivisions; i++) {
+                    const patch = scene.createMesh('cloth_' + j + '_' + i);
+                    patch.setScale(spacing, spacing, 1);
+                    const patchMat = new BoxEngine.Material('clothMat_' + j + '_' + i);
+                    const hue = (i + j) / (subdivisions * 2);
+                    patchMat.setColor(new BoxEngine.Color(
+                        0.8 + Math.sin(hue * Math.PI) * 0.2,
+                        0.2 + Math.sin(hue * Math.PI + 1) * 0.2,
+                        0.4 + Math.sin(hue * Math.PI + 2) * 0.2
+                    ));
+                    patch.setMaterial(patchMat);
+                    clothMeshes.push(patch);
+                }
+            }
+        }
+
+        function updateClothPhysics(dt) {
+            dt = Math.min(dt, 0.033); // Cap delta time
+
+            // Apply forces
+            clothParticles.forEach(particle => {
+                if (particle.pinned) return;
+
+                // Gravity
+                particle.acceleration.y = -gravity;
+
+                // Wind
+                if (windEnabled) {
+                    particle.acceleration.x += Math.sin(time * 2 + particle.position.y) * windStrength;
+                    particle.acceleration.z += Math.cos(time * 1.5 + particle.position.x) * windStrength * 0.5;
+                }
+            });
+
+            // Verlet integration
+            clothParticles.forEach(particle => {
+                if (particle.pinned) return;
+
+                const newX = particle.position.x + (particle.position.x - particle.oldPosition.x) * damping +
+                            particle.acceleration.x * dt * dt;
+                const newY = particle.position.y + (particle.position.y - particle.oldPosition.y) * damping +
+                            particle.acceleration.y * dt * dt;
+                const newZ = particle.position.z + (particle.position.z - particle.oldPosition.z) * damping +
+                            particle.acceleration.z * dt * dt;
+
+                particle.oldPosition.x = particle.position.x;
+                particle.oldPosition.y = particle.position.y;
+                particle.oldPosition.z = particle.position.z;
+
+                particle.position.x = newX;
+                particle.position.y = newY;
+                particle.position.z = newZ;
+
+                // Reset acceleration
+                particle.acceleration.x = 0;
+                particle.acceleration.y = 0;
+                particle.acceleration.z = 0;
+            });
+
+            // Solve constraints
+            for (let iteration = 0; iteration < 5; iteration++) {
+                clothConstraints.forEach(constraint => {
+                    const p1 = clothParticles[constraint.p1];
+                    const p2 = clothParticles[constraint.p2];
+
+                    const dx = p2.position.x - p1.position.x;
+                    const dy = p2.position.y - p1.position.y;
+                    const dz = p2.position.z - p1.position.z;
+                    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+                    if (distance === 0) return;
+
+                    const diff = (constraint.restLength - distance) / distance * stiffness;
+                    const offsetX = dx * diff * 0.5;
+                    const offsetY = dy * diff * 0.5;
+                    const offsetZ = dz * diff * 0.5;
+
+                    if (!p1.pinned) {
+                        p1.position.x -= offsetX;
+                        p1.position.y -= offsetY;
+                        p1.position.z -= offsetZ;
+                    }
+
+                    if (!p2.pinned) {
+                        p2.position.x += offsetX;
+                        p2.position.y += offsetY;
+                        p2.position.z += offsetZ;
+                    }
+                });
+            }
+
+            // Ground collision
+            clothParticles.forEach(particle => {
+                if (particle.position.y < 0) {
+                    particle.position.y = 0;
+                }
+            });
+        }
+
+        function updateClothVisualization() {
+            clothMeshes.forEach((mesh, idx) => {
+                const j = Math.floor(idx / subdivisions);
+                const i = idx % subdivisions;
+
+                const p1 = clothParticles[j * (subdivisions + 1) + i];
+                const p2 = clothParticles[j * (subdivisions + 1) + i + 1];
+                const p3 = clothParticles[(j + 1) * (subdivisions + 1) + i + 1];
+                const p4 = clothParticles[(j + 1) * (subdivisions + 1) + i];
+
+                const cx = (p1.position.x + p2.position.x + p3.position.x + p4.position.x) / 4;
+                const cy = (p1.position.y + p2.position.y + p3.position.y + p4.position.y) / 4;
+                const cz = (p1.position.z + p2.position.z + p3.position.z + p4.position.z) / 4;
+
+                mesh.setPosition(cx, cy, cz);
+
+                // Calculate rotation based on particle positions
+                const dx = p2.position.x - p1.position.x;
+                const dy = p2.position.y - p1.position.y;
+                const dz = p2.position.z - p1.position.z;
+                mesh.rotation.z = Math.atan2(dy, dx);
+            });
+        }
+
+        function resetCloth() {
+            createCloth();
+        }
+
+        function applyForce() {
+            clothParticles.forEach(particle => {
+                if (!particle.pinned) {
+                    particle.acceleration.x += (Math.random() - 0.5) * 10;
+                    particle.acceleration.y += Math.random() * 5;
+                    particle.acceleration.z += (Math.random() - 0.5) * 10;
+                }
+            });
+        }
+
+        function toggleWind() {
+            windEnabled = !windEnabled;
+            event.target.classList.toggle('active', windEnabled);
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 1, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            document.getElementById('gravitySlider').addEventListener('input', (e) => {
+                gravity = parseFloat(e.target.value);
+                document.getElementById('gravityVal').textContent = gravity.toFixed(1);
+            });
+
+            document.getElementById('stiffnessSlider').addEventListener('input', (e) => {
+                stiffness = parseFloat(e.target.value);
+                document.getElementById('stiffnessVal').textContent = stiffness.toFixed(2);
+            });
+
+            document.getElementById('dampingSlider').addEventListener('input', (e) => {
+                damping = parseFloat(e.target.value);
+                document.getElementById('dampingVal').textContent = damping.toFixed(2);
+            });
+
+            document.getElementById('windSlider').addEventListener('input', (e) => {
+                windStrength = parseFloat(e.target.value);
+                document.getElementById('windVal').textContent = windStrength.toFixed(1);
+            });
+
+            document.getElementById('subdivSlider').addEventListener('input', (e) => {
+                subdivisions = parseInt(e.target.value);
+                document.getElementById('subdivVal').textContent = subdivisions;
+                createCloth();
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

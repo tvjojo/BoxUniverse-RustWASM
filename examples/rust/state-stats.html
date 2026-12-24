@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3-7 · 绘制排序与状态切换统计</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera(0, 26, 40, 0, 0, 0);
+engine.set_camera_fov(45);
+engine.set_clear_color(0.02, 0.03, 0.05, 1);
+engine.set_ambient_color(0.2, 0.22, 0.26);
+engine.create_light('sun', 'directional');
+engine.set_light_direction('sun', -0.4, -0.9, -0.3);
+engine.set_light_intensity('sun', 1.6);
+
+// 16 × 16 grid whose material AND mesh alternate per cell, so the natural
+// (creation) order interleaves eight distinct (program, mesh) states.
+const SHADES = ['basic', 'lambert', 'phong', 'standard'];
+const SIZE = 16;
+const COLOURS = [
+  [0.95, 0.45, 0.3],
+  [0.35, 0.65, 0.95],
+  [0.5, 0.85, 0.5],
+  [0.85, 0.7, 0.35],
+];
+
+for (let row = 0; row < SIZE; row += 1) {
+  for (let col = 0; col < SIZE; col += 1) {
+    const index = row * SIZE + col;
+    const name = `cell_${index}`;
+    const mesh = index % 2 === 0 ? 'box' : 'sphere';
+    engine.create_mesh(name, mesh);
+    engine.set_position(name, (col - (SIZE - 1) / 2) * 2.2, 0.6, (row - (SIZE - 1) / 2) * 2.2);
+    engine.set_scale(name, 1.4, 1.4, 1.4);
+    const colour = COLOURS[index % COLOURS.length];
+    engine.set_color(name, colour[0], colour[1], colour[2], 1);
+    engine.set_material(name, SHADES[index % SHADES.length]);
+  }
+}
+
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.2, 0);
+engine.set_scale('ground', 44, 1, 44);
+engine.set_color('ground', 0.14, 0.17, 0.22, 1);
+
+// --- Test hooks (js/e2e/rust-demos.spec.ts) -------------------------------
+window.__boxengine = engine;
+window.__state = {
+  engine,
+  setSorting(enabled) {
+    engine.set_draw_sorting(Boolean(enabled));
+    return engine.draw_sorting_enabled();
+  },
+  sorting: () => engine.draw_sorting_enabled(),
+  culling: () => engine.frustum_culling_enabled(),
+  report() {
+    const state = Array.from(engine.state_stats());
+    const stats = Array.from(engine.scene_stats());
+    return {
+      sorting: engine.draw_sorting_enabled(),
+      programSwitches: state[0],
+      meshSwitches: state[1],
+      textureBinds: state[2],
+      draws: state[3],
+      drawn: stats[0],
+      culled: stats[1],
+      objects: engine.object_count(),
+      fps: engine.fps(),
+      // P3-8: GPU timer — "n/a" when the extension is missing.
+      gpuSupported: engine.gpu_timer_supported(),
+      gpuMs: engine.gpu_frame_time_ms(),
+      gpuDisjoint: engine.gpu_timer_disjoint_count(),
+      heapBytes: engine.memory_stats()[0],
+    };
+  },
+};
+
+function frame(now) {
+  engine.render(now);
+  const report = window.__state.report();
+  const switches = report.programSwitches + report.meshSwitches;
+  const gpu = report.gpuSupported ? `${report.gpuMs.toFixed(3)}ms` : 'n/a';
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `objects     ${report.objects}   draw calls ${report.draws}\n` +
+    `sorting     ${report.sorting}\n` +
+    `prog switch ${report.programSwitches}   vao switch ${report.meshSwitches}\n` +
+    `state total ${switches}   texture binds ${report.textureBinds}\n` +
+    `gpu time    ${gpu}   disjoint ${report.gpuDisjoint}\n` +
+    `wasm heap   ${(report.heapBytes / 1024).toFixed(0)} KB\n` +
+    `culled      ${report.culled}   fps ${report.fps.toFixed(1)}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

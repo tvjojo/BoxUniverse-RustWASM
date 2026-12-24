@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BoxEngine 历史 TS 路径 — PBR 与方向光阴影</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0b0d14; color: #e6e8ee; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+        #container { display: flex; height: 100vh; }
+        #sidebar { width: 300px; padding: 20px; background: rgba(18, 20, 30, 0.96); border-right: 1px solid rgba(255,255,255,0.1); overflow-y: auto; }
+        #viewport { flex: 1; position: relative; }
+        canvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 17px; color: #62b6ff; margin-bottom: 8px; }
+        p { font-size: 12px; line-height: 1.6; color: #9aa3b4; margin-bottom: 16px; }
+        h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #7f8aa0; margin: 18px 0 8px; }
+        button { width: 100%; padding: 9px; margin: 5px 0; background: rgba(98,182,255,0.14); color: #8ccaff; border: 1px solid rgba(98,182,255,0.35); border-radius: 6px; cursor: pointer; font-size: 13px; }
+        button.active { background: rgba(98,182,255,0.32); color: #fff; }
+        label { display: flex; justify-content: space-between; font-size: 12px; color: #c3cbd8; margin: 10px 0 4px; }
+        input[type=range] { width: 100%; }
+        #stats { position: absolute; top: 12px; right: 12px; padding: 8px 12px; border-radius: 6px; background: rgba(0,0,0,0.65); font: 12px/1.5 monospace; color: #a9d8ff; }
+        body.embed #sidebar, body.embed #stats { display: none; }
+    </style>
+</head>
+<body>
+<div id="container">
+    <div id="sidebar">
+        <h1>历史 TS 路径 · PBR + 阴影</h1>
+        <p>Cook-Torrance GGX 金属/粗糙度着色 + 1024² 方向光深度图（3×3 PCF）。使用兼容 bundle <code>boxengine-browser.js</code>，渲染仍走 WebGL2。</p>
+        <h2>渲染管线</h2>
+        <button id="togglePbr" class="active">PBR：开启</button>
+        <button id="toggleShadow" class="active">方向光阴影：开启</button>
+        <h2>中心材质</h2>
+        <label>金属度 <span id="metallicVal">0.90</span></label>
+        <input id="metallic" type="range" min="0" max="1" step="0.05" value="0.9">
+        <label>粗糙度 <span id="roughnessVal">0.20</span></label>
+        <input id="roughness" type="range" min="0.05" max="1" step="0.05" value="0.2">
+        <h2>诊断</h2>
+        <div id="diag" style="font:12px/1.6 monospace;color:#8fa0b8"></div>
+    </div>
+    <div id="viewport">
+        <canvas id="canvas3d"></canvas>
+        <div id="stats">initializing…</div>
+    </div>
+</div>
+<script src="../../js/dist/boxengine-browser.js"></script>
+<script>
+(async function () {
+    const embedded = new URLSearchParams(location.search).has('embed');
+    if (embedded) document.body.classList.add('embed');
+    const engine = new BoxEngine('canvas3d');
+    await engine.initialize();
+    const scene = engine.createScene('main');
+
+    const cam = scene.createCamera('main');
+    cam.setPosition(7, 5.5, 9);
+    cam.setTarget(0, 1, 0);
+    cam.setPerspective(45, 0.1, 200);
+
+    const sun = scene.createLight('sun', 'directional');
+    sun.setDirection(-1, -2, -1);
+    sun.setColor(1, 0.95, 0.86);
+    sun.setIntensity(2.2);
+    sun.setCastShadow(true);
+
+    const fill = scene.createLight('fill', 'point');
+    fill.setPosition(-5, 4, -4);
+    fill.setColor(0.45, 0.62, 1.0);
+    fill.setIntensity(0.6);
+
+    const ground = scene.createMesh('ground');
+    ground.setGeometry(Geometry.box(18, 0.2, 18));
+    ground.setPosition(0, -0.1, 0);
+    ground.setColor(0.42, 0.45, 0.5, 1);
+    ground.getMaterial().setRoughness(0.85).setMetallic(0.0);
+
+    const hero = scene.createMesh('hero');
+    hero.setGeometry(Geometry.sphere(1.05, 40, 24));
+    hero.setPosition(0, 1.05, 0);
+    hero.setColor(0.95, 0.68, 0.22, 1);
+    hero.getMaterial().setMetallic(0.9).setRoughness(0.2);
+
+    const matte = scene.createMesh('matte');
+    matte.setGeometry(Geometry.sphere(0.85, 32, 20));
+    matte.setPosition(-2.6, 0.85, 1.2);
+    matte.setColor(0.28, 0.62, 0.92, 1);
+    matte.getMaterial().setMetallic(0.0).setRoughness(0.85);
+
+    const pillar = scene.createMesh('pillar');
+    pillar.setGeometry(Geometry.box(0.9, 3.2, 0.9));
+    pillar.setPosition(2.7, 1.6, -1.4);
+    pillar.setColor(0.72, 0.3, 0.32, 1);
+    pillar.getMaterial().setMetallic(0.35).setRoughness(0.35);
+
+    let pbrOn = true;
+    let shadowOn = true;
+    let angle = 0;
+    let last = performance.now();
+
+    function updateDiag() {
+        const stats = engine.getShadowStats();
+        document.getElementById('diag').textContent =
+            'PBR: ' + pbrOn + '\n' +
+            'Shadow: ' + shadowOn + '\n' +
+            'Map size: ' + stats.size + '\n' +
+            'Shadow passes: ' + stats.passes + '\n' +
+            'Shadow light: ' + stats.lightIndex;
+        document.getElementById('stats').textContent = 'WebGL2 · legacy TS path · PBR ' + (pbrOn ? 'on' : 'off') + ' · shadows ' + (shadowOn ? 'on' : 'off');
+    }
+
+    document.getElementById('togglePbr').addEventListener('click', function () {
+        pbrOn = !pbrOn;
+        engine.setPbrEnabled(pbrOn);
+        this.classList.toggle('active', pbrOn);
+        this.textContent = 'PBR：' + (pbrOn ? '开启' : '关闭');
+        engine.render();
+        updateDiag();
+    });
+
+    document.getElementById('toggleShadow').addEventListener('click', function () {
+        shadowOn = !shadowOn;
+        engine.setShadowsEnabled(shadowOn);
+        this.classList.toggle('active', shadowOn);
+        this.textContent = '方向光阴影：' + (shadowOn ? '开启' : '关闭');
+        engine.render();
+        updateDiag();
+    });
+
+    document.getElementById('metallic').addEventListener('input', function (e) {
+        const v = parseFloat(e.target.value);
+        hero.getMaterial().setMetallic(v);
+        document.getElementById('metallicVal').textContent = v.toFixed(2);
+        engine.render();
+    });
+
+    document.getElementById('roughness').addEventListener('input', function (e) {
+        const v = parseFloat(e.target.value);
+        hero.getMaterial().setRoughness(v);
+        document.getElementById('roughnessVal').textContent = v.toFixed(2);
+        engine.render();
+    });
+
+    function frame(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (!embedded) {
+            angle += dt * 0.35;
+            cam.setPosition(Math.sin(angle) * 9.5, 5.5, Math.cos(angle) * 9.5);
+        }
+        engine.render();
+        requestAnimationFrame(frame);
+    }
+
+    engine.render();
+    updateDiag();
+    requestAnimationFrame(frame);
+
+    window.__pbrDemo = {
+        engine: engine,
+        scene: scene,
+        setPbr: function (v) { pbrOn = v; engine.setPbrEnabled(v); engine.render(); updateDiag(); },
+        setShadows: function (v) { shadowOn = v; engine.setShadowsEnabled(v); engine.render(); updateDiag(); },
+        setHeroMaterial: function (m, r) { hero.getMaterial().setMetallic(m).setRoughness(r); engine.render(); },
+        getStats: function () { return engine.getShadowStats(); }
+    };
+})();
+</script>
+</body>
+</html>

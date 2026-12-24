@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>P3-5 · 距离 LOD · 上传网格两级切换</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.62); color: #9fb4d8; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="hud">initialising…</div>
+<script type="module">
+import init, { BoxEngineWasm } from '../../pkg/boxengine_wasm.js';
+
+const hud = document.getElementById('hud');
+await init();
+
+const engine = new BoxEngineWasm('stage');
+engine.initialize();
+engine.set_demo('scene');
+engine.set_camera_fov(45);
+engine.set_clear_color(0.02, 0.03, 0.05, 1);
+engine.set_ambient_color(0.18, 0.2, 0.24);
+engine.create_light('sun', 'directional');
+engine.set_light_direction('sun', -0.4, -0.8, -0.45);
+engine.set_light_intensity('sun', 1.7);
+
+// --- Two LOD meshes: a dense and a coarse UV sphere -----------------------
+function uvSphere(segments, rings) {
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  for (let ring = 0; ring <= rings; ring += 1) {
+    const v = ring / rings;
+    const theta = v * Math.PI;
+    const sinTheta = Math.sin(theta);
+    const cosTheta = Math.cos(theta);
+    for (let segment = 0; segment <= segments; segment += 1) {
+      const u = segment / segments;
+      const phi = u * Math.PI * 2;
+      const nx = sinTheta * Math.cos(phi);
+      const ny = cosTheta;
+      const nz = sinTheta * Math.sin(phi);
+      positions.push(nx * 0.5, ny * 0.5, nz * 0.5);
+      normals.push(nx, ny, nz);
+      uvs.push(u, 1 - v);
+    }
+  }
+  const stride = segments + 1;
+  for (let ring = 0; ring < rings; ring += 1) {
+    for (let segment = 0; segment < segments; segment += 1) {
+      const a = ring * stride + segment;
+      const b = a + stride;
+      // CCW from outside — matches FRONT_FACE_CCW + back-face culling.
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  return {
+    positions: new Float32Array(positions),
+    normals: new Float32Array(normals),
+    uvs: new Float32Array(uvs),
+    indices: new Uint32Array(indices),
+  };
+}
+
+const hi = uvSphere(32, 16);
+const lo = uvSphere(8, 4);
+engine.upload_mesh('rock_hi', hi.positions, hi.normals, hi.uvs, hi.indices);
+engine.upload_mesh('rock_lo', lo.positions, lo.normals, lo.uvs, lo.indices);
+
+engine.create_mesh('rock', 'sphere');
+engine.set_object_mesh('rock', 'rock_hi');
+engine.set_color('rock', 0.85, 0.62, 0.36, 1);
+engine.set_material('rock', 'standard');
+engine.set_material_roughness('rock', 0.55);
+
+// Level 0 from 0 m (dense), level 1 from 25 m (coarse).
+if (!engine.add_lod_level('rock', 0, 'rock_hi')) {
+  hud.textContent = 'add_lod_level failed: ' + engine.lod_error();
+  throw new Error(engine.lod_error());
+}
+if (!engine.add_lod_level('rock', 25, 'rock_lo')) {
+  hud.textContent = 'add_lod_level failed: ' + engine.lod_error();
+  throw new Error(engine.lod_error());
+}
+
+// Ground so the sphere is not floating in a void.
+engine.create_mesh('ground', 'plane');
+engine.set_position('ground', 0, -0.5, 0);
+engine.set_scale('ground', 12, 1, 12);
+engine.set_color('ground', 0.16, 0.19, 0.24, 1);
+
+const VERTEX_COUNT = { rock_hi: hi.positions.length / 3, rock_lo: lo.positions.length / 3 };
+
+// --- Test hooks (js/e2e/rust-demos.spec.ts) -------------------------------
+let auto = true;
+let phase = 0;
+
+window.__boxengine = engine;
+window.__lod = {
+  engine,
+  setAuto(value) { auto = Boolean(value); },
+  setDistance(distance) {
+    // Camera on +Z looking at the origin: the sphere's distance is exact.
+    engine.set_camera(0, 0, distance, 0, 0, 0);
+    return engine.lod_level('rock');
+  },
+  level: () => engine.lod_level('rock'),
+  activeMesh: () => engine.lod_active_mesh('rock'),
+  levelCount: () => engine.lod_level_count('rock'),
+  error: () => engine.lod_error(),
+  objectMesh: () => engine.object_mesh('rock'),
+  report() {
+    const stats = Array.from(engine.scene_stats());
+    return {
+      level: engine.lod_level('rock'),
+      mesh: engine.lod_active_mesh('rock'),
+      levels: engine.lod_level_count('rock'),
+      distance: engine.get_world_position('rock')
+        ? Math.hypot(
+            (engine.camera_position?.()[0] ?? 0) - engine.get_world_position('rock')[0],
+            (engine.camera_position?.()[1] ?? 0) - engine.get_world_position('rock')[1],
+            (engine.camera_position?.()[2] ?? 0) - engine.get_world_position('rock')[2],
+          )
+        : 0,
+      drawn: stats[0],
+      culled: stats[1],
+      objects: engine.object_count(),
+      fps: engine.fps(),
+    };
+  },
+};
+
+function frame(now) {
+  phase = now;
+  if (auto) {
+    // Sweep the camera between 12 m and 60 m so the LOD ladder keeps flipping.
+    const distance = 36 + Math.sin(now / 1400) * 24;
+    engine.set_camera(0, distance * 0.25, distance, 0, 0, 0);
+  }
+  engine.render(now);
+
+  const report = window.__lod.report();
+  const active = report.mesh;
+  hud.textContent =
+    `demo        ${engine.demo()}\n` +
+    `renderer    ${engine.renderer_name()}\n` +
+    `lod level   ${report.level} / ${report.levels}   mesh ${active}\n` +
+    `vertices    ${VERTEX_COUNT[active] ?? 0}   distance ${report.distance.toFixed(1)} m\n` +
+    `draw calls  ${report.drawn}   culled ${report.culled}\n` +
+    `fps         ${report.fps.toFixed(1)}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

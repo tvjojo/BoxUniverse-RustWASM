@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoxEngine - 高级着色器效果</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0a0a1a; 
+            overflow: hidden;
+            color: #fff;
+        }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; }
+        #ui {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            background: linear-gradient(135deg, #ff6b6b, #4ecdc4, #45b7d1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #controls {
+            position: absolute;
+            left: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #controls h3 { color: #4ecdc4; margin-bottom: 10px; font-size: 14px; }
+        .effect-btn {
+            display: block;
+            width: 100%;
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(78,205,196,0.2);
+            border: 1px solid rgba(78,205,196,0.3);
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+            font-size: 11px;
+            text-align: left;
+        }
+        .effect-btn:hover { background: rgba(78,205,196,0.4); }
+        .effect-btn.active { background: rgba(78,205,196,0.6); }
+        #params {
+            position: absolute;
+            right: 20px;
+            top: 80px;
+            background: rgba(0,0,0,0.8);
+            padding: 15px;
+            border-radius: 10px;
+            width: 220px;
+            pointer-events: auto;
+        }
+        #params h3 { color: #ff6b6b; margin-bottom: 10px; font-size: 14px; }
+        .param-group { margin-bottom: 10px; }
+        .param-group label { display: block; font-size: 11px; color: #888; margin-bottom: 4px; }
+        .param-group input[type="range"] { width: 100%; }
+        .value { color: #ff6b6b; float: right; }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div id="title">✨ 高级着色器效果</div>
+            
+            <div id="controls">
+                <h3>🎨 着色器效果</h3>
+                <button class="effect-btn active" onclick="setEffect('hologram')">🔮 全息投影</button>
+                <button class="effect-btn" onclick="setEffect('dissolve')">🔥 溶解效果</button>
+                <button class="effect-btn" onclick="setEffect('glow')">💫 发光效果</button>
+                <button class="effect-btn" onclick="setEffect('rim')">🌟 边缘光</button>
+                <button class="effect-btn" onclick="setEffect('scan')">📡 扫描线</button>
+                <button class="effect-btn" onclick="setEffect('distort')">🌊 扭曲效果</button>
+                <button class="effect-btn" onclick="setEffect('colorshift')">🎨 色彩偏移</button>
+                <button class="effect-btn" onclick="setEffect('pixelate')">⬛ 像素化</button>
+            </div>
+            
+            <div id="params">
+                <h3>🎛️ 效果参数</h3>
+                <div class="param-group">
+                    <label>强度 <span class="value" id="intensityVal">1.0</span></label>
+                    <input type="range" min="0" max="2" step="0.1" value="1" id="intensitySlider">
+                </div>
+                <div class="param-group">
+                    <label>速度 <span class="value" id="speedVal">1.0</span></label>
+                    <input type="range" min="0" max="5" step="0.1" value="1" id="speedSlider">
+                </div>
+                <div class="param-group">
+                    <label>颜色1</label>
+                    <input type="color" value="#00ffff" id="color1">
+                </div>
+                <div class="param-group">
+                    <label>颜色2</label>
+                    <input type="color" value="#ff00ff" id="color2">
+                </div>
+            </div>
+            
+            <div id="info">选择着色器效果 | 调节参数观察变化</div>
+        </div>
+    </div>
+
+    <script src="/js/dist/boxengine-bundle.js"></script>
+    <script>
+        let engine, scene, cam;
+        let currentEffect = 'hologram';
+        let shaderObjects = [];
+        let time = 0;
+        
+        let params = {
+            intensity: 1.0,
+            speed: 1.0,
+            color1: [0, 1, 1],
+            color2: [1, 0, 1]
+        };
+
+        async function init() {
+            engine = new BoxEngine.BoxEngine('gameCanvas', { 
+                antialias: true, 
+                alpha: false 
+            });
+            await engine.initialize();
+            scene = engine.createScene();
+
+            cam = scene.createCamera('main');
+            cam.setPosition(0, 2, 5);
+            cam.lookAt(0, 0, 0);
+
+            // Lighting
+            const sun = scene.createLight('sun', 'directional');
+            sun.setDirection(-1, -2, -1);
+            sun.setIntensity(0.5);
+
+            const ambient = scene.createLight('ambient', 'ambient');
+            ambient.setIntensity(0.3);
+
+            // Create shader objects
+            createShaderObjects();
+
+            // Setup controls
+            setupControls();
+
+            // Render loop
+            engine.startRenderLoop((deltaTime) => {
+                time += deltaTime * 0.001 * params.speed;
+                
+                // Animate objects
+                shaderObjects.forEach((obj, i) => {
+                    obj.setRotation(
+                        Math.sin(time + i) * 0.5,
+                        time + i * 0.5,
+                        Math.cos(time + i) * 0.3
+                    );
+                    obj.setPosition(
+                        Math.sin(time * 0.5 + i * 0.8) * 1.5,
+                        Math.sin(time * 0.3 + i) * 0.5,
+                        Math.cos(time * 0.5 + i * 0.8) * 1.5
+                    );
+                });
+                
+                // Camera orbit
+                const camAngle = time * 0.2;
+                cam.setPosition(Math.sin(camAngle) * 5, 2, Math.cos(camAngle) * 5);
+                cam.lookAt(0, 0, 0);
+
+                // Update shader uniforms
+                updateShaderUniforms();
+            });
+        }
+
+        function createShaderObjects() {
+            // Clear existing
+            shaderObjects.forEach(obj => obj.setScale(0, 0, 0));
+            shaderObjects = [];
+
+            // Create different shapes
+            const shapes = ['box', 'sphere', 'torus'];
+            
+            for (let i = 0; i < 5; i++) {
+                const obj = scene.createMesh('shader_' + i);
+                obj.setPosition(
+                    Math.sin(i * 1.2) * 2,
+                    0,
+                    Math.cos(i * 1.2) * 2
+                );
+                obj.setScale(0.5, 0.5, 0.5);
+
+                const mat = new BoxEngine.Material('shaderMat_' + i);
+                mat.setColor(new BoxEngine.Color(0.5, 0.8, 1));
+                obj.setMaterial(mat);
+
+                shaderObjects.push(obj);
+            }
+        }
+
+        function setEffect(effect) {
+            currentEffect = effect;
+            
+            // Update UI
+            document.querySelectorAll('.effect-btn').forEach(btn => {
+                btn.classList.remove('active');
+                if (btn.textContent.toLowerCase().includes(effect)) {
+                    btn.classList.add('active');
+                }
+            });
+
+            // Update material colors based on effect
+            shaderObjects.forEach((obj, i) => {
+                const mat = obj.getMaterial();
+                switch (effect) {
+                    case 'hologram':
+                        mat.setColor(new BoxEngine.Color(0, 0.8, 1));
+                        break;
+                    case 'dissolve':
+                        mat.setColor(new BoxEngine.Color(1, 0.3, 0));
+                        break;
+                    case 'glow':
+                        mat.setColor(new BoxEngine.Color(0.8, 0.4, 1));
+                        break;
+                    case 'rim':
+                        mat.setColor(new BoxEngine.Color(0.5, 1, 0.8));
+                        break;
+                    case 'scan':
+                        mat.setColor(new BoxEngine.Color(0.2, 0.8, 0.2));
+                        break;
+                    case 'distort':
+                        mat.setColor(new BoxEngine.Color(0.2, 0.5, 1));
+                        break;
+                    case 'colorshift':
+                        mat.setColor(new BoxEngine.Color(1, 0.5, 0.8));
+                        break;
+                    case 'pixelate':
+                        mat.setColor(new BoxEngine.Color(0.8, 0.8, 0.8));
+                        break;
+                }
+            });
+        }
+
+        function updateShaderUniforms() {
+            // In a real implementation, this would update shader uniforms
+            // For now, we simulate the effect by adjusting material properties
+            shaderObjects.forEach((obj, i) => {
+                const mat = obj.getMaterial();
+                
+                switch (currentEffect) {
+                    case 'hologram':
+                        // Flickering opacity
+                        const flicker = 0.5 + Math.sin(time * 10 + i) * 0.3;
+                        mat.setOpacity(flicker * params.intensity);
+                        break;
+                    case 'dissolve':
+                        // Progressive dissolve
+                        const dissolve = (Math.sin(time * 2) + 1) / 2;
+                        mat.setOpacity(1 - dissolve * 0.8);
+                        break;
+                    case 'glow':
+                        // Pulsing glow
+                        const pulse = (Math.sin(time * 3) + 1) / 2;
+                        mat.setColor(new BoxEngine.Color(
+                            params.color1[0] * pulse,
+                            params.color1[1] * pulse,
+                            params.color1[2] * pulse
+                        ));
+                        break;
+                    case 'rim':
+                        // Edge highlight simulation
+                        mat.setColor(new BoxEngine.Color(
+                            params.color1[0],
+                            params.color1[1],
+                            params.color1[2]
+                        ));
+                        break;
+                    case 'scan':
+                        // Scanning effect
+                        const scan = Math.sin(time * 5 + obj.position.y * 2);
+                        mat.setColor(new BoxEngine.Color(
+                            scan > 0 ? params.color1[0] : 0.1,
+                            scan > 0 ? params.color1[1] : 0.1,
+                            scan > 0 ? params.color1[2] : 0.1
+                        ));
+                        break;
+                    case 'distort':
+                        // Wavy color
+                        const wave = Math.sin(time * 3 + i);
+                        mat.setColor(new BoxEngine.Color(
+                            params.color1[0] * wave,
+                            params.color1[1],
+                            params.color2[2]
+                        ));
+                        break;
+                    case 'colorshift':
+                        // Rainbow color shift
+                        const hue = (time * 0.1 + i * 0.2) % 1;
+                        mat.setColor(new BoxEngine.Color(
+                            Math.sin(hue * Math.PI * 2) * 0.5 + 0.5,
+                            Math.sin(hue * Math.PI * 2 + 2) * 0.5 + 0.5,
+                            Math.sin(hue * Math.PI * 2 + 4) * 0.5 + 0.5
+                        ));
+                        break;
+                    case 'pixelate':
+                        // Static color
+                        mat.setColor(new BoxEngine.Color(0.7, 0.7, 0.7));
+                        break;
+                }
+            });
+        }
+
+        function setupControls() {
+            let dragging = false, lastX;
+            const canvas = document.getElementById('gameCanvas');
+
+            canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; });
+            canvas.addEventListener('mousemove', (e) => {
+                if (dragging) {
+                    const dx = e.clientX - lastX;
+                    const pos = cam.getPosition();
+                    const angle = Math.atan2(pos.x, pos.z) + dx * 0.01;
+                    const radius = Math.sqrt(pos.x * pos.x + pos.z * pos.z);
+                    cam.setPosition(Math.sin(angle) * radius, pos.y, Math.cos(angle) * radius);
+                    cam.lookAt(0, 0, 0);
+                    lastX = e.clientX;
+                }
+            });
+            canvas.addEventListener('mouseup', () => { dragging = false; });
+
+            // Sliders
+            document.getElementById('intensitySlider').addEventListener('input', (e) => {
+                params.intensity = parseFloat(e.target.value);
+                document.getElementById('intensityVal').textContent = params.intensity.toFixed(1);
+            });
+
+            document.getElementById('speedSlider').addEventListener('input', (e) => {
+                params.speed = parseFloat(e.target.value);
+                document.getElementById('speedVal').textContent = params.speed.toFixed(1);
+            });
+
+            // Color pickers
+            document.getElementById('color1').addEventListener('input', (e) => {
+                const hex = e.target.value;
+                params.color1 = [
+                    parseInt(hex.substr(1,2), 16) / 255,
+                    parseInt(hex.substr(3,2), 16) / 255,
+                    parseInt(hex.substr(5,2), 16) / 255
+                ];
+            });
+
+            document.getElementById('color2').addEventListener('input', (e) => {
+                const hex = e.target.value;
+                params.color2 = [
+                    parseInt(hex.substr(1,2), 16) / 255,
+                    parseInt(hex.substr(3,2), 16) / 255,
+                    parseInt(hex.substr(5,2), 16) / 255
+                ];
+            });
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>
